@@ -12,9 +12,9 @@ function ordinaryGeneration(key: IDBValidKey, owner: string, editorId: string): 
   return typeof generation === 'number' && Number.isSafeInteger(generation) ? generation : undefined;
 }
 
-/** The two links are id -> exact request key -> existing row. Other editors, special rows
+/** The two links are id -> exact request key -> existing row. Mixed editors, special rows
  * and incomplete batches keep the individual checks, including their stale-reference error. */
-export function validateCheckpointReferences(store: IDBObjectStore, read: StorageRead, owner: string, editorId: string,
+export function validateCheckpointReferences(store: IDBObjectStore, read: StorageRead, owner: string,
   ids: readonly string[], proceed: () => void): void {
   const individual = () => validateCommitReferences(store, read, owner, ids, proceed);
   if (ids.length < minimumBatch) return individual();
@@ -22,6 +22,11 @@ export function validateCheckpointReferences(store: IDBObjectStore, read: Storag
   // Bound even the identity lookup by this draft's size, regardless of other unfinished work.
   const limit = ids.length * 2;
   readIndexEntries<IDBValidKey>(store, engineOwnerRange('identity', owner), read, entries => {
+    // Reopening a note gives its editor a new id. Its waiting Saves still belong
+    // to the original editor. Every identity below must point into that same range.
+    const first = entries.find(([identity]) => Array.isArray(identity) && identity[2] === ids[0])?.[1];
+    if (!Array.isArray(first) || typeof first[2] !== 'string') return individual();
+    const editorId = first[2];
     const targets = new Map<string, number>();
     for (const [identity, key] of entries) {
       if (!Array.isArray(identity) || identity.length !== 3 || identity[0] !== 'identity'

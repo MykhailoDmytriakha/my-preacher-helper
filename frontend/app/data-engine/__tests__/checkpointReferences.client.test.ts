@@ -55,19 +55,32 @@ function setup(unrelated = 0) {
   return { storage, checkpoints, type: () => checkpoints.put(record('one more letter', 'editor', saves)) };
 }
 
-it('checks sixty pending Saves in bounded key batches without reading their document bodies', async () => {
-  const { storage, checkpoints, type } = setup();
+it.each([
+  ['editor', saves],
+  ['reopened', saves],
+  ['halfway', saves.slice(29)],
+] as const)('checks pending Saves in bounded key batches without reading their document bodies (%s)', async (editorId, pending) => {
+  const { storage, checkpoints } = setup();
   const bodies: unknown[] = [];
   storage.onFullRead = kind => { if (kind === 'request') bodies.push(kind); };
   storage.onGet = (key, keyOnly) => {
     if (!keyOnly && Array.isArray(key) && key[0] === 'request') bodies.push(key);
   };
-  await type();
+  await checkpoints.put(record('one more letter', editorId, pending));
   expect(storage.counts.gets + storage.counts.enumerations).toBeLessThanOrEqual(4);
   expect(bodies).toEqual([]);
-  const saved = await checkpoints.read('owner', 'editor');
+  const saved = await checkpoints.read('owner', editorId);
   expect(saved?.checkpoint.draft?.content).toBe('one more letter');
-  expect(Object.keys(saved!.checkpoint.pending)).toHaveLength(saves.length);
+  expect(Object.keys(saved!.checkpoint.pending)).toEqual(pending.map(save => save.id));
+});
+
+it('does not substitute an equal generation in a reopened editor for a missing original Save', async () => {
+  const { storage, checkpoints } = setup();
+  const original = saves[23];
+  storage.rows.delete(JSON.stringify(commitRowKey(original)));
+  seedRequest(storage, request('same-generation', 'reopened', original.editGeneration));
+  await expect(checkpoints.put(record('one more letter', 'reopened', saves)))
+    .rejects.toMatchObject({ code: 'commit-reference-changed' });
 });
 
 it.each(['identity', 'request', 'different editor'] as const)('rejects a dangling link in the middle of a batch (%s)', async missing => {
