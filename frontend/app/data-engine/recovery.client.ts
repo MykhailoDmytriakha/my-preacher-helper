@@ -166,6 +166,7 @@ const privateFieldDecision = groupTextDecision.omit({ row: true, linkedSteps: tr
 const recordSchema = z.object({
   owner: id, editorId: z.string().min(1), prepared: z.unknown().nullable(), unfinalized: z.array(id).default([]),
   completedCommits: z.array(id).optional(),
+  resumedQuestionId: id.optional(),
   autoSaveOnResume: z.boolean().optional(),
   planCellAlternative: z.literal(true).optional(),
   recoveryVersion: z.string().min(1).optional(),
@@ -996,7 +997,7 @@ export function unreadableCheckpointDraft(value: unknown, owner: string, editorI
 }
 
 function checkpointForkRecord(original: EditorRecord, sourceId: string, editorId: string, version: string | null): EditorRecord {
-  return clone({ ...original, editorId, recoveryVersion: undefined, retainedManualChoice: undefined, planCellAlternative: undefined,
+  return clone({ ...original, editorId, resumedQuestionId: undefined, recoveryVersion: undefined, retainedManualChoice: undefined, planCellAlternative: undefined,
     recoverySources: recoverySources(original.recoverySources, sourceId),
     recoveryOrigins: version ? recoveryOrigins(original.recoveryOrigins, { id: sourceId, version }) : undefined });
 }

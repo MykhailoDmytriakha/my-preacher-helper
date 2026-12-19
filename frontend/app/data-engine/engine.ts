@@ -5408,17 +5408,30 @@ export class DataEngine {
     const store = this.options.checkpoints as Partial<CheckpointRecoveryStore>;
     const unfinished = requests.filter(request => request.owner === owner && sameResource(request.baseline.resource, resource)
       && !['acknowledged', 'cancelled'].includes(request.state));
-    if (!store.resumeClosedPage || !store.listRecoverable || !unfinished.some(request => request.state === 'conflict')) return false;
+    const question = unfinished.find(request => request.state === 'conflict');
+    if (!store.resumeClosedPage || !store.listRecoverable || !question) return false;
     const pages = (await store.listRecoverable(owner, resource)).filter(({ record }) => record.editorId !== editorId && !record.prepared && !record.unfinalized.length
       && isDocumentEditor(record.editorId, resource) && editorSlot(record.editorId) === editorSlot(editorId)
       && unfinished.every(request => record.checkpoint.pending[request.id] && !record.checkpoint.pending[request.id].borrowedManualScope));
-    if (pages.length !== 1) return false;
-    const [{ record }] = pages, [only, ...more] = unfinished, { confirmed, editGeneration, pending } = record.checkpoint;
+    if (!pages.length) return false;
+    // Another open tab can show this same queue. Resume only the closed page that
+    // authored the whole queue, and never choose between two abandoned copies.
+    // A restart moves the checkpoint to a fresh editor. Only the same unresolved
+    // question can carry the author's place across another restart.
+    const sameWriter = unfinished.every(request => request.editorId === question.editorId);
+    const ownsQueue = (record: EditorRecord) => sameWriter
+      && (question.editorId === record.editorId || record.resumedQuestionId === question.id);
+    const page = pages.length === 1 ? pages[0] : pages.find(({ record }) => ownsQueue(record));
+    if (!page) return false;
+    for (const other of pages) {
+      if (other !== page && await this.recoveryPresence.held(owner, 'checkpoint', recoveryCheckpointId(owner, other.record.editorId)) !== true) return false;
+    }
+    const { record } = page, [only, ...more] = unfinished, { confirmed, editGeneration, pending } = record.checkpoint;
     // One Save of a window and nothing else of his on that screen: the window offers it itself, with its own words.
     if (!more.length && readManualScopeIdentity(only.editorId) && editGeneration === pending[only.id].generation
       && equalValues(confirmed, only.initialized ? only.working : only.baseline)) return false;
     if (await this.recoveryPresence.held(owner, 'checkpoint', recoveryCheckpointId(owner, record.editorId)) !== false) return false;
-    return store.resumeClosedPage(record, editorId);
+    return store.resumeClosedPage(record, editorId, ownsQueue(record) ? question.id : undefined);
   }
 
   private async openingSnapshot(owner: string, generation: number, resource: ResourceRef, editorId: string): Promise<ResourceSnapshot> {

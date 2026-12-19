@@ -140,6 +140,8 @@ export interface EditorRecord extends VersionedRecovery {
   owner: string;
   editorId: string;
   checkpoint: SessionCheckpoint;
+  /** The pending question this page resumed from its author. It expires with that Save. */
+  resumedQuestionId?: string;
   /** The originating screen intended to save ordinary typing without a button. */
   autoSaveOnResume?: boolean;
   /** An independently held, single plan cell. It can be read without applying it to the active editor. */
@@ -185,7 +187,7 @@ export interface CheckpointRecoveryStore extends CheckpointStore {
   /** Move an unchanged note return to a fresh editor without creating another copy. */
   resumeStudyNoteReturn?(expected: EditorRecord, editorId: string): Promise<void>;
   /** The page opened now goes on from the closed one: its words, its waiting Saves and its question. */
-  resumeClosedPage?(expected: EditorRecord, editorId: string): Promise<boolean>;
+  resumeClosedPage?(expected: EditorRecord, editorId: string, resumedQuestionId?: string): Promise<boolean>;
   listManualChoiceCopies?(owner: string, resource?: ResourceRef): Promise<RecoveryCheckpoint[]>;
   listUnreadable?(owner: string): Promise<UnreadableCheckpoint[]>;
   /** Atomic create-if-absent; recovery never overwrites an active editor checkpoint. */
@@ -382,6 +384,7 @@ export class EditorController {
   private unsubscribe: () => void = () => undefined;
   private stopCommits: () => void = () => undefined;
   private completedCommits: string[] = [];
+  private resumedQuestionId?: string;
   private recoverySources: RecoverySource[] = [];
   private recoveryOrigins: RecoveryOrigin[] = [];
   /** Whether the device holds a checkpoint for this editor, which a write must keep or clear. */
@@ -443,6 +446,7 @@ export class EditorController {
       controller.prepared = saved.prepared;
       controller.unfinalized = saved.unfinalized ?? [];
       controller.completedCommits = saved.completedCommits ?? [];
+      controller.resumedQuestionId = saved.resumedQuestionId;
       controller.recoverySources = saved.recoverySources ?? [];
       controller.recoveryOrigins = saved.recoveryOrigins ?? [];
       options.onRecoverySources?.(controller.recoverySources);
@@ -1453,7 +1457,9 @@ export class EditorController {
   hasRefusedWrite(): boolean { return !this.durable && this.error !== null && this.error !== undefined; }
 
   private record(): EditorRecord {
-    return { owner: this.options.owner, editorId: this.options.editorId, checkpoint: this.session.checkpoint(), prepared: this.prepared,
+    const checkpoint = this.session.checkpoint();
+    return { owner: this.options.owner, editorId: this.options.editorId, checkpoint, prepared: this.prepared,
+      ...(this.resumedQuestionId && Object.hasOwn(checkpoint.pending, this.resumedQuestionId) && { resumedQuestionId: this.resumedQuestionId }),
       ...(this.options.autoSaveOnResume !== undefined && { autoSaveOnResume: this.options.autoSaveOnResume }),
       unfinalized: [...this.unfinalized], completedCommits: [...this.completedCommits],
       ...(this.recoverySources.length ? { recoverySources: this.recoverySources.map(source => ({ ...source })) } : {}),
