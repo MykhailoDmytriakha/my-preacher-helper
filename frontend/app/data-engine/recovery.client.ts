@@ -12,6 +12,7 @@ import { ACCOUNT_PREFERENCE_TARGETS, type AccountPreferenceField } from './accou
 import { boundedCapturedActionTime } from './actionClock';
 import { actionTimeBoundsSchema, actionTimeSchema as actionTime } from './actionClockCodec';
 import { orderActionProjections } from './atomicCommits';
+import { copyCheckpoint, isSaved, keepSaved } from './checkpointCopy';
 import { isCouncilOutcome, type CouncilOutcome } from './councilOutcomeAction';
 import { provesStandaloneCreation } from './deletionOrdering';
 import { autosaveFieldTargets, holdIncompatibleAutosaveProofs } from './documentFieldAction';
@@ -628,6 +629,12 @@ function validateScopedEvidence(record: z.infer<typeof recordSchema>, collection
   }
 }
 
+/**
+ * The content of a Save that has passed this codec once, with the document it was read for. It is frozen (`checkpointCopy.ts`),
+ * so reading it again can say nothing new: every letter typed stores the editor's copy with all its unsent Saves.
+ */
+const readContent = new WeakMap<object, { address: string; content: unknown }>();
+
 /** Core fields, identity and ownership stay strict. */
 function decodeRecoveryRecord(value: unknown, owner: string, editorId: string, resource?: ResourceRef): EditorRecord {
   const record = recordSchema.parse(value);
@@ -680,14 +687,27 @@ function decodeRecoveryRecord(value: unknown, owner: string, editorId: string, r
   const createIntent = record.checkpoint.confirmed.value === null && record.checkpoint.confirmed.metadata === null;
   // The words are in the Saves themselves. Without this aid a form's answer is compared with the form's own copy.
   const readableScreen = (data: unknown) => { try { return data === undefined ? undefined : ownedDocument(data, createIntent); } catch { return undefined; } };
+  const address = JSON.stringify([owner, ref.collection, ref.id, createIntent]);
+  const stored = (value as { checkpoint: { pending: Record<string, Record<string, unknown>> } }).checkpoint.pending;
   const pending = Object.fromEntries(Object.entries(record.checkpoint.pending).map(([operationId, intent]) => {
     const { commentPlaceAction: place, commentKindAction: kind, screen: shown, ...held } = intent;
-    const screen = readableScreen(shown);
+    const known = (content: unknown) => {
+      const read = isSaved(content) ? readContent.get(content) : undefined;
+      return read?.address === address ? read : undefined;
+    };
+    const screen = known(shown) ? shown : readableScreen(shown);
     if ((place || kind) && ref.collection !== 'studyNotes') throw new Error('Comment checkpoint identity mismatch');
-    return [operationId, { ...held, value: ownedDocument(intent.value, createIntent), ...(screen && { screen }),
+    const decoded = { ...held, value: known(intent.value) ? intent.value as DocumentData : ownedDocument(intent.value, createIntent), ...(screen ? { screen } : {}),
       ...(kind && { commentKindAction: { ...kind, before: field(kind.before), after: field(kind.after), reference: field(kind.reference) } }),
-      ...(place && { commentPlaceAction: { ...place, before: field(place.before), after: field(place.after), paragraph: field(place.paragraph) } }) }];
-  }));
+      ...(place && { commentPlaceAction: { ...place, before: field(place.before), after: field(place.after), paragraph: field(place.paragraph) } }) };
+    return [operationId, Object.fromEntries(Object.entries(decoded).map(([name, read]) => {
+      const before = stored[operationId][name], again = known(before);
+      if (again) return [name, again.content];
+      const content = keepSaved(read);
+      for (const one of [before, content]) if (isSaved(one)) readContent.set(one, { address, content });
+      return [name, content];
+    })) as typeof decoded];
+  })) as SessionCheckpoint['pending'];
   const retainedManualChoice = record.retainedManualChoice && {
     ...record.retainedManualChoice, base: ownedDocument(record.retainedManualChoice.base),
   };
@@ -732,8 +752,9 @@ function decodeRecoveryRecord(value: unknown, owner: string, editorId: string, r
       if (changed.length) checkpoint.unreadableScalarProof = [...new Set([...(checkpoint.unreadableScalarProof ?? []), ...changed])];
     }
   }
-  return clone({ ...record, retainedManualChoice, prepared,
-    checkpoint: hasUnreadableDraftProof(checkpoint) ? DataSession.restore(checkpoint).checkpoint() : checkpoint });
+  // The copy of the state is made apart, so that it shares the content of the Saves; its place among the fields stays.
+  return { ...clone({ ...record, retainedManualChoice, prepared, checkpoint: {} }),
+    checkpoint: hasUnreadableDraftProof(checkpoint) ? DataSession.restore(checkpoint).checkpoint() : copyCheckpoint(checkpoint) } as EditorRecord;
 }
 
 export function isRecoverableCheckpoint(record: EditorRecord): boolean {

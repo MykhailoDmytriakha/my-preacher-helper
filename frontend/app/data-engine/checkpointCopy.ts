@@ -1,0 +1,53 @@
+import type { SessionCheckpoint } from './session';
+
+/**
+ * COPIES OF AN EDITOR'S STATE SHARE THE CONTENT OF ITS UNSENT SAVES. Every pause in typing without a network leaves one more
+ * Save waiting, each holding the whole document as it was and what was done to it. That never changes again, so it is
+ * frozen once and handed out as it is; written out anew with every copy, it cost each letter the whole queue — a second of a
+ * stuttering page after two hundred pauses (BUG-20261213-long-offline-queue-reread-on-every-write). Whoever tries to change
+ * it gets an error instead of a changed history. A field of a Save is replaced, never changed inside.
+ */
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+const kept = new WeakSet<object>();
+
+function freeze(value: unknown): void {
+  if (!value || typeof value !== 'object') return;
+  Object.values(value).forEach(freeze);
+  Object.freeze(value);
+}
+
+/** Whether this is already the frozen content of a Save. */
+export const isSaved = (value: unknown): value is object => typeof value === 'object' && value !== null && kept.has(value);
+
+/** What a Save holds in one field: a frozen copy of its own, made once. */
+export function keepSaved<T>(value: T): T {
+  if (!value || typeof value !== 'object' || isSaved(value)) return value;
+  const own = copy(value);
+  freeze(own);
+  kept.add(own as object);
+  return own;
+}
+
+type Pending = SessionCheckpoint['pending'];
+
+/** The editor's own Saves take their frozen content in, so that the next copies only point to it. */
+export function keepPending(pending: Pending): void {
+  for (const intent of Object.values(pending) as Record<string, unknown>[]) {
+    for (const [field, value] of Object.entries(intent)) {
+      const own = keepSaved(value);
+      if (own !== value) intent[field] = own;
+    }
+  }
+}
+
+const copyIntent = (intent: Pending[string]): Pending[string] => Object.fromEntries(Object.entries(intent)
+  // As the written form does: a field without a value is no field.
+  .filter(([, value]) => value !== undefined).map(([field, value]) => [field, keepSaved(value)])) as unknown as Pending[string];
+
+/** A copy of the state the caller may change, all but the content of its Saves. */
+export function copyCheckpoint(checkpoint: SessionCheckpoint): SessionCheckpoint {
+  // The fields keep their order: some readers compare the written form.
+  const next = copy({ ...checkpoint, pending: {} } as SessionCheckpoint);
+  for (const [id, intent] of Object.entries(checkpoint.pending)) next.pending[id] = copyIntent(intent);
+  return next;
+}
