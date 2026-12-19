@@ -253,6 +253,7 @@ export class DataSession {
   private latestStudyNoteServer?: ResourceSnapshot;
   private rowTextReceipts?: RowTextReceipts;
   /** The title actions of the Save an answer is about; the later Saves of the same title are told from them. */
+  private answeredOver: DocumentData | null | undefined;
   private answeredTitles?: AnsweredTitleActions;
 
   constructor(snapshot: ResourceSnapshot) {
@@ -692,6 +693,7 @@ export class DataSession {
     if (autosaveActions?.commentPlaceAction) pending.commentPlaceAction = copy(autosaveActions.commentPlaceAction);
     if (autosaveActions?.councilTopicPlacement) pending.councilTopicPlacement = copy(autosaveActions.councilTopicPlacement);
     if (preparedId && preparedId !== operationId && !pending.operations?.includes(preparedId)) pending.operations = [...(pending.operations ?? []), preparedId];
+    this.answeredOver = undefined;
   }
 
   /** A form saved from its own copy. On the screen its fields joined the words of every own Save before it. */
@@ -702,13 +704,19 @@ export class DataSession {
     if (before) this.state.pending[request.id].screen = onPage(before);
   }
 
+  /**
+   * The person's answer settled the last Save here, and the words typed later stand on what it held. That is the document on the screen with those words
+   * taken back, until the Save the answer made is taken in.
+   */
+  standsOnAnswered(): boolean { return Boolean(this.answeredOver) && this.state.dirty && !Object.keys(this.state.pending).length; }
+
   /** Follow one ordinary saved descendant, or a one-shot root update of this exact confirmed copy. */
   adoptSubmittedSuccessor(request: CommitRequest, borrowedManualScope?: string): boolean {
     const parent = request.predecessor ? this.state.pending[request.predecessor] : undefined;
     const resource = this.state.confirmed.resource;
     const root = !request.predecessor && Object.keys(this.state.pending).length === 0
       && request.baseline.value !== null && request.value !== null
-      && editorSlot(request.editorId) === ACTION_SLOT && !request.retentionScope
+      && (editorSlot(request.editorId) === ACTION_SLOT || this.standsOnAnswered()) && !request.retentionScope
       && (!request.command || request.command.kind === 'update')
       && equalValues(request.baseline, this.state.confirmed)
       && (!request.initialized || equalValues(request.working, request.baseline));
@@ -716,7 +724,9 @@ export class DataSession {
       || request.baseline.resource.collection !== resource.collection || request.baseline.resource.id !== resource.id
       || this.state.conflicts.length || this.state.remoteCandidate
       || (parent && Object.entries(this.state.pending).some(([id, item]) => id !== request.predecessor && item.generation >= parent.generation))) return false;
-    const merged = mergeDocumentFields(parent ? withLineOpening(parent.value, request.lineOpening) : this.state.confirmed.value, this.state.draft, request.value);
+    // Words typed over an answered Save are compared with the words it held, not with the copy that was saved before them.
+    const opening = this.standsOnAnswered() ? this.answeredOver! : this.state.confirmed.value;
+    const merged = mergeDocumentFields(parent ? withLineOpening(parent.value, request.lineOpening) : opening, this.state.draft, request.value);
     // Two private local branches are not a server answer. Keep them separate until delivery or recovery.
     if (merged.conflicts.length) return false;
     const draft = merged.value.exists ? merged.value.value as DocumentData : null;
@@ -1473,6 +1483,7 @@ export class DataSession {
     const submitted = { ...decided, value: this.state.editGeneration === decided.generation ? this.state.draft : shownAfter(decided) };
     const held = heldTitleAfterPlacement(this.state, decided);
     if (held) { this.state = copy(held); return; }
+    const typed = submitted.value && this.state.draft ? diffFields(submitted.value, this.state.draft) : [];
     const anchored = placementChoice ? this.checkpoint() : undefined;
     if (this.state.remoteCandidate) this.state.confirmed = copy(this.state.remoteCandidate);
     this.state.remoteCandidate = null;
@@ -1480,6 +1491,7 @@ export class DataSession {
     const source = laterFields.size && !anchored ? this.checkpoint() : undefined;
     // Retire only the submitted value the person decided about; later unsent sibling words stay.
     this.dropRefused(ancestor, anchored);
+    if (typed.length && this.state.draft && !anchored) this.answeredOver = typed.reduce((document, { path, before }) => writeField(document, path, before), copy(this.state.draft));
     if (source) {
       carryAutosaveFieldDrafts(source, this.state, path => laterFields.has(path[0]));
       this.state.dirty ||= hasUncapturedAutosaveField(this.state);

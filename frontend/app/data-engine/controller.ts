@@ -1642,6 +1642,15 @@ export class EditorController {
       && this.session.adoptSubmittedSuccessor(current, borrowedScope));
   }
 
+  /** The answer was given in another tab, and what it saved waits in the shared queue: the words typed here go on from it, as they do in that tab. */
+  private async takeAnswerOfAnotherTab(): Promise<void> {
+    const requests = await this.options.commits?.list(); this.assertCurrent();
+    const chain = requests && submittedWorkCheckpoint(this.options.owner, this.options.snapshot.resource, requests);
+    for (const request of requests ?? []) {
+      if (chain?.pending[request.id] && !this.session.checkpoint().pending[request.id] && await this.adoptSubmittedSuccessor(request)) await this.applyCommit(request);
+    }
+  }
+
   private async applyCommit(request: CommitRequest): Promise<void> {
     this.assertCurrent();
     // Forms and action scopes resolve their own refusals. A recovered editor can still own a document deletion.
@@ -1667,6 +1676,7 @@ export class EditorController {
     if (request.result && ['acknowledged', 'conflict', 'refused'].includes(request.state)) this.result = request.result;
     if (this.session.applyCommit(request, this.knowsRowTextRequest(request))) this.completedCommits.push(request.id);
     if (request.state === 'acknowledged') this.followReplacementAfterDelivery();
+    if (request.state === 'cancelled' && this.session.standsOnAnswered()) await this.takeAnswerOfAnotherTab();
     this.keepQuestion(request);
     // Cancelled elsewhere with nothing of ours left in flight: the old refusal or conflict answers nothing.
     if (request.state === 'cancelled' && !this.prepared && !Object.keys(this.session.checkpoint().pending).length) this.result = null;
