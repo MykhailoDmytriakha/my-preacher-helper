@@ -1,6 +1,7 @@
 'use client';
 
 import { CHECKPOINT_ROW, PROTECTED_CHECKPOINT_ROW_KINDS } from './checkpointKeys';
+import { checkpointsHoldQueue } from './checkpointReferences.client';
 import { captureLifetimeEditor, manualScopeParentPrefix, protectedSermonRecoveryKind, retirableManualParent,
   RETIRABLE_EDITOR_PREFIX, RETIRABLE_MANUAL_SCOPE_PREFIX, sharesEditorOpening } from './editorIdentity';
 import { HARD_QUESTION_GROUP_TITLE_CAPABILITY, hasHardQuestionEvidence } from './hardQuestionEvidence';
@@ -186,7 +187,7 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
   let requests: CommitRequest[] = [];
   const references = new Set<string>();
   const meetingStages = new Map<string, ManualScopeRecord>();
-  let remaining = 4;
+  let remaining = 3;
   const collectible = (request: CommitRequest) => ['acknowledged', 'cancelled'].includes(request.state)
     && !request.unfinalized.length && !references.has(request.id);
   const removeCollectedRequests = () => {
@@ -245,12 +246,7 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
       if (!--unchecked) removeCollectedRequests();
     });
   };
-  readCommitRows(store, read, owner, values => { requests = values; finish(); });
-  read(store.getAll(engineOwnerRange(CHECKPOINT_ROW, owner)), (values: unknown[]) => {
-    readCheckpointReferences(values);
-    finish();
-  });
-  for (const kind of ['manual', 'reference']) {
+  const readReferences = (kind: 'manual' | 'reference') => {
     read(store.getAll(engineOwnerRange(kind, owner)), values => {
       for (const envelope of values as Array<{ commitReferences?: string[]; record?: ManualScopeRecord | null }>) {
         for (const id of envelope.commitReferences ?? []) references.add(id);
@@ -260,7 +256,16 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
       }
       finish();
     });
-  }
+  };
+  read(store.getAll(engineOwnerRange(CHECKPOINT_ROW, owner)), (values: unknown[]) => {
+    readCheckpointReferences(values);
+    checkpointsHoldQueue(store, read, owner, references, COMMIT_ROW_KINDS, held => {
+      if (held) return done();
+      readCommitRows(store, read, owner, rows => { requests = rows; finish(); });
+      readReferences('manual');
+      readReferences('reference');
+    });
+  });
 }
 
 // Give consecutive writes one sweep while keeping released payloads out of later queue reads.

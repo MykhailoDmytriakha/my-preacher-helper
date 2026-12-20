@@ -31,6 +31,42 @@ function ordinaryGeneration(key: IDBValidKey, owner: string, editorId: string): 
   return typeof generation === 'number' && Number.isSafeInteger(generation) ? generation : undefined;
 }
 
+/** A closed editor can hold every Save throughout a delivery pass. Only skip
+ * collection if the checkpoint ids cover the exact primary keys in this transaction.
+ * The identity table alone cannot rule out an older, unindexed request. */
+export function checkpointsHoldQueue(store: IDBObjectStore, read: StorageRead, owner: string,
+  ids: ReadonlySet<string>, kinds: readonly ['request', ...string[]], done: (held: boolean) => void): void {
+  if (ids.size < minimumBatch) return done(false);
+  const limit = ids.size + 1;
+  readIndexEntries<IDBValidKey>(store, engineOwnerRange('identity', owner), read, entries => {
+    if (entries.length !== ids.size) return done(false);
+    const first = entries[0][1];
+    if (!Array.isArray(first) || typeof first[2] !== 'string') return done(false);
+    const editorId = first[2];
+    const targets = new Set<number>();
+    for (const [identity, primary] of entries) {
+      if (!Array.isArray(identity) || identity.length !== 3 || identity[0] !== 'identity'
+        || identity[1] !== owner || typeof identity[2] !== 'string' || !ids.has(identity[2])) return done(false);
+      const generation = ordinaryGeneration(primary, owner, editorId);
+      if (generation === undefined || targets.has(generation)) return done(false);
+      targets.add(generation);
+    }
+    // All ordinary keys must be present exactly once. One row in any other
+    // range is enough to require the usual dependency and participant checks.
+    let remaining = kinds.length, covered = true;
+    for (const kind of kinds) {
+      read(store.getAllKeys(engineOwnerRange(kind, owner), kind === 'request' ? limit : 1), keys => {
+        const matches = kind !== 'request' ? !keys.length : keys.length === targets.size && keys.every(key => {
+          const generation = ordinaryGeneration(key, owner, editorId);
+          return generation !== undefined && targets.has(generation);
+        });
+        if (!matches) covered = false;
+        if (!--remaining) done(covered);
+      });
+    }
+  }, limit);
+}
+
 /** The two links are id -> exact request key -> existing row. Mixed editors, special rows
  * and incomplete batches keep the individual checks, including their stale-reference error. */
 export function validateCheckpointReferences(store: IDBObjectStore, read: StorageRead, owner: string,
