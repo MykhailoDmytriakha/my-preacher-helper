@@ -1,12 +1,16 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
+import ChurchField from '@/components/church/ChurchField';
 import SermonPointSelector from '@/components/SermonPointSelector';
 import ThoughtFilterControls from '@/components/sermon/ThoughtFilterControls';
 import { ThoughtOutlineField } from '@/components/thought/ThoughtOutlineField';
 import { ThoughtOptionsMenu } from '@/components/ThoughtOptionsMenu';
 
 import type { SermonOutline, Thought } from '@/models/models';
+
+jest.mock('@/hooks/useUserChurches', () => ({ useUserChurches: () => ({
+  availableChurches: ['Grace', 'Bethany', 'Hope'].map((name, n) => ({ id: `c${n}`, name, city: 'Kyiv' })), loading: false, error: null }) }));
 
 /**
  * The owner's folded phone, 2026-12-19: 368 × 821, the last thought of the page. jsdom lays nothing out,
@@ -48,7 +52,7 @@ const measured = (element: HTMLElement): DOMRect => {
     const shift = Number.parseFloat(element.style.marginTop) || 0;
     return box(32, triggerTop + TRIGGER_HEIGHT + 8 + shift, 250, listHeight(element));
   }
-  if (element.classList.contains('relative') && element.querySelector('button[aria-expanded]')) return box(32, triggerTop, 240, TRIGGER_HEIGHT);
+  if (element.classList.contains('relative') && element.querySelector('button[aria-expanded], input[aria-expanded]')) return box(32, triggerTop, 240, TRIGGER_HEIGHT);
   return box(0, 0, 0, 0);
 };
 
@@ -216,6 +220,12 @@ it("opens a thought's own menu in sight on the last card", () => {
   render(<ThoughtOptionsMenu thoughtText="The prodigal son" onEdit={jest.fn()} onDelete={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { expanded: false }));
   expectInSight(screen.getByRole('menu'));
+});
+
+it('opens the churches in sight when their field stands low in a form', () => {
+  render(<ChurchField onChange={jest.fn()} />);
+  fireEvent.focus(screen.getByRole('combobox'));
+  expectInSight(screen.getByRole('listbox'));
 });
 
 it('opens the filter of the thoughts in sight', () => {
