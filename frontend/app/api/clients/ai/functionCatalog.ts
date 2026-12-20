@@ -35,6 +35,23 @@ export const functionCatalog = [
 
 export type FunctionModelTarget = Pick<FunctionCatalogEntry, 'providerId' | 'modelId'>;
 
+/**
+ * A MODEL THAT ANSWERS IN ANOTHER'S PLACE, asked right after it and not offered in Settings. The Gemini key is on the free plan:
+ * 500 requests a day for each model (the refusal's own words, 2026-12-20). That day a night of checks spent them, and the next
+ * model of the chain thought past the 45 seconds a route has: every AI button of the owner said «did not come». A neighbour on the
+ * same key has a day's count of its own, costs the same and answers as fast (0.9 s through the same schema call).
+ */
+const TEXT_STAND_INS: Readonly<Record<string, FunctionModelTarget>> = {
+  'gemini-3.1-flash-lite-preview': { providerId: 'gemini', modelId: 'gemini-3.5-flash-lite' },
+};
+
+/** The chain of text models with each one's stand-in right behind it. */
+export const withStandIns = <T extends FunctionModelTarget>(targets: readonly T[]): (T | FunctionModelTarget)[] =>
+  targets.flatMap((target) => {
+    const standIn = target.providerId === 'gemini' ? TEXT_STAND_INS[target.modelId] : undefined;
+    return standIn ? [target, standIn] : [target];
+  });
+
 const compareCatalogEntries = (left: FunctionCatalogEntry, right: FunctionCatalogEntry) =>
   right.quality - left.quality || left.cost - right.cost;
 

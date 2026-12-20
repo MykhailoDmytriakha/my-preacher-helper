@@ -428,12 +428,29 @@ describe('structuredOutput client', () => {
     expect(mockConsumeAiUsage).toHaveBeenCalledTimes(2);
   });
 
+  // 2026-12-20: the default's free day was spent; the other providers answered later than a route may wait.
+  it('a default model whose day is spent is answered for by its free neighbour, and no other provider is asked', async () => {
+    mockGetUserEntitlementServerSide.mockResolvedValueOnce({ paidTier: 'tier1' });
+    geminiParseMock
+      .mockRejectedValueOnce({ status: 429 })
+      .mockResolvedValueOnce({ choices: [{ message: { parsed: { answer: 'neighbour' } } }], usage: undefined });
+
+    const mod = await import('@/api/clients/structuredOutput');
+    const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, { formatName: 'test-format', userId: 'paid-user' });
+
+    expect(result.data).toEqual({ answer: 'neighbour' });
+    expect(geminiParseMock.mock.calls.map(([request]) => (request as { model: string }).model)).toEqual(['gemini-3.1-flash-lite-preview', 'gemini-3.5-flash-lite']);
+    expect(openRouterParseMock).not.toHaveBeenCalled();
+  });
+
   it('crosses providers after a try-next-target failure', async () => {
     mockGetUserEntitlementServerSide.mockResolvedValueOnce({
       paidTier: 'tier1',
       preferredText: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
     });
-    geminiParseMock.mockRejectedValueOnce({ status: 429, code: 'insufficient_quota' });
+    geminiParseMock
+      .mockRejectedValueOnce({ status: 429, code: 'insufficient_quota' })
+      .mockRejectedValueOnce({ status: 429, code: 'insufficient_quota' });
     openRouterParseMock.mockResolvedValueOnce({
       choices: [{ message: { parsed: { answer: 'openrouter-fallback' } } }],
       usage: undefined,
@@ -446,10 +463,7 @@ describe('structuredOutput client', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(geminiParseMock).toHaveBeenCalledTimes(1);
-    expect(geminiParseMock).toHaveBeenCalledWith(expect.objectContaining({
-      model: 'gemini-3.1-flash-lite-preview',
-    }));
+    expect(geminiParseMock).toHaveBeenCalledTimes(2);
     expect(openRouterParseMock).toHaveBeenCalledWith(expect.objectContaining({ model: 'qwen/qwen3.7-plus' }));
     expect(emitStructuredTelemetryEvent).toHaveBeenCalledWith(expect.objectContaining({
       provider: 'OPENROUTER',
