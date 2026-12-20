@@ -1122,7 +1122,20 @@
       "togetherNone": "They never meet in one verse",
       "asking": "Sorting by meaning…",
       "refused": "The meaning of {{words}} did not come.",
-      "again": "Try again"
+      "again": "Try again",
+      "near": {
+        "add": "More words close to “{{word}}”",
+        "own": "Your own word",
+        "save": "Add the word",
+        "ask": "Ask AI for more",
+        "nothing": "No other close words were found.",
+        "waits": "It will be added when the whole Bible has loaded.",
+        "more": "{{count}} more",
+        "absent": "This translation has no word “{{name}}”.",
+        "covered": "“{{name}}” is already found with “{{word}}”.",
+        "short": "“{{name}}” is too short a word to search for.",
+        "failed": "It was not saved. Please try again."
+      }
     },
     "found": {
       "position": "{{at}} of {{count}}",

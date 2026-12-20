@@ -1,7 +1,7 @@
 import { act, fireEvent, renderHook, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { closeFound, drawnAround, forgetFoundPlace, foundAt, foundInOrder, foundListPlace, foundSteps, heldOrder, keepFoundList, listSteps, openedAlone, showFound, shownFor, useFoundSearch } from '@/components/bible/search/foundInBible';
+import { closeFound, drawnAround, foundAt, foundInOrder, foundListPlace, foundSteps, heldOrder, keepFoundList, listSteps, openedAlone, showFound, shownFor, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { FoundPanel } from '@/components/bible/search/FoundPanel';
 
 import type { FoundVerses } from '@/components/bible/search/useFoundVerses';
@@ -120,7 +120,7 @@ describe('the order a list keeps while it is read further down', () => {
     keepFoundList({ ...place, top: 0 });
     expect(heldOrder('words')).toBeUndefined();
     keepFoundList({ ...place, top: 600 });
-    forgetFoundPlace();
+    act(() => showFound({ bible: 'rst', line: 'ревностен', asWords: true, words: { terms: ['ревностен'], offered: [{ term: 'ревностен', shown: 'ревностен', verse: 'Revelation 3:19' }], close: [] } }));
     expect(heldOrder('words')).toBeUndefined();
   });
 });

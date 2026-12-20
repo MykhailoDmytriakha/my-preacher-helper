@@ -11,6 +11,7 @@ import { BIBLES, type BibleId } from '@/utils/bibles';
 import { answeringOf, chooseReading } from '@/utils/bibleSearch/lineChoice';
 import { canShowWordSearch, readLine, readSearch } from '@/utils/bibleSearch/query';
 import { loadSearchIndex, useSearchIndex } from '@/utils/bibleSearch/searchIndexStore';
+import { searchVerseWords } from '@/utils/bibleSearch/verseWords';
 import { lineKey } from '@/utils/bibleSearch/words';
 import { isBrowserOffline } from '@/utils/connectivity';
 import { withModifier } from '@/utils/keyboardModifier';
@@ -18,10 +19,10 @@ import { verseCopyText } from '@/utils/verseCopy';
 import { useTranslation } from '@locales/useTranslation';
 
 import { booksOf, bookSequence } from '../bookOrder';
-import { clearSearchHistory, rememberSearch, restoreSearchHistory, useSearchHistory, type SearchHistoryEntry } from '../searchHistoryStore';
+import { clearSearchHistory, rememberSearch, rememberWords, restoreSearchHistory, useSearchHistory, type SearchHistoryEntry } from '../searchHistoryStore';
 import { copyNamesOf } from '../verseCopy/useVerseCopy';
 
-import { foundInOrder } from './foundInBible';
+import { foundInOrder, foundPlaceOf, type FoundWordsSearch } from './foundInBible';
 import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
@@ -67,7 +68,7 @@ export type BibleSearchProps = {
    * Explicit All-in-Bible, offered only where this is given: the reader shows the search's verses beside its text
    * (`foundInBible.ts`). A verse of a search pressed or opened with Enter opens alone through `onOpen` (the owner, 30.10).
    */
-  onOpenFound?: (search: { line: string; asWords: boolean }, target: OpenTarget) => void;
+  onOpenFound?: (search: { line: string; asWords: boolean; words?: FoundWordsSearch }, target: OpenTarget) => void;
   /** «К поиску» from the found verses: the window opens on that search, on the verse last stood at, as a search of the history does. */
   startSearch?: { line: string; asWords: boolean } | null;
   /** What stands under an empty line: the books, the trail, the chapters. */
@@ -130,7 +131,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const inputRef = useRef<HTMLInputElement | null>(null);
   const baseId = useId();
   const optionId = useCallback((key: string) => `${baseId}-option-${key.replace(/[^a-zA-Z0-9-]/g, '-')}`, [baseId]);
-  const history = useSearchHistory().filter((entry) => entry.bible === bible).slice(0, 10);
+  // Words taken from a verse are shown beside the text: a window that cannot open it there does not offer them.
+  const history = useSearchHistory().filter((entry) => entry.bible === bible && (!entry.words || onOpenFound)).slice(0, 10);
   const [line, setLine] = useState('');
   const [panel, setPanel] = useState<Panel>(() => (openWithRecent ? (history.length ? 'history' : 'help') : 'none'));
   const [asWords, setAsWords] = useState(false);
@@ -255,6 +257,13 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     }
   };
   const writeAgain = (entry: SearchHistoryEntry) => {
+    const { words } = entry;
+    if (words) {
+      rememberWords(words, bible);
+      // Back to the verse they were taken from, their list beside it as it was.
+      onOpenFound?.({ line: words.terms.join(' '), asWords: true, words }, foundPlaceOf(words.offered.find((word) => word.term === words.terms[0])?.verse ?? ''));
+      return;
+    }
     const wordsOn = Boolean(entry.asWords);
     // Run again, it is used again: to the top at once.
     rememberSearch(entry.line, bible, wordsOn);
@@ -325,11 +334,15 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
 
   // How many verses each kept search finds now — counted only while the history is in sight, and only
   // over the whole index: a count while books still arrive would change under the eye.
-  const historyKey = history.map((entry) => `${entry.at}:${entry.asWords ? 1 : 0}:${entry.line}`).join('|');
+  const historyKey = history.map((entry) => `${entry.at}:${entry.words ? 2 : entry.asWords ? 1 : 0}:${entry.line}`).join('|');
   const historyCounts = useMemo(() => {
     if (panel !== 'history' || index.loading || !index.indexed) return null;
     // Counted as the line is shown: with the books its first letters begin, or its layout turned, when so it finds more.
     return history.map((entry) => {
+      if (entry.words) {
+        const { terms, close } = entry.words;
+        return index.wordFormsReady ? searchVerseWords(index.index, { words: terms.map((term) => ({ term, close })), language: BIBLES[bible].language, closeTaken: new Set(close) }).hits.length : null;
+      }
       const { reading, answer } = chooseReading(entry.line, { bible, books, asWords: entry.asWords }, answering);
       return reading.kind === 'search' ? answer?.hits.length ?? 0 : null;
     });

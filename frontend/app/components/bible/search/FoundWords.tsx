@@ -8,6 +8,7 @@ import { TOUCH_AREA } from '@/utils/touchTarget';
 import { useTranslation } from '@locales/useTranslation';
 
 import { changeFoundWords, type FoundWordsSearch } from './foundInBible';
+import { FoundWordGroup } from './FoundWordGroup';
 
 import type { FoundOrder } from './foundOrder';
 import type { FoundVerses } from './useFoundVerses';
@@ -78,9 +79,8 @@ export function FoundOrderRow({ by, count, onOrder }: { by: FoundOrder; count: n
 }
 
 /**
- * What stands over the first verse and goes away with it when the list is scrolled: how each word is understood in its verse, the
- * order's own measure, with the close words it can be asked for too — none is searched until pressed, for a close word is found in
- * every sense it has («забота» of Colossians 4:13 brings the cares of this life).
+ * What stands over the first verse and goes away with it when the list is scrolled: each word with its sense in its verse, the
+ * order's own measure, and its close words (`FoundWordGroup`).
  */
 export const FoundWordsLead = memo(function FoundWordsLead({ words, senses, found, by }: {
   words: FoundWordsSearch; senses: readonly VerseWordSense[]; found: Pick<FoundVerses, 'close' | 'part' | 'together'>; by: FoundOrder;
@@ -92,42 +92,21 @@ export const FoundWordsLead = memo(function FoundWordsLead({ words, senses, foun
   const refused = senses.filter((sense) => sense.refused);
   const asking = senses.some((sense) => sense.asking);
   return (
-    <div role="status" className="space-y-1.5 px-2.5 pb-1 pt-1 text-xs leading-snug text-gray-500 empty:hidden dark:text-gray-400">
-      {senses.map(({ word, known }) => {
-        const at = words.terms.indexOf(word.term);
-        const near = close.filter((one) => one.of === word.term);
-        if (!known) return null;
-        return (
-          <div key={word.term} className="space-y-1.5">
-            <p className="flex items-baseline gap-1.5">
-              <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${foundWordTone(at).dot}`} />
-              <span><span className="sr-only">{word.shown}: </span>{known.sense}</span>
-            </p>
-            {near.length ? (
-              <div className="flex flex-wrap gap-2">
-                {near.map(({ word: name, count }) => {
-                  const on = words.close.includes(name);
-                  return (
-                    <button key={name} type="button" aria-pressed={on} onClick={() => changeFoundWords({ close: on ? words.close.filter((one) => one !== name) : [...words.close, name] })}
-                      className={`relative inline-flex h-7 items-center gap-1 rounded-full border after:absolute after:-inset-1 px-2 font-semibold text-gray-700 dark:text-gray-200 ${FOCUS} ${foundWordTone(at).near} ${on ? 'bg-gray-100 dark:bg-gray-700' : 'border-dashed'}`}>
-                      <span aria-hidden="true">{on ? '✓' : '+'}</span>{name}<span className="tabular-nums text-gray-500 dark:text-gray-400">{count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-      {asking ? <p className="motion-safe:animate-pulse">{t('bible.wordPick.asking')}</p> : null}
-      {refused.length ? (
-        <p>
-          {t('bible.wordPick.refused', { words: refused.map(({ word }) => `«${word.shown}»`).join(', ') })}{' '}
-          <button type="button" onClick={() => refused.forEach((sense) => sense.askAgain())} className={`inline-flex min-h-8 items-center rounded-lg px-1.5 font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/60 ${FOCUS}`}>{t('bible.wordPick.again')}</button>
-        </p>
-      ) : null}
-      {by === 'meaning' && together !== undefined && !part ? <p>{t(together ? 'bible.wordPick.togetherFirst' : 'bible.wordPick.togetherNone', { count: together })}</p> : null}
-      {part ? <p>{part.loading ? t('bible.search.stillLoading', { done: part.done, total: part.total }) : t('bible.search.onlySaved')}</p> : null}
+    <div className="space-y-1.5 px-2.5 pb-1 pt-1 text-xs leading-snug text-gray-500 empty:hidden dark:text-gray-400">
+      {senses.filter(({ known, refused: none, own }) => known || none || own.length).map((sense) => (
+        <FoundWordGroup key={sense.word.term} sense={sense} at={words.terms.indexOf(sense.word.term)} close={close} words={words} />
+      ))}
+      <div role="status" className="space-y-1.5 empty:hidden">
+        {asking ? <p className="motion-safe:animate-pulse">{t('bible.wordPick.asking')}</p> : null}
+        {refused.length ? (
+          <p>
+            {t('bible.wordPick.refused', { words: refused.map(({ word }) => `«${word.shown}»`).join(', ') })}{' '}
+            <button type="button" onClick={() => refused.forEach((sense) => sense.askAgain?.())} className={`inline-flex min-h-8 items-center rounded-lg px-1.5 font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/60 ${FOCUS}`}>{t('bible.wordPick.again')}</button>
+          </p>
+        ) : null}
+        {by === 'meaning' && together !== undefined && !part ? <p>{t(together ? 'bible.wordPick.togetherFirst' : 'bible.wordPick.togetherNone', { count: together })}</p> : null}
+        {part ? <p>{part.loading ? t('bible.search.stillLoading', { done: part.done, total: part.total }) : t('bible.search.onlySaved')}</p> : null}
+      </div>
     </div>
   );
 }, (_, next) => next.still);

@@ -12,8 +12,14 @@ import { WordSenseResponseSchema } from '@/config/schemas/zod';
 
 import { callWithStructuredOutput } from './structuredOutput';
 
+import type { BibleId } from '@/utils/bibles';
+
 export type WordSenseVerse = { place: string; text: string };
-export type WordSenseQuestion = { translation: string; place: string; verse: string; word: string; others: readonly WordSenseVerse[] };
+export type WordSenseQuestion = {
+  bible: BibleId; place: string; verse: string; word: string; others: readonly WordSenseVerse[];
+  /** The close words already found: others are asked for beside them. */
+  given?: readonly string[];
+};
 /** `same` and `other` — positions in `others`, from 0: the verses that speak of the same thing and of another one; the rest is unsure. */
 export type WordSenseAnswer = { sense: string; same: number[]; other: number[]; close: string[] };
 
@@ -29,11 +35,17 @@ Return:
 
 Answer only with these fields. No comment, no doctrine.`;
 
-function buildPrompt({ translation, place, verse, word, others }: WordSenseQuestion): string {
+/** How the model is told which Bible this is. */
+const TRANSLATION: Record<BibleId, string> = { rst: 'Синодальный перевод', ubio: 'Переклад Огієнка', kjv: 'King James Version' };
+
+function buildPrompt({ bible, place, verse, word, others, given = [] }: WordSenseQuestion): string {
   return [
-    `Translation: ${translation}`,
+    `Translation: ${TRANSLATION[bible]}`,
     `Verse ${place}: ${verse}`,
     `Word: ${word}`,
+    // Asked only for others «that pass the same test, or none», the model gave the same words back (one new word in six askings, 2026-12-20); asked
+    // freely, it went on to «жезл», «суд», «беда» by the second time.
+    ...(given.length ? [`The preacher has these close words and asks for others: ${given.join(', ')}. In "close" give up to 6 that are not among them nor of their roots and pass the same test: look through this translation's other words for the same act or quality, its older ones too. What only goes along with it does not pass: a rod, a judgment or a trouble beside "chasten", truth or conscience beside "rebuke". Fewer, or none, is better than such a word.`] : []),
     '',
     'Other verses:',
     ...others.map((other, at) => `${at + 1}. ${other.place} ${other.text}`),
@@ -49,7 +61,7 @@ export async function askWordSense(question: WordSenseQuestion, userId: string):
     userId,
     promptName: 'bible.word.sense',
     promptVersion: 'v1',
-    logContext: { versesCount: question.others.length },
+    logContext: { versesCount: question.others.length, givenCount: question.given?.length ?? 0 },
     requestOptions: { timeout: 45_000, maxRetries: 0 },
   });
   if (!result.success || !result.data) throw new Error(result.error?.message ?? result.refusal ?? 'No answer from the model');

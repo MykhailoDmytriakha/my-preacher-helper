@@ -10,10 +10,13 @@ import { matchesSurface } from '@/utils/bibleSearch/wordForms';
 import { piecesOfText } from '@/utils/bibleSearch/words';
 
 import { booksOf, bookSequence } from '../bookOrder';
-import { senseKnown, useLearnedSenses, type WordSense } from '../wordPick/wordSenses';
+import { useOwnWords, type OwnWord } from '../wordPick/useOwnWords';
+import { ownWordsFor, senseKnown, useLearnedSenses } from '../wordPick/wordSenses';
 
 import { foundInOrder, foundKey, type FoundSearch, type FoundVerse, type FoundWordsSearch } from './foundInBible';
 import { highlightMatchersOf, litPieces } from './searchModel';
+
+import type { WordSense } from '@/utils/wordSense';
 
 /** `word` — which of the words searched a lit piece is of, `close` — as a word near it, not it: for words taken from a verse. */
 export type FoundPieces = Array<{ text: string; lit: boolean; word?: number; close?: boolean }>;
@@ -40,18 +43,27 @@ export type FoundVerses = {
 
 type WordsFound = Pick<FoundVerses, 'verses' | 'nearest' | 'together' | 'close' | 'part' | 'piecesOf' | 'windowOrder'>;
 
+/** A word searched with what is told of it: its sense's verses, and the close words, the person's first. */
+type ToldWord = { term: string; same?: string[]; other?: string[]; close: string[] };
+function toldWords(words: FoundWordsSearch, bible: BibleId, senses: readonly WordSense[], own: readonly OwnWord[]): ToldWord[] {
+  return words.terms.map((term) => {
+    const verse = words.offered.find((word) => word.term === term)?.verse;
+    if (!verse) return { term, close: [] };
+    const known = senseKnown(senses, bible, verse, term);
+    // One the map names too is his.
+    const close = [...ownWordsFor(own, senses, bible, verse, term).map(({ word }) => word), ...(known?.close ?? [])];
+    return known ? { term, same: [verse, ...known.same], other: known.other, close } : { term, close };
+  });
+}
+
 /** The verses that words taken from a verse find, in both their orders, each word lit as itself. */
-function verseWordsFound(words: FoundWordsSearch, bible: BibleId, order: readonly string[], index: SearchIndexState, senses: readonly WordSense[]): WordsFound {
+function verseWordsFound(told: readonly ToldWord[], taken: readonly string[], bible: BibleId, order: readonly string[], index: SearchIndexState): WordsFound {
   const part = index.loading || index.indexed < index.total ? { done: index.indexed, total: index.total, loading: index.loading } : undefined;
   if (!index.wordFormsReady || !index.indexed) return { verses: [], nearest: [], part, piecesOf: (text) => [{ text, lit: false }], windowOrder: [] };
   const answer = searchVerseWords(index.index, {
-    words: words.terms.map((term) => {
-      const verse = words.offered.find((word) => word.term === term)?.verse;
-      const known = verse ? senseKnown(senses, bible, verse, term) : null;
-      return known && verse ? { term, same: new Set([verse, ...known.same]), other: new Set(known.other), close: known.close } : { term };
-    }),
+    words: told.map(({ same, other, ...word }) => ({ ...word, same: same && new Set(same), other: other && new Set(other) })),
     language: BIBLES[bible].language,
-    closeTaken: new Set(words.close),
+    closeTaken: new Set(taken),
   });
   const verses = foundInOrder(answer.hits, order);
   const byKey = new Map(verses.map((verse) => [verse.key, verse]));
@@ -59,7 +71,7 @@ function verseWordsFound(words: FoundWordsSearch, bible: BibleId, order: readonl
   return {
     verses,
     nearest,
-    together: words.terms.length > 1 ? answer.together : undefined,
+    together: told.length > 1 ? answer.together : undefined,
     close: answer.close,
     part,
     piecesOf: (text) => piecesOfText(text).map((piece) => {
@@ -77,10 +89,13 @@ export function useFoundVerses(found: FoundSearch | null, bible: BibleId): Found
   const active = Boolean(found && found.bible === bible);
   const index = useSearchIndex(bible, order, active);
   const senses = useLearnedSenses();
+  const { words: own } = useOwnWords(Boolean(active && found?.words));
   const retryPreparation = useCallback(() => { void loadSearchIndex(bible, order); }, [bible, order]);
+  // As text: the map grows by words of other verses too, and then this search, over the whole Bible, is not made again.
+  const told = active && found?.words ? JSON.stringify(toldWords(found.words, bible, senses, own)) : null;
   return useMemo(() => {
     if (!found || !active) return null;
-    if (found.words) return { ...verseWordsFound(found.words, bible, order, index, senses), loading: index.loading, preparationFailed: Boolean(index.wordFormsError), retryPreparation };
+    if (found.words && told) return { ...verseWordsFound(JSON.parse(told) as ToldWord[], found.words.close, bible, order, index), loading: index.loading, preparationFailed: Boolean(index.wordFormsError), retryPreparation };
     const { reading, answer } = chooseReading(found.line, { bible, books, asWords: found.asWords }, answeringOf(index.index, index.indexed, books, index.wordFormsReady));
     if (reading.kind !== 'search' || !answer) return { verses: [], piecesOf: (text) => [{ text, lit: false }], windowOrder: [], loading: index.loading, preparationFailed: Boolean(index.wordFormsError), retryPreparation };
     const matchers = highlightMatchersOf(reading.query, answer.matchers);
@@ -92,5 +107,5 @@ export function useFoundVerses(found: FoundSearch | null, bible: BibleId): Found
       preparationFailed: Boolean(index.wordFormsError),
       retryPreparation,
     };
-  }, [found, active, bible, books, order, index, retryPreparation, senses]);
+  }, [found, active, bible, books, order, index, retryPreparation, told]);
 }

@@ -4,6 +4,8 @@ import { useSyncExternalStore } from 'react';
 
 import { lineKey } from '@/utils/bibleSearch/words';
 
+import { rememberWords } from '../searchHistoryStore';
+
 import type { BibleId } from '@/utils/bibles';
 import type { VerseHit } from '@/utils/bibleSearch/searchIndex';
 
@@ -55,6 +57,8 @@ const tell = () => listeners.forEach((listener) => listener());
 
 /** The search whose verses the reader shows beside the text. */
 export function showFound(search: FoundSearch): void {
+  // Words of a verse asked for, though the same ones again: their list is read from its first verse.
+  if (search.words) listPlace = null;
   shown = search;
   tell();
 }
@@ -63,8 +67,18 @@ export function showFound(search: FoundSearch): void {
 export function changeFoundWords(change: Partial<Omit<FoundWordsSearch, 'offered'>>): void {
   if (!shown?.words) return;
   const words = { ...shown.words, ...change };
+  rememberWords(words, shown.bible, shown.words);
   shown = { ...shown, words, line: words.terms.join(' ') };
   tell();
+}
+
+let listAsked = false;
+/** The list of the search just shown is wanted open where no column fits: asked before the reader of its book is made, taken by it. */
+export const askForList = (): void => { listAsked = true; };
+export function takeListAsked(): boolean {
+  const asked = listAsked;
+  listAsked = false;
+  return asked;
 }
 
 /** The found verses closed: the trail is back beside the text. */
@@ -97,11 +111,6 @@ export function heldOrder(of: string): readonly FoundVerse[] | undefined {
   return place && place.top > LIST_TOP_PX ? place.list : undefined;
 }
 
-/** The same words asked for anew: a list read from its beginning. */
-export function forgetFoundPlace(): void {
-  listPlace = null;
-}
-
 /** Where the list of the search `of` was left; null for another search's, or one not listed yet. */
 export function foundListPlace(of: string | undefined): FoundListPlace | null {
   return of !== undefined && listPlace?.of === of ? listPlace : null;
@@ -126,6 +135,13 @@ export function useFoundSearch(): FoundSearch | null {
     () => shown,
     () => null,
   );
+}
+
+/** The place a key names, «1 Corinthians 16:12». */
+export function foundPlaceOf(key: string): { bookId: string; chapter: number; verse: number } {
+  const at = key.lastIndexOf(' ');
+  const [chapter, verse] = key.slice(at + 1).split(':').map(Number);
+  return { bookId: key.slice(0, at), chapter, verse };
 }
 
 export const foundKey = (bookId: string, chapter: number, verse: number) => `${bookId} ${chapter}:${verse}`;

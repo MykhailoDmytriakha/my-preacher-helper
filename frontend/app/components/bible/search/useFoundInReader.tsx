@@ -7,11 +7,12 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { booksOf, bookSequence } from '../bookOrder';
 import { FOUND_ATTRIBUTE } from '../BookRibbon';
 import { ReaderSheet } from '../ReaderSheet';
+import { rememberWords } from '../searchHistoryStore';
 import { useFollowAfterClose } from '../useFollowAfterClose';
 import { useVerseWordSenses } from '../wordPick/useVerseWordSenses';
 
 import { FoundBar } from './FoundBar';
-import { closeFound, foundAt, forgetFoundPlace, foundListKey, foundSteps, heldOrder, listSteps, showFound, shownFor, useFoundSearch, type FoundVerse, type FoundWordsSearch } from './foundInBible';
+import { askForList, closeFound, foundAt, foundListKey, foundSteps, type FoundVerse, type FoundWordsSearch, heldOrder, listSteps, showFound, shownFor, takeListAsked, useFoundSearch } from './foundInBible';
 import { foundOrder } from './foundOrder';
 import { FoundPanel, type FoundOfWords } from './FoundPanel';
 import { FoundWordChips, FoundWordsLead } from './FoundWords';
@@ -61,7 +62,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
 }): {
   /** The column beside the text; `bar` and `sheet` stand in for it where it does not fit. */
   panel: ReactNode; bar: ReactNode; sheet: ReactNode; readerWidth: string | null; mapFound: readonly MinimapFound[] | undefined;
-  onOpenFound: (search: { line: string; asWords: boolean }, book: string, place: Place) => void;
+  onOpenFound: (search: { line: string; asWords: boolean; words?: FoundWordsSearch }, book: string, place: Place) => void;
   /** Words taken from a verse of this text: their verses are shown, and the reading stays at the verse. */
   onFindWords: (words: FoundWordsSearch) => void;
   /** «К поиску» asked: the search window opens on it once and says so (`takeSearchRequest`), so a window made anew opens nothing. */
@@ -85,7 +86,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
     lead: (still) => <FoundWordsLead words={words} senses={senses} found={verses} by={by} still={still} />,
     by,
     onOrder: (order) => foundOrder.save({ by: order }),
-    of: [by, ...words.terms, '+', ...words.close, '+', ...words.offered.map((word) => word.verse)].join(' '),
+    of: [by, ...words.terms, '+', ...words.close, '+', ...words.offered.map((word) => word.verse), ...senses.map((sense) => sense.again)].join(' '),
   } : undefined;
   const at = verses && placed ? foundAt(verses.verses, bookId, currentChapter, currentVerse) : null;
   const order = useMemo(() => bookSequence(booksOf(bible)), [bible]);
@@ -108,7 +109,8 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
     });
   }, [framed, atRow, textRef, drawn, ready]);
 
-  const onOpenFound = useCallback((search: { line: string; asWords: boolean }, book: string, place: Place) => {
+  const onOpenFound = useCallback((search: { line: string; asWords: boolean; words?: FoundWordsSearch }, book: string, place: Place) => {
+    if (search.words) { stood = null; askForList(); }
     showFound({ bible, ...search });
     openPlace(book, place);
   }, [bible, openPlace]);
@@ -136,6 +138,8 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   const closeFromList = useFollowAfterClose(Boolean(listOpened), closeList, closeFound);
   const listTitleId = useId();
   useEffect(() => { if (column || !shown) closeList(); }, [closeList, column, shown]);
+  // Words opened from the history: the list opens as at their first search, in the reader of their book.
+  useEffect(() => { if (shown?.words && takeListAsked() && !column) setListOpened({}); }, [column, shown]);
 
   // By meaning the bar's ‹ › go as the list goes, the nearest first; read on past a verse of it, they count from the last one
   // stood at. The verse the words came from is where the search began, not a verse stepped to.
@@ -172,10 +176,10 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   };
   // The verse the words came from is what the found verses are compared with: nothing moves. Where no column fits, the list opens.
   const onFindWords = useCallback((search: FoundWordsSearch) => {
-    // Asked for anew, though of the same words: the list and the steps begin from its first verse.
+    // Asked for anew, though of the same words: the steps begin from the list's first verse.
     stood = null;
-    forgetFoundPlace();
     showFound({ bible, line: search.terms.join(' '), asWords: true, words: search });
+    rememberWords(search, bible);
     if (!column) setListOpened({});
   }, [bible, column]);
 

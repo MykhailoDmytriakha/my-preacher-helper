@@ -7,7 +7,7 @@ import path from 'path';
 
 import { bookSequence, SYNODAL_BOOKS } from '@/components/bible/bookOrder';
 import { BibleSearchIndex } from '@/utils/bibleSearch/searchIndex';
-import { canTakeWord, searchVerseWords, type VerseWordsSearch } from '@/utils/bibleSearch/verseWords';
+import { canTakeWord, searchVerseWords, type VerseWordsSearch, writtenWord } from '@/utils/bibleSearch/verseWords';
 import { bookSlug, type BookText } from '@/utils/bibleText';
 
 /** The whole Synodal text from the files the app serves: the numbers below are the real ones. */
@@ -133,5 +133,28 @@ describe('words taken from a verse', () => {
 
   it.each([['и', false], ['я', false], ['ад', true], ['бог', true], ['итак', true]])('«%s» can be taken: %s', (term, can) => {
     expect(canTakeWord(term, 'ru')).toBe(can);
+  });
+});
+
+describe('a word a person writes beside a word of a verse', () => {
+  const brings = (name: string, beside: string[] = []) => writtenWord(rst, 'ревностен', name, 'ru', beside);
+  it.each([
+    ['a word this Bible has', 'Старание', { is: 'new' }],
+    ['a form of it, as dictated', 'старания', { is: 'new' }],
+    ['a word it does not have', 'энтузиазм', { is: 'absent' }],
+    ['the word itself in another form', 'ревностный', { is: 'covered' }],
+    ['a word of its root', 'ревность', { is: 'covered' }],
+    ['a joining word', 'и', { is: 'short' }],
+  ])('%s: «%s»', (_, name, told) => {
+    expect(brings(name)).toEqual(told);
+  });
+
+  it('a word that stands there already, in whatever form, is that one', () => {
+    expect(brings('старанием', ['усердие', 'старание'])).toEqual({ is: 'here', word: 'старание' });
+  });
+
+  it('is found as a close word is, whether a model named it or not', () => {
+    const { close, hits } = ask({ words: [{ term: 'ревностен', close: ['старание'] }], closeTaken: new Set(['старание']) });
+    expect(close).toEqual([{ of: 'ревностен', word: 'старание', count: hits.length - 79 }]);
   });
 });

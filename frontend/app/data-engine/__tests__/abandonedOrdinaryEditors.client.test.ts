@@ -351,6 +351,7 @@ const openingTopic = { userId: owner, name: 'An original topic', createdAt: occa
 const openingPassage = { bible: 'kjv', book: 'John', chapter: 3, fromVerse: 16 };
 const openingPlace = { userId: owner, occasionId: 'own-topic', createdAt: occasionActionTimestamp, updatedAt: occasionActionTimestamp };
 const standalonePlace = { ...openingPlace, ref: openingPassage };
+const ownBibleWord = { userId: owner, bible: 'rst', verse: 'Revelation 3:19', term: 'ревностен', word: 'рвение', createdAt: occasionActionTimestamp, updatedAt: occasionActionTimestamp };
 const expandedPlace = { ...openingPlace, updatedAt: occasionActionUpdate, refs: [openingPassage,
   { bible: 'kjv', book: 'Romans', chapter: 8, fromVerse: 28 }] };
 
@@ -360,6 +361,8 @@ it.each([
   ['occasionPlaces', 'create', null, standalonePlace],
   ['occasionPlaces', 'update', standalonePlace, expandedPlace],
   ['occasionPlaces', 'delete', expandedPlace, null],
+  ['bibleOwnWords', 'create', null, ownBibleWord],
+  ['bibleOwnWords', 'delete', ownBibleWord, null],
 ] as const)('retires an %s %s opening after delivering its original pending write', async (collection, action, first, value) => {
   const lock = locksByDocument();
   const resource = { collection, id: 'occasion-document' };

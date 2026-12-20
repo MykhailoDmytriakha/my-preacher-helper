@@ -25,6 +25,7 @@ const PRAYER_ACTION_TAB = RETIRABLE_TAB + 'prayer-';
 const OCCASION_WORD_ACTION_TAB = RETIRABLE_TAB + 'occasion-word-';
 const OCCASION_TOPIC_ACTION_TAB = RETIRABLE_TAB + 'occasion-topic-';
 const OCCASION_PLACE_ACTION_TAB = RETIRABLE_TAB + 'occasion-place-';
+const BIBLE_OWN_WORD_ACTION_TAB = RETIRABLE_TAB + 'bible-own-word-';
 const SERVICE_ORDER_ACTION_TAB = RETIRABLE_TAB + 'service-order-';
 const HARD_QUESTION_THEME_ACTION_TAB = RETIRABLE_TAB + 'hard-question-theme-';
 const HARD_QUESTION_ITEM_ACTION_TAB = RETIRABLE_TAB + 'hard-question-item-';
@@ -46,6 +47,7 @@ const actionTabs = {
   occasionTopics: { create: OCCASION_TOPIC_ACTION_TAB + CREATE_ACTION_SUFFIX, update: OCCASION_TOPIC_ACTION_TAB + UPDATE_ACTION_SUFFIX },
   occasionPlaces: { create: OCCASION_PLACE_ACTION_TAB + CREATE_ACTION_SUFFIX, update: OCCASION_PLACE_ACTION_TAB + UPDATE_ACTION_SUFFIX,
     delete: OCCASION_PLACE_ACTION_TAB + DELETE_ACTION_SUFFIX },
+  bibleOwnWords: { create: BIBLE_OWN_WORD_ACTION_TAB + CREATE_ACTION_SUFFIX, delete: BIBLE_OWN_WORD_ACTION_TAB + DELETE_ACTION_SUFFIX },
   serviceOrders: { create: SERVICE_ORDER_ACTION_TAB + CREATE_ACTION_SUFFIX, update: SERVICE_ORDER_ACTION_TAB + UPDATE_ACTION_SUFFIX,
     delete: SERVICE_ORDER_ACTION_TAB + DELETE_ACTION_SUFFIX },
   hardQuestionThemes: { create: HARD_QUESTION_THEME_ACTION_TAB + CREATE_ACTION_SUFFIX, update: HARD_QUESTION_THEME_ACTION_TAB + UPDATE_ACTION_SUFFIX,
@@ -62,7 +64,7 @@ const actionTabs = {
 } satisfies Record<string, Partial<Record<TrackedActionOpening, string>>>;
 export const RETIRABLE_EDITOR_PREFIX = JSON.stringify([RETIRABLE_TAB]).slice(0, -2);
 export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_ACTION_TAB, PRAYER_ACTION_TAB,
-  OCCASION_WORD_ACTION_TAB, OCCASION_TOPIC_ACTION_TAB, OCCASION_PLACE_ACTION_TAB, SERVICE_ORDER_ACTION_TAB,
+  OCCASION_WORD_ACTION_TAB, OCCASION_TOPIC_ACTION_TAB, OCCASION_PLACE_ACTION_TAB, BIBLE_OWN_WORD_ACTION_TAB, SERVICE_ORDER_ACTION_TAB,
   HARD_QUESTION_THEME_ACTION_TAB, HARD_QUESTION_ITEM_ACTION_TAB, COUNCIL_ACTION_TAB, SERMON_ACTION_TAB, STUDY_NOTE_ACTION_TAB]
   .map(prefix => JSON.stringify([prefix]).slice(0, -2));
 
@@ -72,7 +74,7 @@ export function retirableEditorIdentity(tabId: string, resource: ResourceRef, sl
 
 function trackedActionTabs(collection: string): Partial<Record<TrackedActionOpening, string>> | undefined {
   if (collection === 'tags' || collection === 'planTemplates' || collection === 'prayerRequests'
-    || collection === 'occasionWords' || collection === 'occasionTopics' || collection === 'occasionPlaces'
+    || collection === 'occasionWords' || collection === 'occasionTopics' || collection === 'occasionPlaces' || collection === 'bibleOwnWords'
     || collection === 'serviceOrders' || collection === 'hardQuestionThemes' || collection === 'hardQuestions'
     || collection === 'councils' || collection === 'sermons' || collection === 'studyNotes') return actionTabs[collection];
 }

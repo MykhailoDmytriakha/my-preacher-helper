@@ -55,6 +55,9 @@ const FROZEN_DIRECT_WRITES: Record<string, number> = {
   // Server-side counters, on documents no editor competes for.
   'services/rateLimit.server.ts': 2,
   'services/usageLimits.server.ts': 2,
+  // The map of words, the server's own (README.md here, 2026-12-20): no person edits it, and an answer that comes after another
+  // is joined to it inside the transaction.
+  'services/bibleWordSenses.server.ts': 2,
 };
 
 /**

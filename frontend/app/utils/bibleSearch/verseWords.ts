@@ -84,13 +84,35 @@ function onlyItself(name: string, language: SearchLanguage): WordMatcher {
   return { ...matcher, key: `itself:${language}:${id}`, testSurface: undefined, test: (word) => matcher.test(word) && lexicalIdsOf(word, language).every((one) => one === id) };
 }
 
-/** Of the close words suggested, those this Bible has and the word's own forms or kin do not already cover. */
+/** What a close word brings to the search of a word: the one rule for those a model names and those a person writes. */
+function closeWordOf(index: BibleSearchIndex, name: string, language: SearchLanguage, own: WordMatcher, kin: WordMatcher | null): { is: 'new' | 'covered' | 'absent'; matcher: WordMatcher } {
+  const matcher = onlyItself(name, language);
+  const term = normalizeWord(name);
+  if (own.test(term) || kin?.test(term)) return { is: 'covered', matcher };
+  return { is: index.knows(matcher) ? 'new' : 'absent', matcher };
+}
+
+/**
+ * The same asked of a word a person writes beside `term`, before it is kept: `absent` — this Bible does not have it; `covered` — the
+ * word it stands beside finds it already, by a form or the root; `short` — a joining word (`canTakeWord`); `here` — it is one of
+ * those `beside` already, under that one's spelling.
+ */
+export type WrittenWord = { is: 'new' | 'covered' | 'absent' | 'short' } | { is: 'here'; word: string };
+export function writtenWord(index: BibleSearchIndex, term: string, name: string, language: SearchLanguage, beside: readonly string[]): WrittenWord {
+  if (!canTakeWord(normalizeWord(name), language)) return { is: 'short' };
+  const own = matcherOf(term, language);
+  const { is, matcher } = closeWordOf(index, name, language, own, familyMatcher(own, language));
+  const here = is === 'new' ? beside.find((one) => onlyItself(one, language).key === matcher.key) : undefined;
+  return here === undefined ? { is } : { is: 'here', word: here };
+}
+
+/** Of the close words suggested, those that bring something, each once. */
 function closeMatchers(index: BibleSearchIndex, word: VerseWord, language: SearchLanguage, own: WordMatcher, kin: WordMatcher | null): Map<string, WordMatcher> {
   const found = new Map<string, WordMatcher>();
   const keys = new Set<string>();
   for (const name of word.close ?? []) {
-    const matcher = onlyItself(name, language);
-    if (keys.has(matcher.key) || own.test(name) || kin?.test(name) || !index.knows(matcher)) continue;
+    const { is, matcher } = closeWordOf(index, name, language, own, kin);
+    if (is !== 'new' || keys.has(matcher.key)) continue;
     keys.add(matcher.key);
     found.set(name, matcher);
   }
