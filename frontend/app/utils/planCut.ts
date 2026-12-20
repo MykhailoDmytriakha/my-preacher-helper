@@ -1,4 +1,4 @@
-import { DENIES, JUDGES, standTogether } from '@/utils/planGovernors';
+import { DENIES, FIRST_HALF, JUDGES, LATER_HALF, standTogether } from '@/utils/planGovernors';
 import { wordKey } from '@/utils/planWords';
 
 import type { Tie } from '@/utils/planGovernors';
@@ -25,6 +25,8 @@ const HEDGE = /^(?:кажется|казалось|видимо|повидимо
 const CONTRAST = /^(?:но|а|однако|зато|але|проте|однак|та|but|yet|however)$/u;
 /** «А» only sets one thing beside another: it turns what was denied before it, or what it denies itself. */
 const BESIDE = /^а$/u;
+/** «В то время как», «тогда как»: the other side of a contrast, opened by several words; «while» is a condition above. */
+const AGAINST = /(?<!\p{L})(?:[ву] то(?: же)?(?: самое)? время,? как|[ву] той(?: же)?(?: самий)? час,? як|(?:тогда|между тем),? как|(?:тоді|тим часом),? як|whereas|whilst)(?!\p{L})/giu;
 const WHEN = /^(?:когда|коли|when)$/u;
 /** «…настолько, насколько», «движим тем, что» — a word that waits for the clause after it. */
 const WAITS = /^(?:иначе|следующее|інакше|то|том|тем|того|тому|та|те|тот|так|таков\p{L}*|такой|такая|такие|настолько|столько|тогда|те|тих|тим|такий|настільки|such|so|those)$/u;
@@ -37,8 +39,16 @@ const BECAUSE = /^(?:ведь|ибо|потому|поскольку|бо|адж
 /** What makes a question of a sentence: without it the rest says it, or says nothing. */
 const ASKS = /^(?:почему|отчего|зачем|как|что|кто|кого|кому|где|куда|откуда|когда|сколько|какой|какая|какое|какие|чому|навіщо|як|що|хто|де|куди|коли|скільки|why|how|what|who|whom|where|when|which)$/u;
 /** «Один сказал…, а другой…»: the one waits for the other. */
-const ONE = /^(?:один|одна|одни|первый|первая|первые|перший|перша|one|first)$/u;
+const ONE = /^(?:один|одн(?:а|о|и|у|ого|ому|им|ой|ом|их|ими|ієї|ій)|перв(?:ый|ая|ые|ого|ому|ым|ой|ую)|перш(?:ий|а|ого|ому)|one|first)$/u;
 const OTHER = /^(?:друг\p{L}+|втор\p{L}+|інш\p{L}+|друг\p{L}+|other|another|second)$/u;
+/** The other words that open two halves, each at its clause; `anywhere`: the first may stand inside, «служишь либо Богу, либо…». */
+const HALVES: { first: RegExp; later: RegExp; anywhere?: true }[] = [
+  { first: /^(?:либо|или|або|either)$/u, later: /^(?:либо|или|або|or)$/u, anywhere: true },
+  { first: /^(?:чем|чим|то)$/u, later: /^(?:тем|тим|то)$/u },
+];
+/** «Ты служишь либо Богу либо маммоне» — the same inside one clause. */
+const EITHER = /^(?:либо|або)$/u;
+const SPOKEN_HALVES = new RegExp(`${FIRST_HALF.source}|${LATER_HALF.source}`, 'giu');
 /** A pronoun that stands for a thing by itself, with no noun after it. */
 const ITSELF = /^(?:себе|себя|собой|нам|нас|нами|вам|вас|вами|мне|меня|мной|тебе|тебя|тобой|ему|него|нему|ним|нем|ей|ней|нее|им|них|ними|собі|себе|собою|мені|тобі|йому|нього|нею|неї)$/u;
 /** «Говорю», «свидетельствую» — whoever speaks so speaks for himself. */
@@ -91,7 +101,7 @@ const SHOWS = /^(?:свидетельствую|свідчу|происходи�
 const FILLER = /^(?:ктото|когото|комуто|кемто|чтото|чемуто|комусь|хтось|щось|somebody|someone|something|когдато|однажды|некогда|буквально|например|постоянно|и|да|же|ведь|значит|следовательно|наконец|стало|вот|ну|так|тут|там|здесь|сегодня|теперь|итак|поэтому|потому|тогда|затем|потом|также|тоже|уже|еще|просто|именно|действительно|поистине|конечно|вообще|собственно|далее|снова|опять|очень|весьма|совсем|сам|сама|само|сами|себе|себя|это|эта|этот|эти|этого|этой|этом|этим|эту|то|та|тот|те|той|того|такой|такая|такое|такие|свой|своя|свое|свои|своего|своей|своих|свою|своем|своим|наш|наша|наше|наши|нашей|нашего|нашу|его|ее|их|мой|моя|мое|мои|твой|ваш|ваша|ваше|ваши|был|была|было|были|есть|быть|я|ты|мы|вы|нам|нас|вам|вас|мне|тебе|апостол|пророк|господь|і|й|та|ж|же|це|ця|цей|ці|цього|цієї|то|тут|там|сьогодні|тепер|отже|тому|тоді|потім|також|теж|вже|ще|просто|саме|дійсно|звичайно|знову|дуже|свій|своя|своє|свої|його|її|їх|наш|був|була|було|були|є|бути|я|ти|ми|ви|нам|нас|вам|вас|and|so|then|now|here|there|also|too|just|indeed|very|the|a|an|this|that|these|those|his|her|its|their|our|your|my|is|are|was|were|be|been|i|you|we|it)$/u;
 const PREPOSITION = /^(?:спустя|согласно|вопреки|благодаря|ради|против|кроме|в|во|на|по|с|со|из|изо|для|к|ко|от|ото|у|о|об|обо|за|под|над|при|через|после|перед|между|среди|около|до|ради|внутри|з|із|зі|від|біля|після|між|серед|заради|про|in|on|at|by|with|from|for|to|of|after|before|among|between|through|about|into|over|under)$/u;
 /** Turns of speech that stand between words and say nothing of them. */
-const ASIDE = /(?<!\p{L})(?:все[- ](?:еще|ещё|же|таки)|всё[- ](?:еще|ещё|же|таки)|со своей стороны|в реальности|по сути|в сущности|в итоге|в конце концов|для этого|в это время|в тот момент|в такие моменты|с (?:другой|одной) стороны|в первую очередь|прежде всего|в частности|в целом|в жизни|зі свого боку|насамперед|по суті|зрештою|з (?:іншого|одного) боку|in the end|of course|after all|in fact|on the other hand)(?!\p{L})/giu;
+const ASIDE = /(?<!\p{L})(?:все[- ](?:еще|ещё|же|таки)|всё[- ](?:еще|ещё|же|таки)|со своей стороны|в реальности|по сути|в сущности|в итоге|в конце концов|для этого|в это время|в тот момент|в такие моменты|в первую очередь|прежде всего|в частности|в целом|в жизни|зі свого боку|насамперед|по суті|зрештою|in the end|of course|after all|in fact)(?!\p{L})/giu;
 const JOINER = /^(?:и|а|но|да|или|либо|же|і|й|та|але|або|чи|and|but|or)$/u;
 const VERB = /(?:[гк]л[аои]|ш[её]л|шл[аои]|(?:нес|вез|пас|рос|лез)л[аои]|[еиуюая]т|[её]т|ть|ти|чь|[еиё]шь|[еиё]те|йте|[аеиоуыяё]л[аои]?|ло|[іиє]ть|[ую]ть|[ая]ть|[аеиіоуя]в|ємо|имо)(?:ся|сь)?$/u;
 /** How a thing is done: «неизбежно», «добровольно»; an adjective or a noun ends otherwise. */
@@ -117,7 +127,9 @@ function sameForm(a: string, b: string): boolean {
 const LEAST_WORDS = 4;
 
 type Word = { text: string; key: string; start: number; end: number; idle: boolean };
-type Clause = { words: Word[]; start: number; end: number; sentence: number; mark: string; part: number };
+type Clause = { words: Word[]; start: number; end: number; sentence: number; mark: string; part: number; /** The words that open it as the other side of a contrast. */ against?: Word[] };
+/** One of the halves he set side by side: the words that open it, and its clauses. */
+type Half = { opens: Word[]; clauses: Clause[] };
 /** What forbids a cut, and the words to put back for it. */
 type Refusal = { why: string; back: Word[]; /** The clause put back whole because it hangs on another: in a long line it may go whole instead. */ hangs?: Clause };
 
@@ -137,7 +149,9 @@ const governor = (word: Word): boolean => DENIES.test(word.key) || JUDGES.test(w
 
 /** His sentences taken apart at their marks; a clause after «, и он…», «; », a full stop begins another statement. */
 function clausesIn(said: string): Clause[] {
-  const asides = Array.from(said.matchAll(ASIDE), (match) => [match.index ?? 0, (match.index ?? 0) + match[0].length]);
+  const spans = (pattern: RegExp) => Array.from(said.matchAll(pattern), (match) => [match.index ?? 0, (match.index ?? 0) + match[0].length]);
+  const against = spans(AGAINST);
+  const asides = [...spans(ASIDE), ...spans(SPOKEN_HALVES), ...against];
   const clauses: Clause[] = [];
   let [from, sentence, part] = [0, 0, 0];
   const close = (to: number, mark: string) => {
@@ -149,16 +163,51 @@ function clausesIn(said: string): Clause[] {
     if (words.length) {
       const own = words.find((word) => !joins(word));
       if (before && (before.sentence !== sentence || before.mark === ';' || (joins(words[0]) && own && before.mark !== ':' && (OWN_WHO.test(own.key) || /^\p{Lu}/u.test(own.text))))) part += 1;
-      clauses.push({ words, start: words[0].start, end: to, sentence, mark: mark.trim(), part });
+      const opening = against.find(([begins]) => begins === words.find((word) => !joins(word))?.start);
+      clauses.push({ words, start: words[0].start, end: to, sentence, mark: mark.trim(), part, ...(opening && { against: words.filter(({ start }) => start >= opening[0] && start < opening[1]) }) });
     } else if (before && mark) before.mark = mark.trim();
     from = to + mark.length;
   };
-  for (const { 0: mark, index = 0 } of said.matchAll(/[.!?…]+(?=["»”)]*(?:\s|$))|[,;:](?=["»”]*\s|$)|\s[—–-](?=\s)/gu)) {
+  // The other side of a contrast is a clause of its own though no comma was dictated before it, or one stands inside it.
+  const marks = Array.from(said.matchAll(/[.!?…]+(?=["»”)]*(?:\s|$))|[,;:](?=["»”]*\s|$)|\s[—–-](?=\s)/gu), ({ 0: mark, index = 0 }) => ({ mark, index }))
+    .filter(({ index }) => !against.some(([begins, ends]) => index > begins && index < ends));
+  for (const { mark, index } of [...marks, ...against.map(([index]) => ({ mark: '', index }))].sort((a, b) => a.index - b.index)) {
+    if (!mark && Array.from(said.slice(from, index).matchAll(WORD), ([word]) => bare(word)).every((key) => JOINER.test(key))) continue;
     close(index, mark);
     if (/[.!?…]/u.test(mark) && /^["»”)]*\s+["«“„(]*[\p{Lu}\p{N}]/u.test(said.slice(index + mark.length))) sentence += 1;
   }
   close(said.length, '');
   return clauses;
+}
+
+/** The halves he set side by side; those opened by the words of `SPOKEN_HALVES` may stand in two sentences. */
+function pairsIn(said: string, clauses: Clause[]): Half[][] {
+  const spoken = Array.from(said.matchAll(SPOKEN_HALVES), (match) => [match.index ?? 0, (match.index ?? 0) + match[0].length]);
+  const halves = (starts: Clause[], opens: (clause: Clause) => Word[]): Half[] => starts.map((clause, at) => {
+    const [from, to] = [clauses.indexOf(clause), starts[at + 1] ? clauses.indexOf(starts[at + 1]) : clauses.length];
+    return { opens: opens(clause), clauses: clauses.slice(from, to).filter(({ sentence }) => sentence === clause.sentence) };
+  });
+  const upTo = (words: Word[], last: Word | undefined) => words.slice(0, words.indexOf(last as Word) + 1);
+  const opened = clauses.filter(({ words }) => spoken.some(([begins]) => words.some(({ start }) => start === begins)));
+  const pairs = [halves(opened, ({ words }) => {
+    const own = words.filter(({ start }) => spoken.some(([begins, ends]) => start >= begins && start < ends));
+    return upTo(words, own[0]).every((word) => word === own[0] || joins(word)) ? upTo(words, own[own.length - 1]) : own;
+  })];
+  for (let at = 0; at <= (clauses[clauses.length - 1]?.sentence ?? -1); at += 1) {
+    const own = clauses.filter(({ sentence }) => sentence === at);
+    const leads = ({ words }: Clause) => words.find((word) => !/^(?:и|і|й|а|and)$/u.test(word.key)) ?? words[0];
+    for (const { first, later, anywhere } of HALVES) {
+      const one = own.find((clause) => (anywhere ? clause.words.some(({ key }) => first.test(key)) : first.test(leads(clause).key)));
+      const rest = one ? own.slice(own.indexOf(one) + 1).filter((clause) => later.test(leads(clause).key)) : [];
+      if (one && rest.length) pairs.push(halves([one, ...rest], (clause) => (clause === one ? one.words.filter(({ key }) => first.test(key)) : upTo(clause.words, leads(clause)))));
+    }
+    // «Бог дал одним дар учить, другим — служить»: where the other opens its clause, the one may stand anywhere in his.
+    const other = ({ words, against }: Clause) => words.filter((word) => !against?.includes(word) && !joins(word)).slice(0, 3).findIndex(({ key }) => OTHER.test(key));
+    const one = own.find(({ words }, index) => words.slice(0, own.slice(index + 1).some((clause) => other(clause) === 0) ? undefined : 2).some(({ key }) => ONE.test(key)));
+    const rest = one ? own.slice(own.indexOf(one) + 1).filter((clause) => other(clause) >= 0) : [];
+    if (one && rest.length) pairs.push(halves([one, ...rest], () => []));
+  }
+  return pairs.filter(({ length }) => length);
 }
 
 /** How his sentences hang together, between each and the next. */
@@ -178,7 +227,10 @@ const PAST = /[аеиоуыяё]л[аои]?(?:ся|сь)?$|[аеиіоуя]в(?:
 
 /** A word that puts its clause under another one. */
 const opensUnder = ({ key }: Word): boolean => WHEN.test(key) || CONDITION.test(key) || THAT.test(key) || RELATIVE.test(key) || BECAUSE.test(key);
-const under = ({ words }: Clause): boolean => words.slice(0, 2).some(opensUnder);
+const under = ({ words, against }: Clause): boolean => Boolean(against) || words.slice(0, 2).some(opensUnder);
+/** «С другой — с тем, кто исполняет дело»: a half with no verb of its own hangs on the verb of the half before it. */
+export const hangsOnHalf = (said: string): boolean => LATER_HALF.test(said)
+  && !clausesIn(said.replace(LATER_HALF, '')).some((clause, at) => !under(clause) && (clause.words.some(finite) || (!at && OWN_WHO.test(clause.words.find((word) => !joins(word))?.key ?? ''))));
 
 /** A clause with no verb of its own that opens on an action: «предостерегая от лености». */
 const actsAlong = ({ words }: Clause): boolean => {
@@ -186,9 +238,13 @@ const actsAlong = ({ words }: Clause): boolean => {
   return Boolean(first) && !words.some(finite) && first!.key.length > 3 && !/^по\p{L}+ему$/u.test(first!.key) && (PARTICIPLE.test(first!.key) || /(?:ем|им|ом)(?:ый|ая|ое|ые|ого|ому|ых|ым|ыми|ую|ой)$/u.test(first!.key) || (GERUND.test(first!.key) && !NO_GERUND.test(first!.key)));
 };
 
+/** What holds his words together past one clause: the ties of his sentences, and the halves he set side by side. */
+type Bonds = { ties: (Tie | null)[]; pairs: Half[][] };
+const bondsIn = (said: string, clauses: Clause[]): Bonds => ({ ties: tiesIn(said, clauses), pairs: pairsIn(said, clauses) });
+
 /** One sentence of his with a cut in it: what is left, and what that cut may not leave out. */
 class Cutting {
-  constructor(private clauses: Clause[], private ties: (Tie | null)[], private kept: ReadonlySet<Word>) {}
+  constructor(private clauses: Clause[], private bonds: Bonds, private kept: ReadonlySet<Word>) {}
   private stays = (clause: Clause | undefined): boolean => Boolean(clause?.words.some((word) => this.kept.has(word) && !word.idle && !PREPOSITION.test(word.key) && !opensUnder(word)));
   private touched = (clause: Clause | undefined): boolean => Boolean(clause?.words.some((word) => this.kept.has(word)));
   private cut = (clause: Clause): Word[] => clause.words.filter((word) => !this.kept.has(word));
@@ -205,7 +261,7 @@ class Cutting {
   refusal(naming = false): Refusal | null {
     const standing = this.clauses.filter(this.stays);
     if (!standing.length) return { why: 'nothing of his stays', back: [] };
-    for (const [at, tie] of this.ties.entries()) {
+    for (const [at, tie] of this.bonds.ties.entries()) {
       const [left, right] = [at, at + 1].map((sentence) => this.clauses.filter((clause) => clause.sentence === sentence));
       const alone = (one: Clause[], other: Clause[]) => one.some(this.stays) && !other.some(this.stays);
       if (tie === 'back' && alone(left, right)) return { why: 'the next sentence answers it', back: right.flatMap(({ words }) => words) };
@@ -233,7 +289,27 @@ class Cutting {
       if (found) return found;
     }
     // A phrase that only names a thing has no verb to lose.
-    return naming && !standing.some((clause) => under(clause) || clause.words.some((word) => this.kept.has(word) && looksVerb(word.key))) ? null : this.lost(standing);
+    const named = naming && !standing.some((clause) => under(clause) || clause.words.some((word) => this.kept.has(word) && looksVerb(word.key)));
+    return (named ? null : this.lost(standing)) ?? this.oneSided();
+  }
+
+  /**
+   * «Один обещает, а другой отказывается, но затем исполняет»: a half stands by the clause that says who it is, or what is
+   * said of the other would be said of the one.
+   */
+  private halfStands = ({ clauses }: Half): boolean => {
+    const head = clauses.find(({ words }) => words.some(({ key, idle }) => !idle && !PREPOSITION.test(key))) ?? clauses[0];
+    return this.stays(head) || head.words.every((word) => this.kept.has(word));
+  };
+  /** «Один сразу согласился, а другой…», «С одной стороны … с другой …»: one half says nothing without the other. */
+  private oneSided(): Refusal | null {
+    for (const halves of this.bonds.pairs) {
+      const gone = halves.some(this.halfStands) ? halves.find((half) => !this.halfStands(half)) : undefined;
+      if (!gone) continue;
+      const verb = gone.clauses.findIndex((clause) => !(under(clause) && !clause.against && clause !== gone.clauses[0]) && clause.words.some(finite));
+      return { why: 'the other half', back: gone.clauses.slice(0, verb < 0 ? undefined : verb + 1).flatMap(({ words }) => words) };
+    }
+    return null;
   }
 
   /**
@@ -263,7 +339,8 @@ class Cutting {
   private inside(clause: Clause): Refusal | null {
     const refuse = (word: Word): Refusal => ({ why: word.text, back: this.gap(clause, word) });
     const cut = this.cut(clause);
-    const governs = cut.find(governor);
+    const either = clause.words.filter(({ key }) => EITHER.test(key)).length > 1;
+    const governs = cut.find((word) => governor(word) || (either && EITHER.test(word.key)));
     if (governs) return refuse(governs);
     // «Не можете служить Богу и маммоне» is not «не можете служить Богу»: what stands under a word that governs stays.
     const from = clause.words.findIndex((word) => this.kept.has(word) && (DENIES.test(word.key) || CONDITION.test(word.key) || NARROWS.test(word.key)));
@@ -303,7 +380,7 @@ class Cutting {
     const ofAnother = last && !this.stays(last) && (under(last) || CONTRAST.test(last.words[0].key)) ? at : -1;
     const reached = standing.some((other) => other.part === clause.part && !(this.clauses.indexOf(other) < ofAnother) && !this.clauses.slice(Math.min(at + 1, this.clauses.indexOf(other)), Math.max(at, this.clauses.indexOf(other))).some(({ mark }) => mark === ':'));
     const condition = clause.words.slice(0, 3).find(({ key }) => CONDITION.test(key));
-    if (reached && condition) return refuse(condition);
+    if (reached && (condition || clause.against)) return refuse(condition);
     const when = clause.words.slice(0, 2).find(({ key }) => WHEN.test(key));
     if (reached && when && !clause.words.some(({ key }) => looksVerb(key) && PAST.test(key))) return refuse(when);
     const judging = clause.words.find(({ key }) => JUDGES.test(key) || NARROWS.test(key));
@@ -312,10 +389,11 @@ class Cutting {
     if (near && hedge) return refuse(hedge);
     // The second half of a contrast, in this statement or the next one.
     const before = [...standing].reverse().find((other) => this.clauses.indexOf(other) < at);
-    const one = standing.some((other) => this.clauses.indexOf(other) < at && other.sentence === clause.sentence && other.words.slice(0, 2).some(({ key }) => ONE.test(key)));
-    if (one && clause.words.slice(0, 3).some(({ key }) => OTHER.test(key))) return refuse(opens);
     const denies = (one: Clause) => one.words.some(({ key }) => DENIES.test(key));
-    const turns = CONTRAST.test(opens.key) && (!BESIDE.test(opens.key) || (before && denies(before) && !naming) || (denies(clause) && clause.words.some(finite)));
+    // «…, ибо или одного будет ненавидеть, а другого любить»: «а» answers the half before it, and a «но» inside a half that
+    // was left out answers that half, not what stands before both.
+    const ownHalf = this.bonds.pairs.some((halves) => halves.some((half, index) => half.clauses.includes(clause) && (clause === half.clauses[0] ? index > 0 : !this.halfStands(half))));
+    const turns = !ownHalf && CONTRAST.test(opens.key) && (!BESIDE.test(opens.key) || (before && denies(before) && !naming) || (denies(clause) && clause.words.some(finite)));
     if (before && turns && before.part >= clause.part - 1 && this.clauses.slice(this.clauses.indexOf(before) + 1, at).every((other) => !this.stays(other))) return refuse(opens);
     const waiting = last?.words[last.words.length - 1];
     const thatVery = (when || opens.key && WHERE.test(opens.key)) ? last?.words.slice(-2, -1).find((word) => this.kept.has(word) && WAITS.test(word.key)) : undefined;
@@ -348,9 +426,9 @@ class Cutting {
     return before && governs && about ? refuse(governs) : null;
   }
 
-  /** «…есть люди, которые» — a word that opens a clause stands with the clause it opens, past whatever was put between. */
+  /** «…есть люди, которые», «…, но затем» — a word that opens a clause stands with the clause it opens, past whatever was put between. */
   private opensOnNothing(clause: Clause): Refusal | null {
-    if (!this.touched(clause) || this.stays(clause) || !clause.words.some((word) => this.kept.has(word) && opensUnder(word))) return null;
+    if (!this.touched(clause) || this.stays(clause) || !clause.words.some((word) => this.kept.has(word) && (opensUnder(word) || CONTRAST.test(word.key)))) return null;
     const rest = this.clauses.slice(this.clauses.indexOf(clause) + 1).filter(({ sentence }) => sentence === clause.sentence);
     if (rest.some((other) => this.stays(other) && other.words.some((word) => this.kept.has(word) && finite(word)))) return null;
     const says = rest.findIndex(({ words }) => words.some(finite));
@@ -479,8 +557,14 @@ const QUOTES = /[«»“”„]/gu;
 function write(said: string, clauses: Clause[], kept: ReadonlySet<Word>, as: ReadonlyMap<Word, string>): string {
   const all = clauses.flatMap(({ words }) => words);
   const own = all.filter((word) => kept.has(word));
-  const letters = (word: Word) => { const other = as.get(word); return other && bare(other) !== word.key ? other : word.text; };
   const home = (word: Word) => clauses.findIndex(({ words }) => words.includes(word));
+  /** A sentence that lost its first words still opens with a capital. */
+  const opensSentence = (word: Word) => { const before = own[own.indexOf(word) - 1]; return Boolean(before) && clauses[home(before)].sentence !== clauses[home(word)].sentence; };
+  const letters = (word: Word) => {
+    const other = as.get(word);
+    const text = other && bare(other) !== word.key ? other : word.text;
+    return opensSentence(word) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+  };
   /** The quotation marks of what was left out: one that closes goes to the word before it, one that opens — to the next. */
   const marksOf = (gap: string): { closes: string; opens: string } => {
     let [closes, opens] = ['', ''];
@@ -511,7 +595,7 @@ function write(said: string, clauses: Clause[], kept: ReadonlySet<Word>, as: Rea
 }
 
 /** «Мы, что во всех делах успешны»: of a head that was left out no joining word stays, nor the «что» after it; a head that stands has it. */
-function joinedWell(clauses: Clause[], kept: ReadonlySet<Word>): Set<Word> {
+function joinedWell(clauses: Clause[], { pairs }: Bonds, kept: ReadonlySet<Word>, half = false): Set<Word> {
   const own = new Set(kept);
   const says = (words: Word[] = []) => words.some((word) => own.has(word) && !word.idle && !PREPOSITION.test(word.key));
   // «Многие думают, что…» — where the head stands its «что» stands too.
@@ -522,6 +606,16 @@ function joinedWell(clauses: Clause[], kept: ReadonlySet<Word>): Set<Word> {
   clauses.forEach(({ words }, at) => { if (IS.test(words[0].key) && says(words) && clauses[at - 1]?.words.some((word) => own.has(word) && IS.test(word.key))) own.add(words[0]); });
   // «…не останавливаться, а сохранять усердие» — between two sides that stand, the word that sets them apart stands.
   clauses.forEach(({ words, sentence }, at) => { if (CONTRAST.test(words[0].key) && says(words) && says(clauses[at - 1]?.words) && clauses[at - 1].sentence === sentence) own.add(words[0]); });
+  // «…, тогда как Марфа заботилась»: the same of several words, and they go where nothing stands on the other side.
+  clauses.forEach((clause) => {
+    const sides = clauses.some((other) => other !== clause && other.sentence === clause.sentence && !other.against && says(other.words));
+    clause.against?.forEach((word) => (sides && says(clause.words) ? own.add(word) : own.delete(word)));
+  });
+  // «С одной стороны … с другой …»: each half stands under the words that open it.
+  for (const halves of pairs) {
+    const standing = halves.filter((one) => one.clauses.some(({ words }) => says(words)));
+    if (half || standing.length > 1) standing.forEach(({ opens }) => opens.forEach((word) => own.add(word)));
+  }
   // «Бог отмечает их труд, говоря, что увидел…» — between two clauses that stand, what leads from one to the other stands.
   clauses.forEach(({ words, part }, at) => {
     const [head, before] = [clauses[at - 1], clauses[at - 2]];
@@ -529,10 +623,12 @@ function joinedWell(clauses: Clause[], kept: ReadonlySet<Word>): Set<Word> {
   });
   // A noun stands with its preposition, though the cue wrote another one: «ревность о Боге».
   clauses.forEach(({ words }) => words.forEach((word, at) => {
-    if (!own.has(word) || word.idle || PREPOSITION.test(word.key)) return;
+    if (!own.has(word) || word.idle || PREPOSITION.test(word.key) || OWN_WHO.test(word.key)) return;
     let from = at - 1;
-    while (from >= 0 && !own.has(words[from]) && ADJECTIVE.test(words[from].key) && !PREPOSITION.test(words[from].key) && !ITSELF.test(words[from].key)) from -= 1;
-    if (from >= 0 && !own.has(words[from]) && PREPOSITION.test(words[from].key)) own.add(words[from]);
+    while (from >= 0 && !own.has(words[from]) && (ADJECTIVE.test(words[from].key) || (/[ое]м$/u.test(words[from].key) && !looksVerb(word.key))) && !PREPOSITION.test(words[from].key) && !ITSELF.test(words[from].key)) from -= 1;
+    if (from < 0 || own.has(words[from]) || !PREPOSITION.test(words[from].key)) return;
+    // «О большом угощении» without «большом» would be «об угощении»: there all of it stands.
+    words.slice(from, /^о$/u.test(words[from].key) && /^[аоуэиы]/u.test(word.key) ? at : from + 1).forEach((other) => own.add(other));
   }));
   // …and a preposition with its word: «для этого», «в себе».
   clauses.forEach(({ words }) => words.forEach((word, at) => {
@@ -550,7 +646,7 @@ function joinedWell(clauses: Clause[], kept: ReadonlySet<Word>): Set<Word> {
   clauses.forEach(({ words, sentence }, at) => {
     const head = clauses[at - 1];
     const led = THAT.test(words[0].key) || (HOW.test(words[0].key) && head?.words.some(({ key }) => SHOWS.test(key)));
-    if (led && !governor(words[0]) && head?.sentence === sentence && head.mark !== ':' && head.words.some(({ idle }) => !idle) && !says(head.words) && (words[0] === first ? own.size > 1 : !PURPOSE.test(words[0].key))) own.delete(words[0]);
+    if (led && !governor(words[0]) && head?.sentence === sentence && head.mark !== ':' && head.words.some(({ idle }) => !idle) && !says(head.words.filter(({ key }) => !WHY.test(key))) && (words[0] === first ? own.size > 1 : !PURPOSE.test(words[0].key))) own.delete(words[0]);
   });
   return own;
 }
@@ -573,7 +669,7 @@ export const NAME_WORDS = { least: 2, most: 7 };
 /** A name made of his words, or null when it is not. One that stops short is completed as a line is, while it stays a name. */
 export function nameFrom(said: string, given: string, most = NAME_WORDS.most, scripture = false): string | null {
   const clauses = clausesIn(said);
-  const ties = tiesIn(said, clauses);
+  const bonds = bondsIn(said, clauses);
   const { pairs, alien } = match(clauses, given.replace(LEADS, ''), true);
   if (alien || !pairs.length) return null;
   const all = clauses.flatMap(({ words }) => words);
@@ -581,12 +677,12 @@ export function nameFrom(said: string, given: string, most = NAME_WORDS.most, sc
   const as = new Map(pairs.map(({ his, as: written }): [Word, string] => [his, written]));
   // Two words that changed places stand as the name has them.
   if (!pairs.every(({ his }, at) => !at || all.indexOf(his) > all.indexOf(pairs[at - 1].his))) {
-    return new Cutting(clauses, ties, kept).refusal(true) ? null : pairs.map(({ as: written }) => written).join(' ');
+    return new Cutting(clauses, bonds, kept).refusal(true) ? null : pairs.map(({ as: written }) => written).join(' ');
   }
   for (let completed = false; kept.size <= most; completed = true) {
-    const refusal = new Cutting(clauses, ties, kept).refusal(true);
+    const refusal = new Cutting(clauses, bonds, kept).refusal(true);
     if (!refusal) {
-      const name = write(said, clauses, joinedWell(clauses, kept), completed ? new Map() : as).replace(/^[«"“„]([^«»"“”„]*)[»"”“]$/u, '$1').replace(LEADS, '');
+      const name = write(said, clauses, joinedWell(clauses, bonds, kept), completed ? new Map() : as).replace(/^[«"“„]([^«»"“”„]*)[»"”“]$/u, '$1').replace(LEADS, '');
       // «Сказали Моисею, говоря: …» is no name; and what somebody says is no name either without him.
       const [frame, told] = name.split(/[,:]/u);
       const framed = Array.from(frame.matchAll(WORD), ([word]) => bare(word));
@@ -617,12 +713,14 @@ function whole(clauses: Clause[], to: number, kept: ReadonlySet<Word>): boolean 
 }
 
 /** The longest beginning of a long line that still says what he said. */
-function glance(clauses: Clause[], ties: (Tie | null)[], kept: ReadonlySet<Word>): ReadonlySet<Word> {
+function glance(clauses: Clause[], bonds: Bonds, kept: ReadonlySet<Word>): ReadonlySet<Word> {
   if (kept.size <= GLANCE_WORDS) return kept;
+  // «Реакция детей разная: один…, а другой…» — the two halves are what the line is for, they do not go together either.
+  const halves = (words: ReadonlySet<Word>) => bonds.pairs.filter((pair) => pair.some((half) => half.clauses[0].words.some((word) => words.has(word)))).length;
   for (let to = clauses.length - 1; to > 0; to -= 1) {
     const short = new Set(clauses.slice(0, to).flatMap(({ words }) => words).filter((word) => kept.has(word)));
     if (short.size < LEAST_WORDS) break;
-    if (short.size <= GLANCE_WORDS && whole(clauses, to, short) && !new Cutting(clauses, ties, short).refusal()) return short;
+    if (short.size <= GLANCE_WORDS && whole(clauses, to, short) && halves(short) === halves(kept) && !new Cutting(clauses, bonds, short).refusal()) return short;
   }
   return kept;
 }
@@ -631,16 +729,16 @@ export type Cut = { text: string; /** What had to be put back into the cue, firs
 /** How much of a cue must be his for it to point at anything. */
 const POINTS_SHARE = 0.5;
 
-/** A line of the plan: what he says, cut to the cue as far as it may be cut. */
-export function cutLine(said: string, cue: string): Cut {
+/** A line of the plan: what he says, cut to the cue as far as it may be cut. `half`: the other half of it is a line of its own. */
+export function cutLine(said: string, cue: string, half = false): Cut {
   const clauses = clausesIn(said);
-  const ties = tiesIn(said, clauses);
+  const bonds = bondsIn(said, clauses);
   const { pairs, alien } = match(clauses, cue, false);
   const back: string[] = alien ? [`«${alien}» is not his word`] : [];
   const content = Array.from(cue.matchAll(WORD), ([word]) => bare(word)).filter((key) => !FILLER.test(key) && !JOINER.test(key) && !PREPOSITION.test(key)).length;
   const meant = pairs.filter(({ his }) => !his.idle && !PREPOSITION.test(his.key));
   const all = new Set(clauses.flatMap(({ words }) => words));
-  const inFull = () => { const kept = glance(clauses, ties, all); return { text: kept === all ? said : write(said, clauses, joinedWell(clauses, kept), new Map()), back: [...back, 'whole'] }; };
+  const inFull = () => { const kept = glance(clauses, bonds, all); return { text: kept === all ? said : write(said, clauses, joinedWell(clauses, bonds, kept, half), new Map()), back: [...back, 'whole'] }; };
   if (!meant.length || meant.length < content * POINTS_SHARE) return inFull();
   // One line is cut from one sentence: the one the cue takes most from.
   const sentenceOf = (word: Word) => (clauses.find(({ words }) => words.includes(word)) as Clause).sentence;
@@ -653,16 +751,16 @@ export function cutLine(said: string, cue: string): Cut {
   const as = new Map(own.map(({ his, as: written }): [Word, string] => [his, written]));
   const hanging: Clause[] = [];
   for (let step = 0; step < 60; step += 1) {
-    const refusal = new Cutting(clauses, ties, kept).refusal();
+    const refusal = new Cutting(clauses, bonds, kept).refusal();
     if (!refusal) for (const clause of hanging.reverse()) {
       // «…, говоря, что увидел» — with what he says goes the word that he says it.
       const head = clauses[clauses.indexOf(clause) - 1];
       const words = [...(THAT.test(clause.words[0].key) && head && head.words.length <= 2 && head.words.some((word) => tells(word.key)) ? head.words : []), ...clause.words];
       const without = new Set([...kept].filter((word) => !words.includes(word)));
-      if (kept.size > GLANCE_WORDS && without.size >= LEAST_WORDS && !new Cutting(clauses, ties, without).refusal()) words.forEach((word) => kept.delete(word));
+      if (kept.size > GLANCE_WORDS && without.size >= LEAST_WORDS && !new Cutting(clauses, bonds, without).refusal()) words.forEach((word) => kept.delete(word));
     }
     // Beside words that were put back a changed ending would not agree: then all of it is in his letters.
-    if (!refusal) return { text: write(said, clauses, joinedWell(clauses, glance(clauses, ties, kept)), back.length ? new Map() : as), back };
+    if (!refusal) return { text: write(said, clauses, joinedWell(clauses, bonds, glance(clauses, bonds, kept), half), back.length ? new Map() : as), back };
     const size = kept.size;
     refusal.back.forEach((word) => kept.add(word));
     if (kept.size === size) break;

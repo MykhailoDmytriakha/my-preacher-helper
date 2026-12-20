@@ -23,6 +23,14 @@ describe('sentences of his that stand only together', () => {
     expect(standTogether('Иисус сел в лодку.', 'Иисус сел в лодку.', 'Ученики пошли за Ним следом.')).toBeNull();
   });
 
+  it('joins a half with no verb of its own to the half it hangs on, however far back, and leaves two full statements apart', () => {
+    const first = 'С одной стороны, вы сталкиваетесь с сыном, чьи слова ласкают слух.';
+    expect(sayings(`${first} С другой — с тем, кто исполняет дело.`)).toHaveLength(1);
+    expect(sayings(`${first} Он обещает отцу и никуда не идёт. С другой стороны, с тем, кто исполняет дело.`)).toHaveLength(1);
+    expect(sayings(`${first} С другой стороны, вы видите того, кто молча исполняет дело.`)).toHaveLength(2);
+    expect(sayings('On the one hand, we are saved by grace. On the other hand, we still fight sin.')).toHaveLength(2);
+  });
+
   it('keeps together the clauses of one long breath that mean nothing apart', () => {
     const breath = 'Несмотря на то что Аполлос был талантливым проповедником, сильным в риторике и одарённым человеком, о нём звучит горькая заметка: он обещал прийти к ним лишь тогда, когда ему самому это будет наконец удобно.';
     expect(planSentences([breath], 'ru').length).toBeGreaterThan(1);

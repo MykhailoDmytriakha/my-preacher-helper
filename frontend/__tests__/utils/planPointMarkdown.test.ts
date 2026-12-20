@@ -494,6 +494,13 @@ describe('nothing is lost and nothing is cut to a piece', () => {
     expect(text).toBe('**Объяснение:**\n- Овца боится темноты и шума\n- (1) Пастух рядом; (2) Пастух не спит');
   });
 
+  it('shows both halves of «во-первых … во-вторых», each under its opening words, when only one of them was an anchor', async () => {
+    const text = await plan(['Во-первых, сын признал свою вину перед отцом. Он долго шёл домой пешком. Во-вторых, он встал и пошёл домой.'], {
+      steps: [step('Сын', [1])], lines: [['1.1', 'explanation', 'сын признал свою вину'], ['1.2', 'explanation', 'он долго шёл домой', 'remark'], ['1.3', 'explanation', 'он встал и пошёл домой', 'remark']],
+    });
+    expect(text).toBe('**Объяснение:**\n- Во-первых, сын признал свою вину\n- Во-вторых, он встал и пошёл домой');
+  });
+
   it('lets the verse alone stand for a thought that only brought it in', async () => {
     const text = await plan(['Один из великих пророков сказал: «вот я, пошли меня» (Ис. 6:8).'], { places: [place('Ис 6:8', 'explained', 'вот я, пошли меня')], steps: [step('Исаия', [1], 'Ис 6:8')], lines: [] });
     expect(text).toBe('*Ис 6:8: "…вот я, пошли меня."*');

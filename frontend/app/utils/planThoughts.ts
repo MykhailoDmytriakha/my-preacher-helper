@@ -1,5 +1,6 @@
 import { referencesInText } from '@/utils/bibleLink';
-import { standsAlone, standTogether } from '@/utils/planGovernors';
+import { hangsOnHalf } from '@/utils/planCut';
+import { FIRST_HALF, LATER_HALF, standsAlone, standTogether } from '@/utils/planGovernors';
 import { placeLabelsIn } from '@/utils/planVerses';
 import { wordCount } from '@/utils/planWords';
 
@@ -128,7 +129,7 @@ export function planSentences(thoughts: readonly string[], language: AppLocale):
  * WHAT HE SAYS WITH IT STANDS WITH IT: «Он говорит, что Бог оставил его навсегда. Но это ложь» is one saying in two
  * sentences. The model is asked about each sentence; the plan writes the saying, whichever of them was chosen.
  */
-export type PlanSaying = Pick<PlanSentence, 'thought' | 'source' | 'text' | 'item'> & { ids: string[] };
+export type PlanSaying = Pick<PlanSentence, 'thought' | 'source' | 'text' | 'item'> & { ids: string[]; /** «Во-первых …»: another saying of the same thought is the other half of it. */ half?: true };
 
 /** Texts one after another, joined where one may not stand without the next. */
 function joined<T extends { text: string; alone?: boolean }>(texts: readonly T[], together: (before: T, next: T) => boolean): T[][] {
@@ -136,6 +137,10 @@ function joined<T extends { text: string; alone?: boolean }>(texts: readonly T[]
     const group = groups[groups.length - 1];
     const before = group?.[group.length - 1];
     const after = texts.slice(at + 1).map(({ text }) => text).join(' ');
+    // «С другой — с тем, кто…» goes back to the half whose verb it hangs on, past whatever was said between.
+    const half = hangsOnHalf(next.text) ? groups.findLastIndex((one) => one.some((own) => FIRST_HALF.test(own.text) && together(own, next))) : -1;
+    if (half >= 0) groups.push([...groups.splice(half).flat(), next]);
+    else
     if (before && together(before, next) && (next.alone === false || standTogether(group.map(({ text }) => text).join(' '), before.text, next.text, after))) group.push(next);
     else groups.push([next]);
     return groups;
@@ -143,8 +148,10 @@ function joined<T extends { text: string; alone?: boolean }>(texts: readonly T[]
 }
 
 export function saidWhole(sentences: readonly PlanSentence[]): PlanSaying[] {
-  return joined(sentences.map((sentence) => ({ ...sentence, alone: !sentence.continues })), (before, next) => next.item === undefined && before.thought === next.thought)
+  const sayings: PlanSaying[] = joined(sentences.map((sentence) => ({ ...sentence, alone: !sentence.continues })), (before, next) => next.item === undefined && before.thought === next.thought)
     .map((group) => ({ ids: group.map(({ id }) => id), thought: group[0].thought, source: group[0].source, text: group.map(({ text }) => text).join(' '), ...(group[0].item && { item: group[0].item }) }));
+  const paired = (at: number, mine: RegExp, other: RegExp) => mine.test(sayings[at].text) && sayings.some(({ thought, text }, index) => index !== at && thought === sayings[at].thought && other.test(text));
+  return sayings.map((saying, at) => ({ ...saying, ...((paired(at, FIRST_HALF, LATER_HALF) || paired(at, LATER_HALF, FIRST_HALF)) && { half: true as const }) }));
 }
 
 /** The sayings inside one item of his list: a short plan shows the one that matters there. */

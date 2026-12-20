@@ -39,6 +39,12 @@ const SAYS = /(?<!\p{L})(?:говор|дума|счита|рассужд|уч[и
 const POINTS_ON = /(?<!\p{L})(?:так|такое|следующее|вот что|вот как|отак|таке|ось що|this|thus|the following)[.:…]*$|(?<!\p{L})(?:представ(?:ь|ьте|им)|допустим|предположим|вообраз(?:и|ите|им)|уяв(?:и|іть|імо)|припустімо|imagine|suppose)(?!\p{L})/u;
 /** «Первое: Бог далёк. Второе: Бог забыл» — the items of what was judged above them. */
 const COUNTS = /^(?:(?:во|в|по)-\p{L}+(?:х|е|є|ге|тє)|перв|втор|трет|четв|пят|перш|друг|п['’ʼ]ят|first|second|third|fourth|fifth)\p{L}*/u;
+/**
+ * What opens each of two halves he sets side by side: «С одной стороны … С другой …», «Во-первых … Во-вторых …». «С другой»
+ * by itself opens one only where a mark follows it or the first half stands before it.
+ */
+export const FIRST_HALF = /(?<!\p{L})(?:с одной стороны|во[- ]первых|з одного боку|по[- ]перше|on (?:the )?one hand|firstly)(?!\p{L})/iu;
+export const LATER_HALF = /(?<!\p{L})(?:с другой стороны|(?:с другой|з іншого|з другого|on the other)(?=\s*[—–,])|(?<=с одной стороны[^]*)с другой|во[- ]вторых|в[- ]третьих|в[- ]четв[её]ртых|в[- ]пятых|з (?:іншого|другого) боку|(?<=з одного боку[^]*)з іншого|по[- ]друге|по[- ]третє|по[- ]четверте|on the other hand|(?<=on (?:the )?one hand[^]*)on the other|secondly|thirdly)(?!\p{L})/iu;
 const unclosed = (text: string): boolean =>
   (text.match(/[«“„]/gu)?.length ?? 0) > (text.match(/[»”]/gu)?.length ?? 0) || (text.match(/"/g)?.length ?? 0) % 2 === 1;
 

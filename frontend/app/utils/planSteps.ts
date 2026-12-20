@@ -63,7 +63,7 @@ export const PLAN_PART_LINES: Record<PlanStyle, { most: number; support: boolean
 type Weight = PlanPointParts['lines'][number]['weight'];
 /** A line that ends on its verse brings it in; `scrap`: it does nothing else. */
 type LeadsIn = { leadsIn?: true; scrap?: true };
-type Line = { part: PlanPart; text: string; order: number; thought: number; weight: Weight; list?: true } & LeadsIn;
+type Line = { part: PlanPart; text: string; order: number; thought: number; weight: Weight; list?: true; half?: true } & LeadsIn;
 type Reads = (order: number) => (quote: string) => boolean;
 type Place = { label: string; part: PlanPart | 'named'; words: string | null; sentences: number[] };
 type Draft = { names: string[]; subPoint: number; text: string | null; thoughts: Set<number>; stories: Set<number> };
@@ -110,13 +110,13 @@ const withoutVerse = (text: string, read: (quote: string) => boolean): string =>
  * What he says, as a line: his sentence cut to the cue, without its references in brackets and the verse that stands beside.
  * `partsOf` knows whether the verse a line leads to follows it or stands above it.
  */
-function asLine(text: string, cue: string, language: AppLocale, read: (quote: string) => boolean): { text: string } & LeadsIn {
+function asLine(text: string, cue: string, language: AppLocale, read: (quote: string) => boolean, half = false): { text: string } & LeadsIn {
   const said = tidy(withoutPlaces(text, language));
   // What hangs on his quotation goes with it to the verse, or keeps it in the line.
   for (const match of said.matchAll(QUOTATION)) {
     const end = (match.index ?? 0) + match[0].length;
     const phrase = read(match[2]) ? hangsOnQuote(said.slice(0, match.index), said.slice(end)) : null;
-    if (phrase) return shareFrom(phrase, cue) >= POINTED_SHARE ? { text: said } : asLine(said.slice(0, end) + said.slice(end + phrase.length), cue, language, read);
+    if (phrase) return shareFrom(phrase, cue) >= POINTED_SHARE ? { text: said } : asLine(said.slice(0, end) + said.slice(end + phrase.length), cue, language, read, half);
   }
   const bare = said;
   const quoted = Array.from(bare.matchAll(/[«"“„]([^«»"“”„]*)[»"”“]/gu)).filter(([, quote]) => read(quote)).pop();
@@ -125,7 +125,7 @@ function asLine(text: string, cue: string, language: AppLocale, read: (quote: st
   // A cue taken from the verse itself says that the sentence only brings the verse in, however long it is.
   const ofVerse = own !== null && /\p{L}/u.test(cue) && shareFrom(own, cue) < POINTED_SHARE;
   const scrap = Boolean(quoted) && (onlySays(before, after) || ofVerse || (own !== null && wordCount(own) <= SCRAP_WORDS && !judges(own)));
-  const line = cutLine(tidy(withoutVerse(bare, read)), tidy(withoutVerse(withoutPlaces(cue, language), read)));
+  const line = cutLine(tidy(withoutVerse(bare, read)), tidy(withoutVerse(withoutPlaces(cue, language), read)), half);
   return { text: /[\p{L}\p{N}]/u.test(line.text) ? tidy(line.text) : '', ...(own !== null && { leadsIn: true as const }), ...(scrap && { scrap: true as const }) };
 }
 
@@ -288,6 +288,9 @@ function chosenLines(lines: Line[], style: PlanStyle, always: (line: Line) => bo
   for (const thought of new Set(lines.map((line) => line.thought))) {
     const own = lines.filter((line) => line.thought === thought).sort(byWeight);
     if (!shown.has(thought) && !own.some((line) => chosen.has(line))) chosen.add(own[0]);
+    // «Во-первых … Во-вторых …»: where one half stands, the other stands too.
+    const halves = own.filter(({ half }) => half);
+    if (halves.some((line) => chosen.has(line))) halves.forEach((line) => chosen.add(line));
   }
   return chosen;
 }
@@ -302,7 +305,7 @@ const LONGEST_NAME = 10;
  */
 function namesFor({ names, text }: Draft, lines: readonly Line[], said: readonly string[], scripture: readonly string[], verses: PlanVerseWriter, wordsOf: ReadonlyMap<string, string | null>): string[] {
   const made = (most: number) => names.filter((name) => wordCount(name) >= NAME_WORDS.least).flatMap((name) => [...said.flatMap((sentence) => nameFrom(sentence, name, most) ?? []), ...scripture.flatMap((sentence) => nameFrom(sentence, name, most, true) ?? [])]);
-  const own = lines.filter((line) => !line.list && !line.leadsIn && !line.text.endsWith('?') && line.weight !== 'remark').map((line) => line.text).sort((a, b) => wordCount(a) - wordCount(b));
+  const own = lines.filter((line) => !line.list && !line.half && !line.leadsIn && !line.text.endsWith('?') && line.weight !== 'remark').map((line) => line.text).sort((a, b) => wordCount(a) - wordCount(b));
   const short = (most: number) => own.filter((line) => wordCount(line) <= most);
   const clause = text && verses.clause(text, wordsOf.get(text) ?? null, NAME_WORDS);
   return [...made(NAME_WORDS.most), ...short(NAME_WORDS.most), ...(clause ? [clause] : []), ...made(LONGEST_NAME), ...short(LONGEST_NAME)];
@@ -447,21 +450,21 @@ export function planSteps(given: PlanPointParts, asked: PlanStepsInput, subPoint
       const again = cues.has(at);
       cues.set(at, `${cues.get(at) ?? ''} ${line}`);
       if (again) return [];
-      const { text, ...leads } = asLine(sentences[at].text, line, language, sortedAs === 'recap' ? () => false : reads(at));
+      const { text, ...leads } = asLine(sentences[at].text, line, language, sortedAs === 'recap' ? () => false : reads(at), sentences[at].half);
       let part = byRoles(partOf(sortedAs), marksOf(input, at));
       // A question asks for no deed, and what he says after the deeds is no longer a repetition but their reason.
       if (part === 'application' && text.endsWith('?')) part = 'explanation';
       if (part === 'recap' && deeds) part = 'argument';
       deeds ||= part === 'application';
-      return text ? [{ part, text, order: at, thought: sentences[at].thought, weight, ...leads }] : [];
+      return text ? [{ part, text, order: at, thought: sentences[at].thought, weight, ...(sentences[at].half && { half: true as const }), ...leads }] : [];
     });
   // A thought the answer passed by entirely speaks with its own first sentence.
   const silent = [...new Set(sentences.map(({ thought }) => thought))].filter((thought) => !answered.some((line) => line.thought === thought));
   const lines = joinLists([...answered, ...silent.flatMap((thought): Line[] => {
     const at = sentences.findIndex((sentence) => sentence.thought === thought);
     // Nothing is left of a sentence that only brought its verse in: the verse stands there for the thought.
-    const { text, ...leads } = asLine(sentences[at].text, '', language, reads(at));
-    return text ? [{ part: byRoles('explanation', marksOf(input, at)), text, order: at, thought, weight: 'support', ...leads }] : [];
+    const { text, ...leads } = asLine(sentences[at].text, '', language, reads(at), sentences[at].half);
+    return text ? [{ part: byRoles('explanation', marksOf(input, at)), text, order: at, thought, weight: 'support', ...(sentences[at].half && { half: true as const }), ...leads }] : [];
   })].sort(byOrder), cues, reads, input);
 
   const named: Named[] = sentences.flatMap(({ text, thought }, at) => placeLabelsIn(text, language).map((label) => ({ label, order: at, thought })));
