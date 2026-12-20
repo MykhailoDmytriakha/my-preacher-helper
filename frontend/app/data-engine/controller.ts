@@ -51,6 +51,7 @@ import { addsOnlyStored, outsideAnswer, projectExactManualChoice, retainedAnchor
 import { sameManualSources } from './manualReturnSources';
 import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
 import { noteFeedEcho } from './noteFeedEcho';
+import { canReplayNoteReceipt } from './noteReceiptCheckpoint';
 import { answersPlainFields, answersShownFields, besideComparedFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, ownAnswerScope, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources, type OrdinaryAnswerChoice } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
@@ -1524,23 +1525,26 @@ export class EditorController {
     return Object.keys(record.checkpoint.pending).length ? record : undefined;
   }
 
-  private async persist(afterWrite?: () => Promise<void>, before?: EditorRecord): Promise<void> {
+  private async persist(afterWrite?: () => Promise<void>, before?: EditorRecord, receipt?: CommitRequest): Promise<void> {
     if (this.pendingCaptures.capturing) return;
     const record = this.record();
     const keeps = shouldRetainCheckpoint(record);
+    // Preparing the next Save can echo an already replayable copy. It does not
+    // clear a receipt. Only a successful write does that.
+    const reusable = keeps && this.held && this.durable && !afterWrite && !this.error
+      && ((before && sameRecoveryCopy(before, record))
+        || (receipt && canReplayNoteReceipt(record, receipt, this.openingRequests, this.clearedCommits)));
     // Reading a document writes nothing to the device: with nothing to keep, nothing held and no
     // commits to clear there is no transaction at all. Each write is one Safari can freeze mid-flight
     // when the page is left, holding the store for every other page (owner, 2026-10-20).
-    const unchanged = before && keeps && this.durable && !afterWrite && record.completedCommits!.length === this.clearedCommits
-      && sameRecoveryCopy(before, record);
-    if (!unchanged && (keeps || this.held || record.completedCommits!.length > this.clearedCommits)) {
+    if (!reusable && (keeps || this.held || record.completedCommits!.length > this.clearedCommits)) {
       await this.options.store.put(record);
       this.assertCurrent();
       this.held = keeps;
       this.clearedCommits = record.completedCommits!.length;
     }
     // Another keystroke may have arrived during the storage transaction.
-    this.durable = this.session.getState().editGeneration === record.checkpoint.editGeneration;
+    this.durable = reusable || this.session.getState().editGeneration === record.checkpoint.editGeneration;
     if (this.durable) {
       this.options.planCellEmergency?.stored(record.checkpoint, !this.pendingCaptures.pending);
       this.options.serviceOrderInputReserve?.stored(record.checkpoint);
@@ -1720,6 +1724,10 @@ export class EditorController {
 
   private async applyCommit(request: CommitRequest, before?: EditorRecord): Promise<void> {
     if (!this.trackCommit(request)) return;
+    const receipt = request.state === 'acknowledged' && request.baseline.resource.collection === 'studyNotes'
+      && this.session.hasPending(request.id)
+      && this.options.commits?.deliveryInProgress && !this.confirmedReplacement && this.canFollowSubmittedWork()
+      ? request : undefined;
     if (request.state === 'cancelled' && request.cancelledByAction) {
       const priorId = request.predecessor;
       const separateRankAnswer = request.atomic?.kind === HARD_QUESTION_REORDER && this.result
@@ -1739,7 +1747,7 @@ export class EditorController {
     this.keepQuestion(request);
     // Cancelled elsewhere with nothing of ours left in flight: the old refusal or conflict answers nothing.
     if (request.state === 'cancelled' && !this.prepared && !Object.keys(this.session.checkpoint().pending).length) this.result = null;
-    await this.persist(undefined, before);
+    await this.persist(undefined, before, receipt);
   }
 
   /** The answer to one Save cannot take away the question about another one. */
