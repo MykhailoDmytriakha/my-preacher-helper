@@ -49,7 +49,7 @@ type BibleMinimapProps = {
 /** The verse rows in the text: a big book draws some chapters only, and they change as the place moves. */
 const versesIn = (root: HTMLElement | null): HTMLElement[] => Array.from(root?.querySelectorAll<HTMLElement>('[data-verse]') ?? []);
 
-const MAP_WIDTH = 132;
+export const MAP_WIDTH = 132;
 const BOTTOM_MARGIN = 24;
 /**
  * A strip of a row thinner than this under the reading top is no line a person reads: the browser

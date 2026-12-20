@@ -96,9 +96,23 @@ const write = (next: Trail) => {
  */
 let own: TrailPlace | null = null;
 
+/**
+ * The place in another book the reader was asked for, until that book opens there: its way back is counted from the trail as
+ * this arrival will leave it. Only a move of the reader's own — a link from a note, the browser's Back and another
+ * translation arrive by other rules.
+ */
+let heading: TrailPlace | null = null;
+export function headOnTrail(place: TrailPlace): void {
+  heading = place;
+}
+export function headedOnTrail(place: TrailPlace): TrailPlace | null {
+  return heading && heading.bible === place.bible && heading.book === place.book && heading.chapter === place.chapter && heading.verse === place.verse ? heading : null;
+}
+
 /** The person came to a verse or did something with it (a link followed, a book or chapter chosen, Back, a link of the trail, a mark, a copy). */
 export function arriveOnTrail(place: TrailPlace): void {
   switching = null;
+  heading = null;
   own = place;
   write(arriveAt(trailChoice.readFresh(), place, prefsChoice.readFresh()));
 }
@@ -132,6 +146,7 @@ export function stepOnTrail(index: number): void {
  */
 let switching: string | null = null;
 export function changeTranslationOnTrail(book: string): void {
+  heading = null;
   switching = book;
 }
 /**
@@ -184,6 +199,7 @@ export function readPlaceTrail(): Trail {
 
 export function resetPlaceTrailForTests(): void {
   switching = null;
+  heading = null;
   own = null;
   trailChoice.resetForTests();
   prefsChoice.resetForTests();

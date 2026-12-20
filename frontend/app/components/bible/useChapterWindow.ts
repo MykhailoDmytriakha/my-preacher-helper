@@ -175,7 +175,9 @@ export function useChapterWindow({ text, textRef, surfaceRef, readingLine, onRef
       then();
       drawnNow.current?.(0);
     };
-    if (!current || inSpan(current, place.chapter)) {
+    // A jump still waiting for its chapters has asked for others: the newer one waits with them, in its place. Landed at once,
+    // it was undone by the older one a moment later — a far verse pressed, then a near one.
+    if (!current || (pendingRef.current === null && inSpan(current, place.chapter))) {
       land();
       return;
     }

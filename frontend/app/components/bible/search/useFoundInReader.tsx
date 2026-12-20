@@ -10,7 +10,7 @@ import { ReaderSheet } from '../ReaderSheet';
 import { useFollowAfterClose } from '../useFollowAfterClose';
 
 import { FoundBar } from './FoundBar';
-import { closeFound, foundAt, foundSteps, showFound, shownFor, useFoundSearch, type FoundVerse } from './foundInBible';
+import { closeFound, foundAt, foundListKey, foundSteps, showFound, shownFor, useFoundSearch, type FoundVerse } from './foundInBible';
 import { FoundPanel } from './FoundPanel';
 import { rememberOpened } from './lastSearch';
 import { SHOWN_VERSES } from './searchModel';
@@ -37,12 +37,17 @@ const AIM_MS = 1500;
  * ‹ › stepping through the found verses and its middle opening the list as a sheet (the owner's choice on the canvas
  * «Отзыв 29.11 — поиск на Fold», 2026-11-29; before, such a screen had no «Все N — в Библии» at all).
  */
-export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, ready, currentChapter, currentVerse, arrival, openPlace }: {
+export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, ready, placed, currentChapter, currentVerse, arrival, openPlace }: {
   bible: BibleId; bookId: string; locale: AppLocale; wide: boolean;
   textRef: RefObject<HTMLElement | null>;
   /** The chapters drawn now (`useChapterWindow`): the frames are set again on the rows that come in. */
   drawn: unknown;
   ready: boolean;
+  /**
+   * The reading stands somewhere: the book opened at its place. Until then `currentChapter`/`currentVerse` are only the
+   * book's start, and the list does not follow them.
+   */
+  placed: boolean;
   currentChapter: number; currentVerse: number;
   /** The place last arrived at: the list brings its found verse into sight, as the trail its light. */
   arrival: Place | null;
@@ -62,7 +67,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   const found = useFoundSearch();
   const shown = found?.bible === bible ? found : null;
   const verses = useFoundVerses(shown, bible);
-  const at = verses ? foundAt(verses.verses, bookId, currentChapter, currentVerse) : null;
+  const at = verses && placed ? foundAt(verses.verses, bookId, currentChapter, currentVerse) : null;
   const order = useMemo(() => bookSequence(booksOf(bible)), [bible]);
   const arrivedAt = verses && arrival ? foundAt(verses.verses, bookId, arrival.chapter, arrival.verse) : null;
   const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null);
@@ -132,7 +137,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
     aimRef.current = { verse, at: Date.now() };
     onGo(verse);
   };
-  const listKey = shown ? `${shown.asWords}:${shown.line}` : '';
+  const listKey = shown ? foundListKey(shown) : '';
 
   const panel = shown && verses && column ? (
     <FoundPanel
@@ -144,6 +149,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
       arrived={arrivedAt && arrival ? { key: arrivedAt.key, of: arrival } : null}
       locale={locale}
       look={wide ? 'column' : 'sticky'}
+      keepAs={listKey}
       onGo={onGo}
       onBack={backToSearch}
       onClose={closeFound}

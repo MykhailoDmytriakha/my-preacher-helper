@@ -54,6 +54,8 @@ type ReaderMarks = {
    * bigger with no tool in hand, the sideways pull is the browser's again, to pan to the clipped side.
    */
   textClass: string;
+  /** Marks can be made here: the book's line keeps the tools' row while they are not ready (`tools`). */
+  toolsRoom: boolean;
   /** Verses marked in the person's other Bibles: a sign beside each, for the ribbon (2.9.3). */
   signs: RibbonSigns | undefined;
   /** What the book's marks need from the person, if anything (a word of a verse changed differently on two devices). */
@@ -174,6 +176,7 @@ export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onM
   const showTools = marking && Boolean(text);
   const armed = marking && tool.inHand !== null;
   return {
+    toolsRoom: canMark && Boolean(owner),
     tools: showTools ? <MarkToolbar tool={tool} className="max-md:hidden md:ml-auto" /> : null,
     phoneTool: showTools ? tool : null,
     // The "T" card puts its rule above what it is given: a rule of the legend's own drew a second one.

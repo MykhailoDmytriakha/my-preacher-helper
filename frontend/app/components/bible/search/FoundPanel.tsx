@@ -1,11 +1,11 @@
 'use client';
 
 import { ArrowLeftIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { memo, useId, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useTranslation } from '@locales/useTranslation';
 
-import { drawnAround, type FoundRange, type FoundVerse } from './foundInBible';
+import { drawnAround, foundListPlace, keepFoundList, type FoundRange, type FoundVerse } from './foundInBible';
 import { SHOWN_VERSES, verseRef } from './searchModel';
 import { SearchPreparationFailure } from './SearchPreparationFailure';
 
@@ -23,8 +23,8 @@ import type { AppLocale } from '@/utils/appLocale';
  * page («Господь» finds near seven thousand verses) draws a hundred at a time, as the search window shows them — the
  * hundred around the verse read (`drawnAround`), «Показать … выше» over them and «Показать ещё» under them (Codex
  * review, 30.10). On an arrival — the book opened at a place, a move to one — the found verse arrived at is brought
- * into the list's middle when out of sight, as the trail brings its light; reading on, or a verse pressed in sight,
- * leaves the list as scrolled.
+ * into the list's middle when out of sight, as the trail brings its light; reading on, or a verse pressed in the list,
+ * leaves the list as scrolled — in another book too, where the list is made anew (`keepAs`).
  */
 /**
  * Where the list stands (`FOUND_LOOKS`): beside the text in the reader's pane (`column`, a computer from 1024 px); beside
@@ -40,12 +40,14 @@ const FOUND_LOOKS: Record<FoundLook, string> = {
   sheet: 'flex min-h-0 flex-1 flex-col',
 };
 
-export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 'column', titleId: givenTitleId, onGo, onBack, onClose }: {
+export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 'column', keepAs, titleId: givenTitleId, onGo, onBack, onClose }: {
   line: string; found: FoundVerses; atKey: string | null;
   /** The found verse of the place last arrived at, and that arrival (`arrival` in the reader): each arrival is its own. */
   arrived?: { key: string; of: object } | null;
   locale: AppLocale;
   look?: FoundLook;
+  /** The search whose list this is (`foundListKey`): its place goes on from book to book. Absent, each list starts afresh, as the sheet does. */
+  keepAs?: string;
   /** The id of the list's title, for the sheet that names itself by it. */
   titleId?: string;
   onGo: (verse: FoundVerse) => void;
@@ -55,7 +57,8 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
   const ownTitleId = useId();
   const titleId = givenTitleId ?? ownTitleId;
   const at = atKey ? found.verses.findIndex((verse) => verse.key === atKey) : -1;
-  const [range, setRange] = useState<FoundRange | null>(null);
+  const [kept] = useState(() => foundListPlace(keepAs));
+  const [range, setRange] = useState<FoundRange | null>(kept?.range ?? null);
   const shown = drawnAround(range, at, SHOWN_VERSES, found.verses.length);
   if (shown !== range) setRange(shown);
   const drawn = found.verses.slice(shown.from, shown.to);
@@ -66,6 +69,32 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
   const before = useRef<(FoundRange & { height: number }) | null>(null);
   const brought = useRef<object | null>(null);
   const shownOnce = useRef(false);
+  // The verse pressed in the list: under the finger it is in sight, though the list's edge cuts it.
+  const pressed = useRef(kept?.pressed ?? null);
+  // The place kept from the last book, until the list stands at it. Made anew, the list is laid out before the reader's
+  // panes are given the screen's height (`useWorkspacePanes`): as tall as its verses, it has nowhere to scroll yet.
+  const unplaced = useRef(kept);
+  /** The row brought into sight meanwhile: brought again from the place taken. */
+  const toBring = useRef<{ key: string; pressed: boolean } | null>(null);
+  const takePlace = useCallback(() => {
+    const list = listRef.current;
+    const place = unplaced.current;
+    if (!list || !place) return;
+    list.scrollTop = place.top;
+    if (Math.abs(list.scrollTop - place.top) < 1) unplaced.current = null;
+  }, []);
+  const keep = useCallback(() => {
+    const drawnNow = before.current;
+    if (unplaced.current) return;
+    if (keepAs !== undefined && listRef.current && drawnNow) {
+      keepFoundList({ of: keepAs, range: { from: drawnNow.from, to: drawnNow.to }, top: listRef.current.scrollTop, pressed: pressed.current });
+    }
+  }, [keepAs]);
+  const go = useCallback((verse: FoundVerse) => {
+    pressed.current = verse.key;
+    keep();
+    onGo(verse);
+  }, [keep, onGo]);
   // An arrival already there when the list was shown, not yet stood at: brought only if the reading goes straight to it
   // (`waitingFrom` — the verse stood at then); the reading going anywhere else forgets it (Codex review r3).
   const waiting = useRef<object | null>(null);
@@ -84,6 +113,8 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
     // after that bring theirs at once.
     const first = !shownOnce.current;
     shownOnce.current = true;
+    takePlace();
+    if (!unplaced.current) toBring.current = null;
     if (first && arrived && arrived.key !== atKey) { waiting.current = arrived.of; waitingFrom.current = atKey; }
     if (!first && waiting.current && arrived?.of === waiting.current && atKey !== waitingFrom.current && atKey !== arrived.key) {
       brought.current = waiting.current;
@@ -91,17 +122,30 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
     }
     const fresh = arrived && arrived.of !== brought.current && (arrived.of !== waiting.current || arrived.key === atKey) ? arrived : null;
     const key = first ? (atKey ?? fresh?.key ?? null) : fresh?.key ?? null;
-    const row = key ? list.querySelector<HTMLElement>(`[data-found-row="${key}"]`) : null;
-    if (row) {
+    const row = key ? rowOf(list, key) : null;
+    if (key && row) {
       if (fresh && fresh.key === key) brought.current = fresh.of;
-      const box = list.getBoundingClientRect();
-      const place = row.getBoundingClientRect();
-      if (place.top < box.top || place.bottom > box.bottom) {
-        list.scrollTop = Math.max(0, list.scrollTop + place.top - box.top - (list.clientHeight - place.height) / 2);
-      }
+      bringIntoSight(list, row, pressed.current === key);
+      if (unplaced.current) toBring.current = { key, pressed: pressed.current === key };
     }
+    if (fresh) pressed.current = null;
     before.current = { from: shown.from, to: shown.to, height: list.scrollHeight };
+    keep();
   });
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list || !unplaced.current || typeof ResizeObserver === 'undefined') return undefined;
+    // Its first report comes with the panes laid out and before the paint: no other place is ever shown.
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      takePlace();
+      unplaced.current = null;
+      const row = toBring.current && rowOf(list, toBring.current.key);
+      if (toBring.current && row) bringIntoSight(list, row, toBring.current.pressed);
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [takePlace]);
 
   return (
     <nav aria-labelledby={titleId} data-found-panel={look} className={FOUND_LOOKS[look]}>
@@ -123,7 +167,7 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
         </button>
       </div>
       {/* The list keeps its own place when verses are drawn over those in sight: the browser's anchoring would move it twice. */}
-      <ol ref={listRef} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-1.5 [overflow-anchor:none]">
+      <ol ref={listRef} onScroll={keep} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-1.5 [overflow-anchor:none]">
         {earlier > 0 ? (
           <li>
             <button type="button" data-found-earlier="" onClick={() => setRange({ from: shown.from - earlier, to: shown.to })} className={MORE_CLASS}>
@@ -132,7 +176,7 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
           </li>
         ) : null}
         {drawn.map((verse) => (
-          <FoundRow key={verse.key} verse={verse} here={verse.key === atKey} locale={locale} piecesOf={found.piecesOf} onGo={onGo} />
+          <FoundRow key={verse.key} verse={verse} here={verse.key === atKey} locale={locale} piecesOf={found.piecesOf} onGo={go} />
         ))}
         {more > 0 ? (
           <li>
@@ -144,6 +188,21 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
       </ol>
     </nav>
   );
+}
+
+const rowOf = (list: HTMLElement, key: string) => list.querySelector<HTMLElement>(`[data-found-row="${key}"]`);
+
+/**
+ * A row out of sight comes into the list's middle; one in sight leaves the list as scrolled. A verse pressed in the list is in
+ * sight though the list's edge cuts it: the finger is on it.
+ */
+function bringIntoSight(list: HTMLElement, row: HTMLElement, pressed: boolean): void {
+  const box = list.getBoundingClientRect();
+  const place = row.getBoundingClientRect();
+  const inSight = pressed
+    ? place.bottom > box.top && place.top < box.bottom
+    : place.top >= box.top && place.bottom <= box.bottom;
+  if (!inSight) list.scrollTop = Math.max(0, list.scrollTop + place.top - box.top - (list.clientHeight - place.height) / 2);
 }
 
 const MORE_CLASS = 'w-full rounded-xl px-2.5 py-2 text-left text-[13px] font-semibold text-indigo-700 transition hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:bg-indigo-100 dark:text-indigo-300 dark:hover:bg-indigo-950/40 dark:active:bg-indigo-950/70';

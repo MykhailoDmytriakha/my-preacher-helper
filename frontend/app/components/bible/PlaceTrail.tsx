@@ -13,7 +13,7 @@ import { useScrollSelection } from '@/hooks/useScrollSelection';
 import { useSlidingRow } from '@/hooks/useSlidingRow';
 import { getLocalizedAbbrev } from '@/utils/bibleBooks';
 import { verseWords } from '@/utils/bibleText';
-import { linkBefore, linkOnScreen, litLinkKey, ownLink, type SeenVerses, type Trail, type TrailPlace } from '@/utils/placeTrail';
+import { arriveAt, linkBefore, linkOnScreen, litLinkKey, ownLink, type SeenVerses, type Trail, type TrailPlace } from '@/utils/placeTrail';
 import { placeIn } from '@/utils/versification';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -323,8 +323,10 @@ export type TrailBack =
  * the reader's way back: the link left of the place being read (the owner, 2026-10-20: "←" goes left
  * along the trail).
  */
-export function useReaderTrail({ bible, locale, wide, here, seen, openPlace }: {
+export function useReaderTrail({ bible, locale, wide, here, opening = null, seen, openPlace }: {
   bible: BibleId; locale: AppLocale; wide: boolean; here: TrailPlace;
+  /** The place the book is opening at, while its text is on its way. */
+  opening?: TrailPlace | null;
   /** The verses on the screen, first and last: the light's link is lit only while its verse is among them. */
   seen: SeenVerses | null;
   openPlace: (book: string, place: { chapter: number; verse: number }) => void;
@@ -349,14 +351,16 @@ export function useReaderTrail({ bible, locale, wide, here, seen, openPlace }: {
     }
   }, [bible, openPlace, openAfterClose, wide]);
   // From the place this page last put on the trail: a jump that did not scroll tells the reader nothing.
-  const mine = ownTrailPlace() ?? here;
-  const screen = trail.links[ownLink(trail, mine)]?.screen;
-  const before = linkBefore(trail, mine);
-  const link = trail.links[before];
+  // While a book opens — from the trail as its arrival will leave it: counted from the book left, the way back named
+  // another place until the text came, and moved the line twice.
+  const coming = opening ? arriveAt(trail, opening, prefs) : trail;
+  const mine = opening ?? ownTrailPlace() ?? here;
+  const screen = coming.links[ownLink(coming, mine)]?.screen;
+  const link = coming.links[linkBefore(coming, mine)];
   const place = link ? trailPlaceIn(bible, link) : null;
   const back: TrailBack | null = screen
     ? { kind: 'screen', screen }
-    : link && place ? { kind: 'link', index: before, book: link.book, place, label: linkLabel(link, bible, locale) } : null;
+    : link && place ? { kind: 'link', index: trail.links.indexOf(link), book: link.book, place, label: linkLabel(link, bible, locale) } : null;
   // Lit only while its verse is on the screen (the owner, 2026-10-27: «выделяется, когда ты прямо на этом стихе»).
   const lit = linkOnScreen(trail.links[trail.at], here.book, seen, bible);
   if (trail.links.length < 2) return { inLine: null, underLine: null, beside: null, readerWidth: READER_WIDTH.alone, phoneButton: null, drawer: null, back };

@@ -26,6 +26,11 @@ export type ReadingSurface = {
    * itself, and the browser's own scroll was taken for the person's (BUG-20261020-ipad-arrival-place-verse-early).
    */
   anchoring: (on: boolean) => void;
+  /**
+   * Ends what is left of the person's throw, the pane still gliding: a position set by script does not — Safari stops
+   * only the scrolls scripts animate, and the glide goes on from the new position (`carriedOn`).
+   */
+  stopGlide: () => void;
 };
 
 /**
@@ -54,6 +59,8 @@ export function readingSurface(pane: HTMLElement | null, pageMoved?: () => void)
       anchoring: (on) => {
         document.documentElement.style.overflowAnchor = on ? '' : 'none';
       },
+      // The page is only put back: Chrome ends its fling at that, and an iPad or iPhone ends a page's glide at the press itself.
+      stopGlide: () => undefined,
     };
   }
   return {
@@ -68,6 +75,14 @@ export function readingSurface(pane: HTMLElement | null, pageMoved?: () => void)
     bottom: () => pane.getBoundingClientRect().bottom,
     anchoring: (on) => {
       pane.style.overflowAnchor = on ? '' : 'none';
+    },
+    stopGlide: () => {
+      // A scrollbar that takes room would leave for that moment and wrap the text anew: there the page is only put back.
+      if (pane.offsetWidth !== pane.clientWidth || pane.style.overflow === 'hidden') return;
+      // Both axes: with either left `auto`, Safari keeps the pane a scroller of its own, and its glide. For two frames: the
+      // browser must draw the pane once without one.
+      pane.style.overflow = 'hidden';
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => { pane.style.overflow = ''; }));
     },
   };
 }
@@ -86,3 +101,18 @@ export const SCROLL_ECHO_MS = 1000;
 export function echoedPosition(top: number, hold: { scrollY: number; earlier: readonly number[]; input: boolean; at: number }, now = performance.now()): boolean {
   return !hold.input && now - hold.at < SCROLL_ECHO_MS && Math.abs(top - hold.scrollY) >= 1 && hold.earlier.some((y) => Math.abs(top - y) < 1);
 }
+
+/**
+ * Whether the page was carried on from where a jump put it by what is left of the person's throw
+ * (BUG-20261219-found-column-jumps): the text thrown, then a verse pressed beside it while the text still glides — the jump
+ * lands, and the glide goes on from there, three verses past the one pressed. `glidesUntil` — when such a glide is over at the
+ * latest (`GLIDE_MS`), for a jump made within a moment of a finger's throw; 0 for any other. A move that comes within a moment of
+ * the jump, or of the last such move, with no input from the person since (`input`), is that glide, not reading; without a
+ * throw before it a move is the person's or the browser's on their behalf.
+ */
+export function carriedOn(top: number, hold: { scrollY: number; glidesUntil: number; input: boolean; at: number }, now = performance.now()): boolean {
+  return now < hold.glidesUntil && !hold.input && now - hold.at < SCROLL_ECHO_MS && Math.abs(top - hold.scrollY) >= 1;
+}
+
+/** No throw glides longer: an iPad's strongest slows to a stop in some three seconds. */
+export const GLIDE_MS = 4000;

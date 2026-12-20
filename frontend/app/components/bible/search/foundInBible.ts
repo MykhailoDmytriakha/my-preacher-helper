@@ -20,7 +20,17 @@ export type FoundSearch = { bible: BibleId; line: string; asWords: boolean };
 /** A found verse in Bible order: `key` as the search window keys it, «John 6:35». */
 export type FoundVerse = { key: string; bookId: string; chapter: number; verse: number; text: string };
 
+/** The found verses drawn in the list beside the text: from the `from`-th up to, not including, the `to`-th. */
+export type FoundRange = { from: number; to: number };
+
+/**
+ * Where the person scrolled the list beside the text: the verses drawn and how far it is scrolled, with the verse last
+ * pressed in it. `of` — the search it lists (`foundListKey`).
+ */
+export type FoundListPlace = { of: string; range: FoundRange; top: number; pressed: string | null };
+
 let shown: FoundSearch | null = null;
+let listPlace: FoundListPlace | null = null;
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((listener) => listener());
 
@@ -34,7 +44,26 @@ export function showFound(search: FoundSearch): void {
 export function closeFound(): void {
   if (!shown) return;
   shown = null;
+  listPlace = null;
   tell();
+}
+
+/** One search, one list: its Bible, its line and whether its first word was searched as a word. */
+export const foundListKey = (search: FoundSearch) => `${search.bible}:${search.asWords}:${search.line}`;
+
+/**
+ * THE LIST STAYS WHERE THE PERSON SCROLLED IT FROM BOOK TO BOOK (BUG-20261219-found-column-jumps): the reader is made
+ * anew for each book, and its list with it — a verse pressed in another book came back at the list's start or in its
+ * middle, not where the finger had pressed it. Kept here beside the search, as it changes: the new reader draws its list
+ * before the old one is taken away.
+ */
+export function keepFoundList(place: FoundListPlace): void {
+  listPlace = place;
+}
+
+/** Where the list of the search `of` was left; null for another search's, or one not listed yet. */
+export function foundListPlace(of: string | undefined): FoundListPlace | null {
+  return of !== undefined && listPlace?.of === of ? listPlace : null;
 }
 
 /**
@@ -106,9 +135,6 @@ export function shownFor(windowOrder: readonly string[], key: string, step: numb
   const at = windowOrder.indexOf(key);
   return at < 0 ? step : Math.ceil((at + 1) / step) * step;
 }
-
-/** The found verses drawn in the list beside the text: from the `from`-th up to, not including, the `to`-th. */
-export type FoundRange = { from: number; to: number };
 
 /**
  * Which found verses the list draws while the reading stands at the `at`-th (-1 — at none), `step` at a time: the
