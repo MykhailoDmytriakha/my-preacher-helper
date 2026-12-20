@@ -53,6 +53,87 @@ it('checks for newer words once after delivering a burst, without skipping any i
   } finally { next.dispose(); }
 });
 
+it('writes one recovery copy per answer when the live feed delivers those same words just before it', async () => {
+  const { h, next, reopened } = await queueNote();
+  const put = jest.spyOn(h.checkpoints, 'put');
+  const send = h.transport.send;
+  try {
+    h.transport.send = async command => {
+      const answer = await send(command);
+      await h.refreshObservedResource();
+      return answer;
+    };
+    next.engine.setOnline(true);
+    await next.engine.retry();
+    await settleEngine();
+    const copies = put.mock.calls.map(([record]) => record.checkpoint);
+    expect(reopened.getState().checkpoint.pending).toEqual({});
+    expect(h.server.value?.content).toBe('Paragraph 7');
+    expect(copies.map(copy => Object.keys(copy.pending).length)).toEqual([6, 5, 4, 3, 2, 1, 0]);
+    expect(copies.every(copy => copy.draft?.content === 'Paragraph 7')).toBe(true);
+  } finally { put.mockRestore(); next.dispose(); }
+});
+
+it.each(['delay', 'typing', 'phone', 'close'])('keeps a feed update separate from a delayed answer on %s', async interruption => {
+  const { h, next, reopened } = await queueNote();
+  const put = jest.spyOn(h.checkpoints, 'put');
+  const send = h.transport.send;
+  const observed = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let first = true;
+  h.transport.send = async command => {
+    const result = await send(command);
+    if (first) {
+      first = false;
+      await h.refreshObservedResource();
+      observed.resolve();
+      await release.promise;
+    }
+    return result;
+  };
+  jest.useFakeTimers();
+  next.engine.setOnline(true);
+  const delivery = next.engine.retry();
+  try {
+    await observed.promise;
+    expect(put).not.toHaveBeenCalled();
+    if (interruption === 'delay') {
+      await jest.advanceTimersByTimeAsync(40);
+    } else if (interruption === 'typing') {
+      const shown = reopened.getState().checkpoint;
+      await reopened.edit({ ...shown.draft!, content: 'Private continuation' }, shown);
+    } else if (interruption === 'close') {
+      reopened.close({ flush: false });
+      await settleEngine();
+    } else {
+      h.silentRemote({ title: 'Phone title' });
+      await h.refreshObservedResource();
+      await settleEngine();
+    }
+    expect(put).toHaveBeenCalled();
+    const latest = put.mock.calls.at(-1)![0].checkpoint;
+    expect(Object.keys(latest.pending)).toHaveLength(7);
+    expect(latest.draft?.content).toBe(interruption === 'typing' ? 'Private continuation' : 'Paragraph 7');
+    expect(latest.remoteCandidate?.value).toMatchObject({
+      content: 'Paragraph 1', title: interruption === 'phone' ? 'Phone title' : 'Opening',
+    });
+    release.resolve();
+    await delivery;
+    await settleEngine();
+    const editor = interruption === 'close'
+      ? await next.engine.openEditor(resource, next.editorId(resource)) : reopened;
+    const { checkpoint } = editor.getState();
+    expect(checkpoint.draft?.content).toBe(latest.draft?.content);
+    expect(checkpoint.pending).toEqual({});
+    if (interruption === 'phone') expect(checkpoint.draft?.title).toBe('Phone title');
+  } finally {
+    release.resolve();
+    jest.useRealTimers();
+    await delivery.catch(() => undefined);
+    put.mockRestore();
+    next.dispose();
+  }
+});
+
 it.each(['waiting', 'closed', 'account changed', 'offline'])('bounds the wait for a stalled second save when %s', async state => {
   const { h, next, reopened } = await queueNote();
   const send = h.transport.send;

@@ -50,6 +50,7 @@ import { chooseLocalPlacement } from './localPlacementChoice';
 import { addsOnlyStored, outsideAnswer, projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
 import { sameManualSources } from './manualReturnSources';
 import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
+import { noteFeedEcho } from './noteFeedEcho';
 import { answersPlainFields, answersShownFields, besideComparedFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, ownAnswerScope, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources, type OrdinaryAnswerChoice } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
@@ -383,6 +384,7 @@ export class EditorController {
   private pendingCaptures = new CaptureContinuations();
   private disposed = false;
   private queue: Promise<unknown> = Promise.resolve();
+  private noteEcho?: ReturnType<typeof noteFeedEcho>;
   private listeners = new Set<() => void>();
   private unsubscribe: () => void = () => undefined;
   private stopCommits: () => void = () => undefined;
@@ -1154,17 +1156,31 @@ export class EditorController {
   }
 
   observe(snapshot: ResourceSnapshot, source: 'server' | 'cache'): Promise<void> {
-    return this.enqueue(async () => {
+    const observing: Promise<void> = this.enqueue(async () => {
       const retaining = this.preserveDraftOnObservation() ? undefined : this.retainRemovedPlanCells(snapshot);
       const settlement = retaining && await retaining;
       const before = this.durableNoteBeforeEvent();
       this.session.observe(snapshot, { source, preserveDraft: this.preserveDraftOnObservation() });
       this.showQuestion();
+      // Keep feed → receipt order. Only adjacent events may share the write;
+      // typing or any other work releases this observation immediately.
+      if (before && source === 'server' && this.queue === observing && this.options.commits?.deliveryInProgress) {
+        const echo = noteFeedEcho(snapshot, before.checkpoint);
+        if (echo) {
+          this.noteEcho = echo;
+          const receipt = await echo.next;
+          this.noteEcho = undefined;
+          if (this.disposed) return; // The closing handoff owns the unwritten observation.
+          this.assertCurrent();
+          if (receipt) return this.applyCommit(receipt);
+        }
+      }
       await this.persist(settlement && (async () => {
         for (const [id, text] of settlement.settled) this.options.planCellEmergency?.settleRetained(id, text);
         await Promise.allSettled(settlement.replaced.map(async copy => copy.discard()));
       }), before);
     });
+    return observing;
   }
 
   observeReplacement(snapshot: ResourceSnapshot, replacedGeneration: string, stillCurrent: () => boolean): Promise<void> {
@@ -1405,6 +1421,7 @@ export class EditorController {
   }
 
   dispose(): void {
+    this.noteEcho?.release();
     this.pendingCaptures.retire();
     this.disposed = true;
     this.unsubscribe();
@@ -1452,7 +1469,7 @@ export class EditorController {
    */
   unwrittenRecord(): EditorRecord | null {
     this.assertCurrent();
-    return this.durable ? null : this.record();
+    return this.durable && !this.noteEcho ? null : this.record();
   }
 
   /** The device's database refused the last write of these words. */
@@ -1611,6 +1628,7 @@ export class EditorController {
     const resource = this.options.snapshot.resource;
     if (request.owner !== this.options.owner || this.disposed
       || request.baseline.resource.collection !== resource.collection || request.baseline.resource.id !== resource.id) return;
+    if (this.noteEcho?.take(request)) return;
     void this.enqueue(async () => {
       const held = request.editorId === this.options.editorId || this.session.hasPending(request.id);
       if (!held && !await this.adoptSubmittedSuccessor(request)) return;
@@ -2863,6 +2881,7 @@ export class EditorController {
   }
 
   private enqueue<T>(action: () => Promise<T>, finishOnClose?: () => boolean, reportFailure = true): Promise<T> {
+    this.noteEcho?.release();
     const next = this.queue.catch(() => undefined).then(async () => {
       if (!finishOnClose?.()) this.assertCurrent();
       try { return await action(); } catch (error) {
