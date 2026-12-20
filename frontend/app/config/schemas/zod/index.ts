@@ -112,3 +112,8 @@ export {
   OccasionMeaningResponseSchema,
   type OccasionMeaningResponse
 } from './occasionMeaning.zod';
+
+export {
+  WordSenseResponseSchema,
+  type WordSenseResponse
+} from './wordSense.zod';

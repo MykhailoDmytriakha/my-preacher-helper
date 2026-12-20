@@ -7,6 +7,7 @@ import assets from '@/utils/bibleSearch/wordFormsData/assets.json';
 import shortNouns from '@/utils/bibleSearch/wordFormsData/shortNouns.json';
 import families from '@/utils/bibleSearch/wordFormsData/families.json';
 import familySources from '@/utils/bibleSearch/wordFormsData/familySources.json';
+import readFamilies from '@/utils/bibleSearch/wordFormsData/readFamilies.json';
 
 const root = path.resolve(__dirname, '../../../..');
 const sha = (relative: string) => createHash('sha256').update(fs.readFileSync(path.join(root, relative))).digest('hex');
@@ -88,5 +89,13 @@ describe('the generated word-family index follows its lexemes and Bible editions
       expect(new Set(edges.map(([from, to]) => `${from}:${to}`)).size).toBe(edges.length);
     }
     expect(new Set(families.en.lexemes).size).toBe(families.en.lexemes.length);
+  });
+
+  it.each(['ru', 'uk'] as const)('the %s families read over the Bible are their source, word for word', (language) => {
+    expect(readFamilies[language].wordFormsSha256).toBe(assets.languages[language].sha256);
+    const payload = JSON.parse(fs.readFileSync(path.join(root, `frontend/public/bible-word-forms/${assets.languages[language].file}`), 'utf8')) as { entries: [string][] };
+    const [families] = fs.readFileSync(path.join(root, `frontend/scripts/bible-read-families/${language}.txt`), 'utf8').split('\n# apart\n');
+    const source = families.split('\n').filter((line) => line && !line.startsWith('#')).map((line) => line.split(' ').sort().join(' ')).sort();
+    expect(readFamilies[language].families.map((ids) => ids.map((id) => payload.entries[id][0]).sort().join(' ')).sort()).toEqual(source);
   });
 });

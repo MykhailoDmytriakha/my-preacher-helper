@@ -174,7 +174,7 @@ describe('the one line', () => {
     // A wider step writes its place into the line.
     await userEvent.click(screen.getByRole('button', { name: /bible\.search\.widerBook/ }));
     expect(line).toHaveValue('Рим вера');
-    expect(await screen.findByText('bible.search.verses{"count":51}')).toBeInTheDocument();
+    expect(await screen.findByText('bible.search.verses{"count":53}')).toBeInTheDocument();
   });
 
   // The owner, 2026-10-27: «нажал на стих — он пока что просто выделяется»; the search stays, to think over it.
@@ -790,7 +790,7 @@ describe('the search history fills with the searches worked with', () => {
     await user.type(line, 'Рим 4 вера');
     await screen.findByText('bible.search.verses{"count":10}');
     await user.click(screen.getByRole('button', { name: /bible\.search\.widerBook/ }));
-    await screen.findByText('bible.search.verses{"count":51}');
+    await screen.findByText('bible.search.verses{"count":53}');
     expect(kept()).toEqual(['Рим вера']);
   });
 });
@@ -813,14 +813,14 @@ it.each([
 
 it('offers the word choice when an exact name has no results in its book', async () => {
   const { line } = renderLine();
-  fireEvent.change(line, { target: { value: 'Иуда предал' } });
-  await userEvent.click(await screen.findByRole('button', { name: 'bible.search.searchAsWords{"words":"иуда предал"}' }));
+  fireEvent.change(line, { target: { value: 'Иуда целованием' } });
+  await userEvent.click(await screen.findByRole('button', { name: 'bible.search.searchAsWords{"words":"иуда целованием"}' }));
   await screen.findByText(/^bible\.search\.verses/);
-  expect(line).toHaveValue('Иуда предал');
-  expect(options().some(row => row.textContent?.includes('Мф 10:4'))).toBe(true);
+  expect(line).toHaveValue('Иуда целованием');
+  expect(options().some(row => row.textContent?.includes('Лк 22:48'))).toBe(true);
   await userEvent.click(screen.getByRole('button', { name: /bible\.search\.searchInBook/ }));
-  expect(await screen.findByRole('button', { name: 'bible.search.searchAsWords{"words":"иуда предал"}' })).toBeInTheDocument();
-  expect(line).toHaveValue('Иуда предал');
+  expect(await screen.findByRole('button', { name: 'bible.search.searchAsWords{"words":"иуда целованием"}' })).toBeInTheDocument();
+  expect(line).toHaveValue('Иуда целованием');
 });
 
 // The owner, 2026-12-18 (variant 6 on the canvas): while a marking tool's colours are out in the book's line, its search

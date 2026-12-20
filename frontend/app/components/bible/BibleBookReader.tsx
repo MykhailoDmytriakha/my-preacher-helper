@@ -59,6 +59,8 @@ import { VerseHoldSurface } from './verseCopy/VerseHoldSurface';
 import { VerseMenu } from './verseCopy/VerseMenu';
 import { passageKeys as scripturePassageKeys } from './verseSheetGeometry';
 import { ScriptureLinksInWindow } from './VerseWindow';
+import { canPickWords, useWordPick } from './wordPick/useWordPick';
+import { WordPickBar } from './wordPick/WordPickBar';
 
 import type { PassageDoings } from './verseCopy/passageDoings';
 import type { AppLocale } from '@/utils/appLocale';
@@ -507,11 +509,16 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const ribbonMine = useActedOpen(mine.ribbon, actOnVerse);
 
   // MARKS IN THE TEXT: the tools, the legend and the text's manner while a tool is in hand (`marks/`).
-  const marks = useReaderMarks({ textRef, text, ready: Boolean(text && layout), bible, bookId, drawn: drawnSpan, onMarked: actOnVerse });
+  // WORDS OF A VERSE TAKEN FOR A SEARCH (`wordPick/`): while they are, a press takes a word and nothing else — no mark, no hold.
+  const wordPick = useWordPick({ textRef, text, bible, bookId, drawn: drawnSpan });
+  const marks = useReaderMarks({ textRef, text, ready: Boolean(text && layout), bible, bookId, drawn: drawnSpan, onMarked: actOnVerse, paused: wordPick.picking });
   const ribbonSigns = useActedOpen(marks.signs, actOnVerse);
   // TAKING VERSES OUT: a verse held starts the choice, more are pressed or held into it, and the bar says what to do with
   // them (`verseCopy/`; case 2026-11-06-comment-paragraph); the mouse's right button still opens a verse's menu.
-  const verseCopy = useVerseCopy({ textRef, text, bible, bookId, drawn: drawnSpan, crossRefs: ribbonCrossRefs, enabled: !marks.toolInHand, onActed: actOn, limitComment });
+  const verseCopy = useVerseCopy({ textRef, text, bible, bookId, drawn: drawnSpan, crossRefs: ribbonCrossRefs, enabled: !marks.toolInHand && !wordPick.picking, onActed: actOn, limitComment });
+  // A tool taken in hand paints: the words let go.
+  const closeWordPick = wordPick.close;
+  useEffect(() => { if (marks.toolInHand) closeWordPick(); }, [closeWordPick, marks.toolInHand]);
   // Another book or Bible is a new reader: an open comment's window comes back first and asks (`useCommentHoldsReader`).
   const commentHolds = useCommentHoldsReader(commenting, verseCopy.clear);
   // A verse's «Абзац» with none starting there chooses its verses from it first, under the paragraphs' rule; its bar's
@@ -1040,6 +1047,12 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     opening: opening && !cameFrom ? headedOnTrail({ book: bookId, chapter: opening.chapter, verse: opening.verse, bible }) : null, seen, openPlace });
   // A search's verses beside the text, in the trail's place, while the person keeps them (`search/useFoundInReader.tsx`).
   const found = useFoundInReader({ bible, bookId, locale, wide, textRef, drawn: drawnSpan, ready: Boolean(text && layout), placed: Boolean(arrival ?? seen), currentChapter, currentVerse, arrival, openPlace });
+  const { onFindWords } = found;
+  const { words: wordsOffered } = wordPick;
+  const findWords = useCallback((terms: readonly string[]) => {
+    const offered = wordsOffered.filter((word, at) => wordsOffered.findIndex((one) => one.term === word.term) === at).map(({ term, shown, verse }) => ({ term, shown, verse: `${bookId} ${verse}` }));
+    onFindWords({ terms, offered, close: [] });
+  }, [bookId, onFindWords, wordsOffered]);
   // The window and its live input stay in the reader. Only their opener moves
   // between the shell header and the book line when the viewport changes.
   const searchPicker = useSearchPicker({ bookId, bible, locale, wide, look: wide ? 'line' : 'header', folded: marks.colorsOut, anchorLayoutHeight: navHeight,
@@ -1196,12 +1209,14 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
                 articleRef={textRef}
                 gestureIgnore={marks.gestureIgnore}
                 penSurface={marks.penSurface}
-                onPenHold={marks.penHold}
+                // Words being taken: a Pencil held on a verse opens nothing over them (Codex review, 2026-12-19).
+                onPenHold={wordPick.picking ? undefined : marks.penHold}
                 className={`relative isolate min-w-0 ${BIBLE_READER_COLORS.surface} [-webkit-touch-callout:none] [@media(hover:none)]:select-none ${frame.card} ${marks.textClass}`}
               >
                 <BookRibbon text={text} lang={BIBLES[bible].language} chapterWord={chapterWord} crossRefs={ribbonCrossRefs} signs={ribbonSigns} mine={ribbonMine} chapterComment={commentDoors.chapter} boxes={chapterWindow.boxes} verseMenu={verseCopy.ribbonMenu} />
                 <ParagraphLines root={textRef} laid={ribbonMine?.comments?.paragraphs?.laid} drawn={drawnSpan} />
                 <PassageGrips root={textRef} copy={verseCopy} text={text} drawn={drawnSpan} />
+                <WordPickBar pick={wordPick} root={textRef} bible={bible} place={verseCopy.placeOf(wordPick.verses ?? [])} drawn={drawnSpan} onSearch={findWords} />
                 <BookEnd bookId={bookId} bible={bible} locale={locale} wide={wide} onOpen={(chosen) => openPlace(chosen, { chapter: 1, verse: 1 })} />
               </VerseHoldSurface>
             </ScriptureLinksInWindow>
@@ -1264,18 +1279,18 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
         onClose={marks.elsewhere.close}
         onOpenBible={openInBible}
       />
-      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis doings={passageDoings} onTranslations={translations.open} />
+      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis doings={passageDoings} onTranslations={translations.open} onWords={canPickWords() ? wordPick.open : undefined} />
       <ReaderAnalysis copy={verseCopy} text={text} wide={wide} bookId={bookId} bible={bible} locale={locale} opening={analysing} onOpening={setAnalysing} marks={marks.analysisMarks} onOpenScreen={goToScreen} onUseBible={changeBible} />
       {occasion.dialog}
       {translations.dialog}
       {/* The found verses where no column fits beside the text: a bar over the tools, the list as a sheet. It waits while
           verses are chosen and, on a phone, while a marker's or pencil's colours stand over its tools, where the bar is; a
           tablet's colours open in its book line (Codex review, 2026-11-30, rounds 1–2). */}
-      {verseCopy.picking || (!wide && marks.phoneTool?.palette) ? null : found.bar}
+      {verseCopy.picking || wordPick.picking || (!wide && marks.phoneTool?.palette) ? null : found.bar}
       {found.sheet}
       {/* While verses are chosen the tools wait: a passage's bar stands where they are, and a tool taken in hand mid-choice
           would let the whole choice go (verses chosen to copy have no bar since 2026-12-14; Codex review r2). */}
-      {verseCopy.picking ? null : wide ? (
+      {verseCopy.picking || wordPick.picking ? null : wide ? (
         <FloatingTextScaleControls>
           {marks.legend}
           <BibleSettingsLink />

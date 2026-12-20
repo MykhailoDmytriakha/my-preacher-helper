@@ -73,7 +73,7 @@ type ReaderMarks = {
 
 const subscribeNever = () => () => undefined;
 
-export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onMarked }: {
+export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onMarked, paused = false }: {
   textRef: RefObject<HTMLElement | null>;
   text: BookText | null;
   /** The ribbon is on the page. */
@@ -84,6 +84,8 @@ export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onM
   drawn?: unknown;
   /** A stroke that changed marks — made or wiped some: the first verse it changed (the reader puts it on the trail). */
   onMarked?: (chapter: number, verse: number) => void;
+  /** Words are being taken for a search (`wordPick/`): a Pencil then presses words and paints nothing. */
+  paused?: boolean;
 }): ReaderMarks {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -142,7 +144,7 @@ export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onM
     armed: tool.inHand !== null,
     begin,
     painter,
-    enabled: marking,
+    enabled: marking && !paused,
   });
 
   // MARKS MADE IN ANOTHER BIBLE: a sign at the same place here, its verse there whole on a tap. Signs

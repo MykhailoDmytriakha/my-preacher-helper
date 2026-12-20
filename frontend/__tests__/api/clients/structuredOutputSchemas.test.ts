@@ -24,6 +24,7 @@ import { CutNoteResponseSchema } from '@/config/schemas/zod/cutNote.zod';
 import { InsightsResponseSchema } from '@/config/schemas/zod/insights.zod';
 import { NotePlanResponseSchema } from '@/config/schemas/zod/notePlan.zod';
 import { OccasionMeaningResponseSchema } from '@/config/schemas/zod/occasionMeaning.zod';
+import { WordSenseResponseSchema } from '@/config/schemas/zod/wordSense.zod';
 import { PlanPointContentResponseSchema } from '@/config/schemas/zod/planPointContent.zod';
 import { PolishTranscriptionSchema } from '@/config/schemas/zod/polishTranscription.zod';
 import { SectionHintsResponseSchema } from '@/config/schemas/zod/sectionHints.zod';
@@ -40,6 +41,7 @@ import type { z } from 'zod';
 const STRUCTURED_OUTPUT_SCHEMAS: Array<[string, z.ZodType]> = [
   ['thought', ThoughtResponseSchema],
   ['occasion_meaning', OccasionMeaningResponseSchema],
+  ['word_sense', WordSenseResponseSchema],
   ['insights', InsightsResponseSchema],
   ['topics', TopicsResponseSchema],
   ['verses', VersesResponseSchema],

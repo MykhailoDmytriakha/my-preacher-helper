@@ -97,7 +97,7 @@ describe('exact book names with a word meaning', () => {
 
   it.each([
     ['kjv', 'John Jesus', 'John', 245, 17],
-    ['ubio', 'Івана Христос', 'John', 15, 1],
+    ['ubio', 'Івана Христос', 'John', 19, 4],
   ] as const)('uses the actual %s translation vocabulary for %s', (bible, raw, bookId, bookCount, wordCount) => {
     const data = corpus(bible);
     const context = { bible, books: data.books };

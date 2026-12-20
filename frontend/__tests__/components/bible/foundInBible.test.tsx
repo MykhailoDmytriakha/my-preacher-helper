@@ -1,7 +1,7 @@
 import { act, fireEvent, renderHook, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { closeFound, drawnAround, foundAt, foundInOrder, foundListPlace, foundSteps, keepFoundList, openedAlone, showFound, shownFor, useFoundSearch } from '@/components/bible/search/foundInBible';
+import { closeFound, drawnAround, forgetFoundPlace, foundAt, foundInOrder, foundListPlace, foundSteps, heldOrder, keepFoundList, listSteps, openedAlone, showFound, shownFor, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { FoundPanel } from '@/components/bible/search/FoundPanel';
 
 import type { FoundVerses } from '@/components/bible/search/useFoundVerses';
@@ -92,6 +92,36 @@ describe('a verse of a search opened alone', () => {
     act(() => showFound({ bible: 'rst', line: 'Авраам', asWords: false }));
     act(() => openedAlone('ubio', { line: 'Авраам', asWords: false }));
     expect(kept.result.current).toBeNull();
+  });
+
+  // Codex review, 2026-12-19: words taken from a verse kept their list beside a verse of a typed search of the same letters.
+  it('a verse of a typed line puts away the words taken from a verse, though the letters are the same', () => {
+    showFound({ bible: 'rst', line: 'исход', asWords: true, words: { terms: ['исход'], offered: [{ term: 'исход', shown: 'исход', verse: 'Psalms 18:7' }], close: [] } });
+    const kept = renderHook(() => useFoundSearch());
+    act(() => openedAlone('rst', { line: 'исход', asWords: true }));
+    expect(kept.result.current).toBeNull();
+  });
+});
+
+describe('the steps through a list with an order of its own', () => {
+  const list = ['John 2:17', 'Titus 2:14', 'Exodus 20:5'].map((key) => ({ key, bookId: key.split(' ')[0], chapter: 1, verse: 1, text: '' }));
+  it.each([[null, -1, null, 0], ['John 2:17', 0, null, 1], ['Titus 2:14', 1, 0, 2], ['Exodus 20:5', 2, 1, null], ['Genesis 1:1', -1, null, 0]] as const)('from %s', (key, at, prev, next) => {
+    expect(listSteps(list, key)).toEqual({ at, prev, next });
+  });
+});
+
+describe('the order a list keeps while it is read further down', () => {
+  const list = ['John 2:17', 'Titus 2:14'].map((key) => ({ key, bookId: key.split(' ')[0], chapter: 1, verse: 1, text: '' }));
+  const place = { of: 'words', range: { from: 0, to: 100 }, pressed: null, list };
+  it('is the order of the steps too, until he is back at the top or asks anew', () => {
+    keepFoundList({ ...place, top: 600 });
+    expect(heldOrder('words')).toBe(list);
+    expect(heldOrder('other words')).toBeUndefined();
+    keepFoundList({ ...place, top: 0 });
+    expect(heldOrder('words')).toBeUndefined();
+    keepFoundList({ ...place, top: 600 });
+    forgetFoundPlace();
+    expect(heldOrder('words')).toBeUndefined();
   });
 });
 

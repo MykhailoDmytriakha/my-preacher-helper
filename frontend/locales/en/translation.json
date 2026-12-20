@@ -1104,6 +1104,26 @@
       "analyse": "Analyze",
       "onlyInRow": "Comment, paragraph, analysis and Occasion — for verses in a row"
     },
+    "wordPick": {
+      "take": "Find a word",
+      "hint": "Press words in the verse",
+      "search": "Search",
+      "close": "Close the choice of words",
+      "group": "Words: {{place}}",
+      "addWord": "Add a word of the verse",
+      "add": "Add the word “{{word}}”",
+      "drop": "Remove the word “{{word}}”",
+      "order": "Order of the verses",
+      "orders": {
+        "meaning": "By meaning",
+        "books": "By book"
+      },
+      "togetherFirst": "Together first · {{count}}, then one by one",
+      "togetherNone": "They never meet in one verse",
+      "asking": "Sorting by meaning…",
+      "refused": "The meaning of {{words}} did not come.",
+      "again": "Try again"
+    },
     "found": {
       "position": "{{at}} of {{count}}",
       "previous": "Previous found verse",

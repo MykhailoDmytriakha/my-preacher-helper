@@ -8,10 +8,13 @@ import { booksOf, bookSequence } from '../bookOrder';
 import { FOUND_ATTRIBUTE } from '../BookRibbon';
 import { ReaderSheet } from '../ReaderSheet';
 import { useFollowAfterClose } from '../useFollowAfterClose';
+import { useVerseWordSenses } from '../wordPick/useVerseWordSenses';
 
 import { FoundBar } from './FoundBar';
-import { closeFound, foundAt, foundListKey, foundSteps, showFound, shownFor, useFoundSearch, type FoundVerse } from './foundInBible';
-import { FoundPanel } from './FoundPanel';
+import { closeFound, foundAt, forgetFoundPlace, foundListKey, foundSteps, heldOrder, listSteps, showFound, shownFor, useFoundSearch, type FoundVerse, type FoundWordsSearch } from './foundInBible';
+import { foundOrder } from './foundOrder';
+import { FoundPanel, type FoundOfWords } from './FoundPanel';
+import { FoundWordChips, FoundWordsLead } from './FoundWords';
 import { rememberOpened } from './lastSearch';
 import { SHOWN_VERSES } from './searchModel';
 import { useFoundVerses } from './useFoundVerses';
@@ -22,6 +25,9 @@ import type { BibleId } from '@/utils/bibles';
 
 type Place = { chapter: number; verse: number };
 type SearchRequest = { line: string; asWords: boolean };
+
+/** The verse of a list by meaning the steps stand at, kept as the reader is made anew for each book. */
+let stood: { of: string; key: string } | null = null;
 
 /** The reader as wide as with the trail's widest column: the found verses stand in its place. */
 const READER_WIDTH = 'max-w-[1544px]';
@@ -56,6 +62,8 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   /** The column beside the text; `bar` and `sheet` stand in for it where it does not fit. */
   panel: ReactNode; bar: ReactNode; sheet: ReactNode; readerWidth: string | null; mapFound: readonly MinimapFound[] | undefined;
   onOpenFound: (search: { line: string; asWords: boolean }, book: string, place: Place) => void;
+  /** Words taken from a verse of this text: their verses are shown, and the reading stays at the verse. */
+  onFindWords: (words: FoundWordsSearch) => void;
   /** «К поиску» asked: the search window opens on it once and says so (`takeSearchRequest`), so a window made anew opens nothing. */
   searchRequest: SearchRequest | null;
   takeSearchRequest: () => void;
@@ -67,6 +75,18 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   const found = useFoundSearch();
   const shown = found?.bible === bible ? found : null;
   const verses = useFoundVerses(shown, bible);
+  // Words taken from a verse: what each means there is asked here, once, and the list stands by the answer.
+  const senses = useVerseWordSenses(shown?.words ?? null, bible);
+  const { by } = foundOrder.useChoice();
+  const words = shown?.words;
+  const printed = words ? words.terms.map((term) => words.offered.find((word) => word.term === term)?.shown ?? term).join(' ') : undefined;
+  const ofWords: FoundOfWords | undefined = words && verses ? {
+    chips: <FoundWordChips words={words} />,
+    lead: (still) => <FoundWordsLead words={words} senses={senses} found={verses} by={by} still={still} />,
+    by,
+    onOrder: (order) => foundOrder.save({ by: order }),
+    of: [by, ...words.terms, '+', ...words.close, '+', ...words.offered.map((word) => word.verse)].join(' '),
+  } : undefined;
   const at = verses && placed ? foundAt(verses.verses, bookId, currentChapter, currentVerse) : null;
   const order = useMemo(() => bookSequence(booksOf(bible)), [bible]);
   const arrivedAt = verses && arrival ? foundAt(verses.verses, bookId, arrival.chapter, arrival.verse) : null;
@@ -117,7 +137,20 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   const listTitleId = useId();
   useEffect(() => { if (column || !shown) closeList(); }, [closeList, column, shown]);
 
-  const steps = verses && !column ? foundSteps(verses.verses, order, bookId, currentChapter, currentVerse) : null;
+  // By meaning the bar's ‹ › go as the list goes, the nearest first; read on past a verse of it, they count from the last one
+  // stood at. The verse the words came from is where the search began, not a verse stepped to.
+  const listKey = shown ? foundListKey(shown) : '';
+  // The place in a list of words is of what was asked there: another order or another word is read from the top.
+  const placeKey = ofWords ? `${listKey} ${ofWords.of}` : listKey;
+  const own = words && by === 'meaning' ? heldOrder(placeKey) ?? verses?.nearest : undefined;
+  const ofOwn = ofWords?.of ?? '';
+  const standing = `${bookId} ${currentChapter}:${currentVerse}`;
+  const began = words?.offered.some((word) => word.verse === standing) && stood?.of !== ofOwn;
+  const inOwn = own && placed && !began && own.some((verse) => verse.key === standing) ? standing : null;
+  useEffect(() => { if (inOwn) stood = { of: ofOwn, key: inOwn }; }, [inOwn, ofOwn]);
+  const ownKey = inOwn ?? (stood?.of === ofOwn ? stood.key : null);
+  const stepList = own ?? verses?.verses ?? [];
+  const steps = verses && !column ? (own ? listSteps(own, ownKey) : foundSteps(verses.verses, order, bookId, currentChapter, currentVerse)) : null;
   // A step pressed again before the reader reports arriving counts from where the last one went, not from the verse
   // read before it: two quick › go two verses on, never twice to the same one. Once the reader reports standing there,
   // the reading is the base again — a scroll on from it counts (Codex review, 2026-11-30, rounds 1–2).
@@ -129,43 +162,52 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   const step = (side: 'prev' | 'next') => {
     if (!verses || !steps) return;
     const aim = aimRef.current && Date.now() - aimRef.current.at < AIM_MS ? aimRef.current.verse : null;
-    const from = aim ? foundSteps(verses.verses, order, aim.bookId, aim.chapter, aim.verse) : steps;
+    const from = !aim ? steps : own ? listSteps(own, aim.key) : foundSteps(verses.verses, order, aim.bookId, aim.chapter, aim.verse);
     const index = from[side];
     if (index === null) return;
-    const verse = verses.verses[index];
+    const verse = stepList[index];
     if (!ready && verse.bookId === bookId) return;
     aimRef.current = { verse, at: Date.now() };
     onGo(verse);
   };
-  const listKey = shown ? foundListKey(shown) : '';
+  // The verse the words came from is what the found verses are compared with: nothing moves. Where no column fits, the list opens.
+  const onFindWords = useCallback((search: FoundWordsSearch) => {
+    // Asked for anew, though of the same words: the list and the steps begin from its first verse.
+    stood = null;
+    forgetFoundPlace();
+    showFound({ bible, line: search.terms.join(' '), asWords: true, words: search });
+    if (!column) setListOpened({});
+  }, [bible, column]);
 
   const panel = shown && verses && column ? (
     <FoundPanel
       // Another search is another list: drawn from its first hundred.
       key={listKey}
       line={shown.line}
+      title={printed}
+      words={ofWords}
       found={verses}
       atKey={at?.key ?? null}
       arrived={arrivedAt && arrival ? { key: arrivedAt.key, of: arrival } : null}
       locale={locale}
       look={wide ? 'column' : 'sticky'}
-      keepAs={listKey}
+      keepAs={placeKey}
       onGo={onGo}
       onBack={backToSearch}
       onClose={closeFound}
     />
   ) : null;
 
-  const atIndex = at && verses ? verses.verses.findIndex((verse) => verse.key === at.key) : -1;
+  const atIndex = own ? listSteps(own, ownKey).at : at && verses ? verses.verses.findIndex((verse) => verse.key === at.key) : -1;
   const bar = shown && verses && steps ? (
     <FoundBar
-      line={shown.line}
+      line={printed ?? shown.line}
       at={atIndex >= 0 ? atIndex + 1 : null}
       count={verses.verses.length}
       // While this book's text is not there the reader cannot jump within it: a press then would be lost (Codex review
       // r2); a found verse in another book opens that book, so its step stays — also when this one failed to load (r3).
-      prevDisabled={steps.prev === null || (!ready && verses.verses[steps.prev].bookId === bookId)}
-      nextDisabled={steps.next === null || (!ready && verses.verses[steps.next].bookId === bookId)}
+      prevDisabled={steps.prev === null || (!ready && stepList[steps.prev].bookId === bookId)}
+      nextDisabled={steps.next === null || (!ready && stepList[steps.next].bookId === bookId)}
       onPrev={() => step('prev')}
       onNext={() => step('next')}
       onList={() => setListOpened({})}
@@ -178,11 +220,15 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
       <FoundPanel
         key={listKey}
         line={shown.line}
+        title={printed}
+        words={ofWords}
         found={verses}
         atKey={at?.key ?? null}
         arrived={at ? { key: at.key, of: listOpened } : null}
         locale={locale}
         look="sheet"
+        // Read from its top, the list of words would begin again at each opening: there it goes on from where he left it.
+        keepAs={words ? placeKey : undefined}
         titleId={listTitleId}
         onGo={goFromList}
         onBack={backFromList}
@@ -191,5 +237,5 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
     </ReaderSheet>
   ) : null;
 
-  return { panel, bar, sheet, readerWidth: panel && wide ? READER_WIDTH : null, mapFound, onOpenFound, searchRequest, takeSearchRequest };
+  return { panel, bar, sheet, readerWidth: panel && wide ? READER_WIDTH : null, mapFound, onOpenFound, onFindWords, searchRequest, takeSearchRequest };
 }

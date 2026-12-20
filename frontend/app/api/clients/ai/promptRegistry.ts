@@ -21,7 +21,7 @@
 
 const REFLECTION_STAGE_LABEL = "Размышления";
 
-export type PromptArea = "sermon" | "dictation" | "studies" | "care";
+export type PromptArea = "sermon" | "dictation" | "studies" | "care" | "bible";
 
 export interface PromptDescriptor {
   /** Область приложения. */
@@ -279,6 +279,17 @@ export const PROMPT_REGISTRY: Record<string, PromptDescriptor> = {
     hasPrompt: true,
     legacyNames: [],
   },
+  // The Bible's reader (`/bible`): a word of a verse asked about in its verse.
+  "bible.word.sense": {
+    area: "bible",
+    areaLabel: "Библия",
+    stageLabel: "Слово стиха",
+    step: "1",
+    display: "Библия · Слово стиха · смысл слова и близкие слова",
+    where: "Библия → меню стиха → «Найти слово» → «Искать»",
+    hasPrompt: true,
+    legacyNames: [],
+  },
 };
 
 /** Старое имя → новый ключ. Строится из реестра, руками не поддерживается. */
@@ -311,7 +322,7 @@ export function promptDisplayName(name: string): string {
 
 /** Ключи по порядку: сперва область, внутри — номер шага. */
 export function promptKeysInOrder(): string[] {
-  const areaOrder: PromptArea[] = ["sermon", "dictation", "studies", "care"];
+  const areaOrder: PromptArea[] = ["sermon", "dictation", "studies", "care", "bible"];
   return Object.keys(PROMPT_REGISTRY).sort((a, b) => {
     const left = PROMPT_REGISTRY[a];
     const right = PROMPT_REGISTRY[b];

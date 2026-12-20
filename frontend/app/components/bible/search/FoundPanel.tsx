@@ -1,14 +1,17 @@
 'use client';
 
 import { ArrowLeftIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
+import { foundWordTone } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
-import { drawnAround, foundListPlace, keepFoundList, type FoundRange, type FoundVerse } from './foundInBible';
+import { drawnAround, foundListPlace, keepFoundList, LIST_TOP_PX, type FoundRange, type FoundVerse } from './foundInBible';
+import { FoundOrderRow } from './FoundWords';
 import { SHOWN_VERSES, verseRef } from './searchModel';
 import { SearchPreparationFailure } from './SearchPreparationFailure';
 
+import type { FoundOrder } from './foundOrder';
 import type { FoundVerses } from './useFoundVerses';
 import type { AppLocale } from '@/utils/appLocale';
 
@@ -40,8 +43,18 @@ const FOUND_LOOKS: Record<FoundLook, string> = {
   sheet: 'flex min-h-0 flex-1 flex-col',
 };
 
-export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 'column', keepAs, titleId: givenTitleId, onGo, onBack, onClose }: {
-  line: string; found: FoundVerses; atKey: string | null;
+/**
+ * What the list of words taken from a verse has of its own: the words in place of the title, what stands over the first verse
+ * (`still` — kept as it is while the list waits: growing there, it would push the verses being read), the order, and `of` — what the person asked for, so that a list changed by him is read from its top.
+ */
+export type FoundOfWords = { chips: ReactNode; lead: (still: boolean) => ReactNode; by: FoundOrder; onOrder: (by: FoundOrder) => void; of: string };
+
+export function FoundPanel({ line, title = line, words, found, atKey, arrived = null, locale, look = 'column', keepAs, titleId: givenTitleId, onGo, onBack, onClose }: {
+  line: string;
+  /** The search as its words are printed. */
+  title?: string;
+  words?: FoundOfWords;
+  found: FoundVerses; atKey: string | null;
   /** The found verse of the place last arrived at, and that arrival (`arrival` in the reader): each arrival is its own. */
   arrived?: { key: string; of: object } | null;
   locale: AppLocale;
@@ -56,38 +69,56 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
   const { t } = useTranslation();
   const ownTitleId = useId();
   const titleId = givenTitleId ?? ownTitleId;
-  const at = atKey ? found.verses.findIndex((verse) => verse.key === atKey) : -1;
-  const [kept] = useState(() => foundListPlace(keepAs));
-  const [range, setRange] = useState<FoundRange | null>(kept?.range ?? null);
-  const shown = drawnAround(range, at, SHOWN_VERSES, found.verses.length);
-  if (shown !== range) setRange(shown);
-  const drawn = found.verses.slice(shown.from, shown.to);
-  const earlier = Math.min(SHOWN_VERSES, shown.from);
-  const more = Math.min(SHOWN_VERSES, found.verses.length - shown.to);
-
   const listRef = useRef<HTMLOListElement | null>(null);
+  const [placeKept] = useState(() => foundListPlace(keepAs));
+  // Words of a verse: read from the top, whatever verse the reading stands at. A new order is taken when the person asked for it or
+  // still stands at the top; what comes by itself meanwhile — the sense, two seconds after the verses — waits for him to come back
+  // there and never moves the verses under his eyes, nor when a verse of another book opens and the list is made anew.
+  const wanted = words?.by === 'meaning' ? found.nearest ?? found.verses : found.verses;
+  const [away, setAway] = useState((placeKept?.top ?? 0) > LIST_TOP_PX);
+  const [held, setHeld] = useState(() => ({ list: placeKept?.list ?? wanted, of: words?.of }));
+  const waits = Boolean(words) && away && held.of === words?.of;
+  const list = waits ? held.list : wanted;
+  if (!waits && (held.list !== wanted || held.of !== words?.of)) setHeld({ list: wanted, of: words?.of });
+  const at = atKey && !words ? list.findIndex((verse) => verse.key === atKey) : -1;
+  const [range, setRange] = useState<FoundRange | null>(placeKept?.range ?? null);
+  const shown = drawnAround(range, at, SHOWN_VERSES, list.length);
+  if (shown !== range) setRange(shown);
+  const [drawnOf, setDrawnOf] = useState(words?.of);
+  if (drawnOf !== words?.of) { setDrawnOf(words?.of); setRange(null); setAway(false); }
+  const asked = words?.of;
+  useLayoutEffect(() => { if (asked !== undefined && listRef.current) listRef.current.scrollTop = 0; }, [asked]);
+  const drawn = list.slice(shown.from, shown.to);
+  const earlier = Math.min(SHOWN_VERSES, shown.from);
+  const more = Math.min(SHOWN_VERSES, list.length - shown.to);
+
   const before = useRef<(FoundRange & { height: number }) | null>(null);
   const brought = useRef<object | null>(null);
   const shownOnce = useRef(false);
   // The verse pressed in the list: under the finger it is in sight, though the list's edge cuts it.
-  const pressed = useRef(kept?.pressed ?? null);
+  const pressed = useRef(placeKept?.pressed ?? null);
   // The place kept from the last book, until the list stands at it. Made anew, the list is laid out before the reader's
   // panes are given the screen's height (`useWorkspacePanes`): as tall as its verses, it has nowhere to scroll yet.
-  const unplaced = useRef(kept);
+  const unplaced = useRef(placeKept);
   /** The row brought into sight meanwhile: brought again from the place taken. */
   const toBring = useRef<{ key: string; pressed: boolean } | null>(null);
   const takePlace = useCallback(() => {
     const list = listRef.current;
     const place = unplaced.current;
     if (!list || !place) return;
-    list.scrollTop = place.top;
-    if (Math.abs(list.scrollTop - place.top) < 1) unplaced.current = null;
+    // The row over the verses may have grown since: the verse read stays where it was.
+    const top = place.top + (place.lead === undefined ? 0 : leadHeight(list) - place.lead);
+    list.scrollTop = top;
+    if (Math.abs(list.scrollTop - top) < 1) unplaced.current = null;
   }, []);
+  // An order of its own goes with the place: made anew, the list must not give the verses another order under the finger.
+  const own = useRef<readonly FoundVerse[] | undefined>(undefined);
+  useLayoutEffect(() => { own.current = words ? list : undefined; });
   const keep = useCallback(() => {
     const drawnNow = before.current;
     if (unplaced.current) return;
     if (keepAs !== undefined && listRef.current && drawnNow) {
-      keepFoundList({ of: keepAs, range: { from: drawnNow.from, to: drawnNow.to }, top: listRef.current.scrollTop, pressed: pressed.current });
+      keepFoundList({ of: keepAs, range: { from: drawnNow.from, to: drawnNow.to }, top: listRef.current.scrollTop, pressed: pressed.current, list: own.current, lead: own.current && leadHeight(listRef.current) });
     }
   }, [keepAs]);
   const go = useCallback((verse: FoundVerse) => {
@@ -121,7 +152,8 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
       waiting.current = null;
     }
     const fresh = arrived && arrived.of !== brought.current && (arrived.of !== waiting.current || arrived.key === atKey) ? arrived : null;
-    const key = first ? (atKey ?? fresh?.key ?? null) : fresh?.key ?? null;
+    // Words of a verse are read from the top, wherever the reading stands.
+    const key = words ? null : first ? (atKey ?? fresh?.key ?? null) : fresh?.key ?? null;
     const row = key ? rowOf(list, key) : null;
     if (key && row) {
       if (fresh && fresh.key === key) brought.current = fresh.of;
@@ -149,25 +181,30 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
 
   return (
     <nav aria-labelledby={titleId} data-found-panel={look} className={FOUND_LOOKS[look]}>
-      <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-gray-100 pl-3.5 pr-1.5 text-[13px] font-semibold text-gray-600 dark:border-gray-800 dark:text-gray-300">
-        <MagnifyingGlassIcon className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-        <span id={titleId} className="min-w-0 truncate" title={line}>«{line}»</span>
-        <span className="shrink-0 whitespace-nowrap text-gray-500 dark:text-gray-400">· {t('bible.found.position', { at: at + 1 || '–', count: found.verses.length })}</span>
-        <span className="flex-1" />
+      <div className={`flex shrink-0 gap-1.5 border-b border-gray-100 pr-1.5 text-[13px] font-semibold text-gray-600 dark:border-gray-800 dark:text-gray-300 ${words ? 'min-h-11 items-start py-1.5 pl-2.5' : 'h-11 items-center pl-3.5'}`}>
+        {words ? <><span id={titleId} className="sr-only">«{title}»</span>{words.chips}</> : (
+          <>
+            <MagnifyingGlassIcon className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <span id={titleId} className="min-w-0 truncate" title={title}>«{title}»</span>
+            <span className="shrink-0 whitespace-nowrap text-gray-500 dark:text-gray-400">· {t('bible.found.position', { at: at + 1 || '–', count: list.length })}</span>
+            <span className="flex-1" />
+          </>
+        )}
         <button type="button" onClick={onClose} aria-label={t('bible.found.close')} title={t('bible.found.close')}
           className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100">
           <XMarkIcon className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
       {found.preparationFailed && found.retryPreparation && <SearchPreparationFailure onRetry={found.retryPreparation} />}
-      <div className="shrink-0 border-b border-gray-100 px-2.5 py-2.5 dark:border-gray-800">
+      {words ? <FoundOrderRow by={words.by} count={list.length} onOrder={(by) => { if (by !== words.by) words.onOrder(by); else if (listRef.current) listRef.current.scrollTop = 0; }} /> : <div className="shrink-0 border-b border-gray-100 px-2.5 py-2.5 dark:border-gray-800">
         <button type="button" onClick={onBack}
           className="flex h-9 w-full items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-left text-[13px] font-semibold text-indigo-700 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-indigo-500/40 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-950/70">
           <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" />{t('bible.found.back')}
         </button>
-      </div>
+      </div>}
       {/* The list keeps its own place when verses are drawn over those in sight: the browser's anchoring would move it twice. */}
-      <ol ref={listRef} onScroll={keep} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-1.5 [overflow-anchor:none]">
+      <ol ref={listRef} onScroll={(event) => { if (words) setAway(event.currentTarget.scrollTop > LIST_TOP_PX); keep(); }} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-1.5 [overflow-anchor:none]">
+        {words && shown.from === 0 ? <li data-found-lead="">{words.lead(waits)}</li> : null}
         {earlier > 0 ? (
           <li>
             <button type="button" data-found-earlier="" onClick={() => setRange({ from: shown.from - earlier, to: shown.to })} className={MORE_CLASS}>
@@ -190,6 +227,7 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 
   );
 }
 
+const leadHeight = (list: HTMLElement) => list.querySelector<HTMLElement>('[data-found-lead]')?.offsetHeight ?? 0;
 const rowOf = (list: HTMLElement, key: string) => list.querySelector<HTMLElement>(`[data-found-row="${key}"]`);
 
 /**
@@ -219,7 +257,7 @@ const FoundRow = memo(function FoundRow({ verse, here, locale, piecesOf, onGo }:
         className="group w-full rounded-xl px-2.5 py-2 text-left text-[13px] leading-snug text-gray-700 transition hover:bg-indigo-50 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:bg-indigo-100 dark:text-gray-200 dark:hover:bg-indigo-950/40 dark:hover:text-white dark:active:bg-indigo-950/70">
         <span className="mr-1 font-semibold text-gray-900 group-hover:text-indigo-700 dark:text-white dark:group-hover:text-indigo-300">{verseRef(verse.bookId, verse.chapter, verse.verse, locale)}</span>
         {piecesOf(verse.text).map((piece, index) => (piece.lit
-          ? <span key={index} className="font-semibold underline decoration-amber-500 decoration-2 underline-offset-[3px]">{piece.text}</span>
+          ? <span key={index} className={`font-semibold underline decoration-2 underline-offset-[3px] ${foundWordTone(piece.word ?? 0).line} ${piece.close ? 'decoration-dashed' : ''}`}>{piece.text}</span>
           : <span key={index}>{piece.text}</span>))}
       </button>
     </li>

@@ -457,6 +457,15 @@ body:has([aria-modal="true"]:not([data-note-sheet])) [data-note-sheet-scroll] {
 ::highlight(bible-mark-pencil-yellow) { text-decoration-color: #e0b100; }
 ::highlight(bible-mark-pencil-orange) { text-decoration-color: #f76b15; }
 ::highlight(bible-mark-pencil-blue) { text-decoration-color: #3e63dd; }
+/* Words of a verse being taken for a search (`components/bible/wordPick`): dots under those a press takes, a light on those taken. */
+::highlight(bible-word-can) { text-decoration: underline dotted #6366f1 2px; text-underline-offset: 0.3em; }
+/* Each word taken in its own colour, as it will be in the list (`FOUND_WORD_TONES` in `utils/themeColors.ts`, the same order). */
+::highlight(bible-word-taken-0) { background-color: #fbbf24; color: #030712; }
+::highlight(bible-word-taken-1) { background-color: #38bdf8; color: #030712; }
+::highlight(bible-word-taken-2) { background-color: #34d399; color: #030712; }
+::highlight(bible-word-taken-3) { background-color: #e879f9; color: #030712; }
+::highlight(bible-word-taken-4) { background-color: #fb923c; color: #030712; }
+:root.dark ::highlight(bible-word-can) { text-decoration-color: #a5b4fc; }
 /* The place a previewed note names the opened passage (ScripturePreviewSheet). */
 ::highlight(scripture-mention) { background-color: #fde68a; }
 :root.dark ::highlight(scripture-mention) { background-color: rgba(251, 191, 36, 0.35); }
