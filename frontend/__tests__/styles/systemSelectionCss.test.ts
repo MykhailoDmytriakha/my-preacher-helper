@@ -1,10 +1,10 @@
 /**
  * @jest-environment node
  */
-import postcss from 'postcss';
+import postcss, { type AtRule } from 'postcss';
 import tailwindcss from 'tailwindcss';
 
-import { UNSELECTABLE, WORD_FOR_THE_SYSTEM } from '@/utils/systemSelection';
+import { TEXT_UNSELECTABLE, TEXT_UNSELECTABLE_BY_TOUCH, UNSELECTABLE, WORD_FOR_THE_SYSTEM } from '@/utils/systemSelection';
 
 import config from '../../tailwind.config';
 
@@ -23,6 +23,23 @@ describe('what the stylesheet says to Safari about selection', () => {
     const css = await cssOf(UNSELECTABLE);
     expect(css).toMatch(/-webkit-user-select:\s*none/);
     expect(css).toMatch(/[^-]user-select:\s*none/);
+  });
+
+  // WebKit 627.1.12 hears the plain property and paints no highlight on unselectable words; `font: -apple-system-body` is
+  // understood by WebKit on Apple's systems alone (asked of it and of Chrome 156 and 159, 2026-12-20).
+  it.each([
+    ['while verses are chosen', TEXT_UNSELECTABLE, ['@supports not (font:-apple-system-body)']],
+    ['on a touch screen', TEXT_UNSELECTABLE_BY_TOUCH, ['@supports not (font:-apple-system-body)', '@media (hover:none)']],
+  ])('keeps the Bible\'s text selectable for Safari %s, and for no other browser', async (_, classes, conditions) => {
+    const root = postcss.parse(await cssOf(classes));
+    const around: string[][] = [];
+    root.walkDecls(/user-select$/, (declaration) => {
+      expect([declaration.prop, declaration.value]).toEqual(['user-select', 'none']);
+      const rules: string[] = [];
+      for (let at = declaration.parent?.parent; at && at.type === 'atrule'; at = at.parent) rules.push(`@${(at as AtRule).name} ${(at as AtRule).params}`);
+      around.push(rules);
+    });
+    expect(around).toEqual([conditions]);
   });
 
   it('keeps the word for the system selectable, invisible and off the screen', async () => {

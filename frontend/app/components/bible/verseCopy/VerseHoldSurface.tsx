@@ -5,7 +5,7 @@ import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEve
 import { LONG_PRESS_MS, useLongPress } from '@/hooks/useLongPress';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { isPointerCaptured } from '@/utils/pointerCapture';
-import { dropSystemSelection, inEditable, watchLifts } from '@/utils/systemSelection';
+import { dropSystemSelection, inEditable, TEXT_UNSELECTABLE, watchLifts } from '@/utils/systemSelection';
 import { isStylus } from '@/utils/touchInput';
 
 import { verseOfRow, verseRowAt, type VerseAt } from './selectedVerses';
@@ -106,11 +106,12 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
   });
   /*
    * A FINGER'S OR A PENCIL'S PRESS NEVER STARTS THE SYSTEM'S SELECTION (the owner's iPad, 31.10: its handle stood over the
-   * verse's menu). Decided by the press, not by the screen: `(hover: none)` is false on an iPad with a trackpad, and then the
-   * card's `select-none` is off. A mouse or a trackpad still selects. `user-select` is not put on the text — it can blind the
-   * word-under-a-point lookups the marks use (`.howto/paint-marks-over-bible-text.md`). A selection that comes all the same is
-   * taken off, and the technical report says so once per press. One begun while a finger's or a Pencil's menu is open lands
-   * outside the text — the menu stands over it — and the menu takes it off (`VerseMenu`).
+   * verse's menu). Decided by the press, not by the screen: `(hover: none)` is false on an iPad with a trackpad. A mouse or a
+   * trackpad still selects. In Safari this guard is all there is: `user-select: none` on the text would put out the Pencil's
+   * lines (`TEXT_UNSELECTABLE`), and before Safari 26.2 it also blinds the word-under-a-point lookups the marks use
+   * (`.howto/paint-marks-over-bible-text.md`). A selection that comes all the same is taken off, and the technical report says
+   * so once per press. One begun while a finger's or a Pencil's menu is open lands outside the text — the menu stands over it —
+   * and the menu takes it off (`VerseMenu`).
    *
    * A Pencil's touch on the words is the app's from its very start (the owner's iPad, 2026-12-18: at every hold iPadOS
    * selected the words under the Pencil around the lift, and their taking-off blinked — «всё выбралось, а потом всё
@@ -319,7 +320,7 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
       ref={articleRef as RefObject<HTMLElement>}
       data-gesture-ignore={gestureIgnore}
       data-pen-surface={penSurface}
-      className={`${className} ${copy.picking ? 'select-none' : ''}`}
+      className={`${className} ${copy.picking ? TEXT_UNSELECTABLE : ''}`}
       onPointerDown={onPointerDown}
       onPointerMove={handlers.onPointerMove}
       onPointerUp={(event) => { handlers.onPointerUp?.(event); penTapWithoutClick(event); release(event); }}

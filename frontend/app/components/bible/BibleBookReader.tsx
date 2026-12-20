@@ -19,6 +19,7 @@ import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSea
 import { bookSlug, verseWords, type BookText } from '@/utils/bibleText';
 import { actedVerses, linkOnScreen, type SeenVerses } from '@/utils/placeTrail';
 import { revealBelow } from '@/utils/revealBelow';
+import { TEXT_UNSELECTABLE_BY_TOUCH } from '@/utils/systemSelection';
 import { BIBLE_READER_COLORS } from '@/utils/themeColors';
 import { passageCopyText } from '@/utils/verseCopy';
 import { chapterCount, placeIn } from '@/utils/versification';
@@ -1200,7 +1201,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
             // Where marks can be made the text answers a pull along the line and still scrolls up and down
             // (`marks.textClass`, set once); a tool in hand keeps the page's own swipe back off it
             // (`data-gesture-ignore`, navigation/gestures). A finger's hold opens a verse's menu, never the
-            // system's selection: on a touch screen the words are not selected.
+            // system's selection: on a touch screen the words are not selected (`TEXT_UNSELECTABLE_BY_TOUCH`; in Safari the
+            // surface's guard alone, or the Pencil's lines would go out).
             // A place named in a comment opens over the text in the verse window, as everywhere else (`VerseWindow.tsx`); the
             // window stands beside the surface, so its presses do not reach the verse's own hold and menu.
             <ScriptureLinksInWindow>
@@ -1211,7 +1213,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
                 penSurface={marks.penSurface}
                 // Words being taken: a Pencil held on a verse opens nothing over them (Codex review, 2026-12-19).
                 onPenHold={wordPick.picking ? undefined : marks.penHold}
-                className={`relative isolate min-w-0 ${BIBLE_READER_COLORS.surface} [-webkit-touch-callout:none] [@media(hover:none)]:select-none ${frame.card} ${marks.textClass}`}
+                className={`relative isolate min-w-0 ${BIBLE_READER_COLORS.surface} [-webkit-touch-callout:none] ${TEXT_UNSELECTABLE_BY_TOUCH} ${frame.card} ${marks.textClass}`}
               >
                 <BookRibbon text={text} lang={BIBLES[bible].language} chapterWord={chapterWord} crossRefs={ribbonCrossRefs} signs={ribbonSigns} mine={ribbonMine} chapterComment={commentDoors.chapter} boxes={chapterWindow.boxes} verseMenu={verseCopy.ribbonMenu} />
                 <ParagraphLines root={textRef} laid={ribbonMine?.comments?.paragraphs?.laid} drawn={drawnSpan} />

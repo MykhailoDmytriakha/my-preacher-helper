@@ -48,6 +48,19 @@ const inPoint = (node: Node | null): boolean => Boolean((node instanceof Element
 export const UNSELECTABLE = 'select-none [-webkit-user-select:none] [-webkit-touch-callout:none]';
 
 /**
+ * THE BIBLE'S TEXT IS NOT SELECTED BY THE SYSTEM on a touch screen and while verses are chosen — in every browser but Safari
+ * (`font: -apple-system-body` is understood by WebKit on Apple's systems alone). WebKit paints no custom highlight on unselectable words (bug 278455), and
+ * the Pencil's lines and the lights of the words taken are highlights: with a bare `select-none` they go out on the whole text
+ * from Safari 27.3, the first to hear the plain property (WebKit 627.1.12: 813 pixels of a line without it, 0 with it). In
+ * Safari the surface's guard alone keeps a finger's and a Pencil's selection off, as it did up to 27.2 (`VerseHoldSurface`); a
+ * mouse and Select all reach the words there while verses are chosen, as they did. Chrome and Firefox keep the lines, and the class there also holds off what no
+ * event on the text announces: Select all, a pull begun outside it, Chrome's search of a tapped word. Never a bare
+ * `select-none` on the text or above it.
+ */
+export const TEXT_UNSELECTABLE = '[@supports_not_(font:-apple-system-body)]:select-none';
+export const TEXT_UNSELECTABLE_BY_TOUCH = '[@media(hover:none)]:[@supports_not_(font:-apple-system-body)]:select-none';
+
+/**
  * A WORD FOR THE SYSTEM TO SELECT, off the screen and invisible, inside an empty full-screen backdrop that opens under a
  * still-down finger. iPadOS's long press selects a word where the finger is; finding none in the backdrop, it selected from
  * the last words of the book up to the backdrop, and the whole page was blue for a frame before the selection was taken off
