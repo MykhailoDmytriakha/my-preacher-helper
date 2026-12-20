@@ -5415,9 +5415,12 @@ export class DataEngine {
       if (event.result.snapshot.resource.collection === 'studyNoteShareLinks') this.background(
         this.completeServerActionProjection(event.result, event.owner, this.generation), event.owner, this.generation, event.result.snapshot.resource);
       this.background(this.refreshAcknowledged(event.result.operationId, event.result.snapshot, event.owner, this.generation), event.owner, this.generation, event.result.snapshot.resource);
-      if (this.options.collections) this.background(this.refreshAcknowledgedCollections(event.result.operationId,
-        [event.result.snapshot.resource.collection, ...(event.result.affected ?? []).map(effect => effect.resource.collection)],
-        event.owner, this.generation), event.owner, this.generation, { collection: event.result.snapshot.resource.collection });
+      if (this.options.collections) {
+        const { operationId, snapshot, affected } = event.result;
+        this.background(this.refreshAcknowledgedCollections(operationId,
+          [snapshot.resource.collection, ...(affected ?? []).map(effect => effect.resource.collection)],
+          event.owner, this.generation, snapshot), event.owner, this.generation, { collection: snapshot.resource.collection });
+      }
     }
   }
 
@@ -5426,11 +5429,21 @@ export class DataEngine {
     return this.options.collections;
   }
 
-  private async refreshAcknowledgedCollections(operationId: string, collections: string[], owner: string, generation: number): Promise<void> {
+  private async refreshAcknowledgedCollections(operationId: string, collections: string[], owner: string, generation: number,
+    snapshot?: ResourceSnapshot): Promise<void> {
     await Promise.resolve();
     if (!this.current(owner, generation) || !this.canRead() || this.refreshedCollectionOperations.has(operationId)) return;
     this.refreshedCollectionOperations.add(operationId);
     if (this.refreshedCollectionOperations.size > 256) this.refreshedCollectionOperations.delete(this.refreshedCollectionOperations.values().next().value!);
+    // Only a single ordinary update is already projected in the open list.
+    if (collections.length === 1 && snapshot?.resource.collection === 'studyNotes'
+      && !snapshot.metadata?.deleted && isOrdinaryStudyNote(snapshot.value)) {
+      const request = this.commitRecords.get(operationId);
+      const delivery = this.commits.deliveryInProgress;
+      if (delivery && request?.command?.kind === 'update' && !request.atomic) {
+        return this.collectionReader().refreshAfterNoteSave(delivery);
+      }
+    }
     // ResourceObserver refreshes only registered interests; unopened lists cost no read.
     await Promise.all([...new Set(collections)].map(collection => this.options.observer.refresh(collectionHeadRef(owner, collection))));
   }

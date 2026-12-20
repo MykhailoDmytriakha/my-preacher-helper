@@ -79,7 +79,7 @@ function setup({ online = true, pageSize = 100, maxPages = 1_000 } = {}) {
   const change = (value: ResourceSnapshot) => { seed(value); events.push({ id: value.resource.id, version: ++version }); };
   const head = () => callbacks.at(-1)!.next({ snapshot: headSnapshot(), source: 'server' });
   return { reader, options, transport, snapshots, cursors, cache, server, cursorRecords, callbacks, source, observer, readHead,
-    seed, change, head, onError, setVersion: (value: number) => { version = value; } };
+    seed, change, head, headSnapshot, onError, setVersion: (value: number) => { version = value; } };
 }
 
 describe('CollectionReader durable read lifecycle', () => {
@@ -534,6 +534,69 @@ describe('CollectionReader durable read lifecycle', () => {
     expect(states.at(-1)).toMatchObject({ complete: true, version: 1, freshness: 'server' });
     expect(states.at(-1)?.snapshots.map(snapshot => snapshot.resource.id).sort()).toEqual(['a', 'b']);
     stop(); s.reader.dispose();
+  });
+
+  it('catches up once after live notifications for a burst of note saves, even with a silent final probe', async () => {
+    const s = setup(), pass = pending<void>(), states: CollectionState[] = [];
+    s.seed(row('a'));
+    const stop = s.reader.watch(collection, state => states.push(state));
+    try {
+      await settle();
+      const changes = jest.mocked(s.transport.changes);
+      changes.mockClear();
+      const saved: Promise<void>[] = [];
+      for (let i = 1; i <= 24; i++) {
+        saved.push(s.reader.refreshAfterNoteSave(pass.promise));
+        s.change(row('a', i + 1, 'edit ' + i));
+        s.head();
+        await settle();
+      }
+      expect(changes).not.toHaveBeenCalled();
+      expect(states.at(-1)?.freshness).toBe('cache');
+      s.change(row('b', 1, 'from phone'));
+      s.head();
+      const probe = pending<ResourceSnapshot>();
+      s.readHead.mockReturnValueOnce(probe.promise);
+      pass.resolve();
+      await settle();
+      expect(changes).toHaveBeenCalledTimes(1);
+      expect(states.at(-1)?.version).toBe(25);
+      expect(states.at(-1)?.snapshots).toEqual(expect.arrayContaining([row('a', 25, 'edit 24'), row('b', 1, 'from phone')]));
+      expect(s.readHead).toHaveBeenCalledTimes(1);
+      probe.resolve(s.headSnapshot());
+      await Promise.all(saved);
+      await settle();
+      expect(changes).toHaveBeenCalledTimes(1);
+    } finally { stop(); s.reader.dispose(); }
+  });
+
+  it('lets an explicit read through and bounds live catch-up from the first reply, including an in-flight read', async () => {
+    const s = setup(), pass = pending<void>();
+    s.seed(row('a'));
+    const stop = s.reader.watch(collection, jest.fn());
+    try {
+      await settle();
+      const changes = jest.mocked(s.transport.changes);
+      changes.mockClear();
+      const first = s.reader.refreshAfterNoteSave(pass.promise);
+      const response = pending<CollectionChanges>();
+      changes.mockReturnValueOnce(response.promise);
+      const manual = s.reader.refresh(collection);
+      await settle();
+      expect(changes).toHaveBeenCalledTimes(1);
+      s.change(row('a', 2, 'from phone'));
+      s.head();
+      response.resolve({ snapshots: [], cursor: 0, version: 0, hasMore: false });
+      await manual;
+      await jest.advanceTimersByTimeAsync(1900);
+      const next = s.reader.refreshAfterNoteSave(pass.promise);
+      await jest.advanceTimersByTimeAsync(99);
+      expect(changes).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1);
+      await Promise.all([first, next]);
+      expect(changes).toHaveBeenCalledTimes(2);
+      expect(s.cursorRecords.get(cursorKey('owner'))?.version).toBe(1);
+    } finally { pass.resolve(); stop(); s.reader.dispose(); }
   });
 
   it('polls only the small head through observer fallback when the SDK is silent', async () => {

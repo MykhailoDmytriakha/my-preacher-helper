@@ -8,6 +8,10 @@ interface WaitingRead {
 export class NoteReceiptRefresh {
   private readonly waiting = new Map<string, WaitingRead>();
 
+  isWaiting(id: string): boolean {
+    return this.waiting.has(id);
+  }
+
   afterBurst(id: string, delivery: Promise<void> | null, hasMore: boolean): Promise<boolean> {
     const previous = this.waiting.get(id);
     if (!delivery || (!previous && !hasMore)) return Promise.resolve(true);
