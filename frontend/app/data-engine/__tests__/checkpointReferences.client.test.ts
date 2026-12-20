@@ -75,6 +75,40 @@ it.each([
   expect(Object.keys(saved!.checkpoint.pending)).toEqual(pending.map(save => save.id));
 });
 
+it.each(['editor', 'reopened'])('persists a letter without loading the previous draft when all Saves are retained (%s)', async editorId => {
+  const { storage, checkpoints } = setup();
+  await checkpoints.put(record('before', editorId, saves));
+  const own = JSON.stringify(studyNoteReturnKey('owner', 'note', editorId));
+  const other = JSON.stringify(studyNoteReturnKey('owner', 'note', 'other-editor'));
+  storage.rows.set(own, true);
+  storage.rows.set(other, true);
+  const bodies: unknown[] = [];
+  storage.onGet = (key, keyOnly) => {
+    if (!keyOnly && Array.isArray(key) && key[0] === 'checkpoint') bodies.push(key);
+  };
+  await checkpoints.put(record('latest words', editorId, saves));
+  expect(bodies).toEqual([]);
+  expect(storage.rows.has(own)).toBe(false);
+  expect(storage.rows.has(other)).toBe(true);
+  const saved = await createIndexedDbCheckpoints().read('owner', editorId);
+  expect(saved?.checkpoint.draft?.content).toBe('latest words');
+  expect(Object.keys(saved!.checkpoint.pending)).toEqual(saves.map(save => save.id));
+});
+
+it('notices a reference released after another tab adds a Save between letters', async () => {
+  const { storage, checkpoints } = setup();
+  const released = jest.fn();
+  const typing = createIndexedDbCheckpoints(Object.assign(jest.fn(), { released }));
+  await typing.put(record('first', 'editor', saves));
+  expect(released).not.toHaveBeenCalled();
+  const extra = request('other-save', 'editor', saves.length + 1);
+  seedRequest(storage, extra);
+  await checkpoints.put(record('intervening words', 'editor', [...saves, extra]));
+  await typing.put(record('latest words', 'editor', saves));
+  expect(released).toHaveBeenCalledWith('owner');
+  expect(storage.rows.has(JSON.stringify(commitRowKey(extra)))).toBe(true);
+});
+
 it('does not substitute an equal generation in a reopened editor for a missing original Save', async () => {
   const { storage, checkpoints } = setup();
   const original = saves[23];

@@ -34,8 +34,8 @@ function ordinaryGeneration(key: IDBValidKey, owner: string, editorId: string): 
 /** The two links are id -> exact request key -> existing row. Mixed editors, special rows
  * and incomplete batches keep the individual checks, including their stale-reference error. */
 export function validateCheckpointReferences(store: IDBObjectStore, read: StorageRead, owner: string,
-  ids: readonly string[], completedCount: number, proceed: () => void): void {
-  const individual = () => validateCommitReferences(store, read, owner, ids, proceed);
+  ids: readonly string[], completedCount: number, proceed: (coversOwner: boolean) => void): void {
+  const individual = () => validateCommitReferences(store, read, owner, ids, () => proceed(false));
   if (ids.length < minimumBatch) return individual();
 
   // Another editor can pin the answered prefix until the last Save arrives. Size
@@ -61,8 +61,10 @@ export function validateCheckpointReferences(store: IDBObjectStore, read: Storag
         const generation = ordinaryGeneration(key, owner, editorId);
         if (generation !== undefined) found.add(generation);
       }
-      if (ids.every(id => found.has(targets.get(id)!))) proceed();
-      else individual();
+      if (!ids.every(id => found.has(targets.get(id)!))) return individual();
+      // These ids are the unique keys of checkpoint.pending. The limit is at least
+      // twice their count, so an equal number of identities is a complete page.
+      proceed(entries.length === ids.length && keys.length === ids.length && found.size === ids.length);
     });
   }, limit);
 }
