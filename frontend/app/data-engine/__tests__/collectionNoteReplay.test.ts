@@ -1,6 +1,7 @@
 import { request } from '@test-utils/checkpointFixtures';
 import { documentEngineHarness } from '@test-utils/documentEngineHarness';
 
+import { StudyNoteListReplay } from '../collectionDraft';
 import { collectionDocumentViews } from '../collectionView';
 import { advanceResourceSnapshot } from '../protocol';
 import { DataSession } from '../session';
@@ -41,6 +42,71 @@ function setup() {
   const read = async () => (await engine.readCollection('studyNotes')).documents!;
   return { accept, read, rows, change, browser };
 }
+
+// BUG-20261213-long-offline-queue-reread-on-every-write. Count the words, including
+// a copy of an individual document, not just calls that serialize an entire checkpoint.
+it('does not copy an earlier text for each appended Save, even with another note in the list', () => {
+  const { rows, change, browser } = setup();
+  const replay = new StudyNoteListReplay();
+  const other = { ...opening, resource: { ...opening.resource, id: 'another' } };
+  const second = { ...request('other-save', 'another-editor'), baseline: other, working: other };
+  const list = (length: number) => collectionDocumentViews('owner', 'studyNotes', [opening, other],
+    [...rows.slice(0, length), second], [], replay);
+  const marker = 'An older paragraph that has since been removed';
+  change(3, { value: { ...opening.value, content: marker } });
+  try {
+    const [first] = list(12);
+    first.value!.content = 'Changed by the reader';
+    const stringify = JSON.stringify;
+    let copies = 0;
+    const spy = jest.spyOn(JSON, 'stringify').mockImplementation(((...args: Parameters<typeof stringify>) => {
+      const text = stringify(...args);
+      if (text?.includes(marker)) copies++;
+      return text;
+    }) as typeof stringify);
+    try {
+      for (let length = 13; length <= rows.length; length++) {
+        const [note, another] = list(length);
+        expect(note.value?.content).toBe('words ' + (length - 1));
+        expect(another.value?.content).toBe('other-save');
+      }
+    } finally { spy.mockRestore(); }
+    expect(copies).toBe(0);
+  } finally { browser.dispose(); }
+});
+
+it('keeps new words from another tab under the same Save id and isolates the previous copy', () => {
+  const { rows, change, browser } = setup();
+  const replay = new StudyNoteListReplay();
+  const read = () => replay.read('owner', opening.resource, rows.slice())!;
+  try {
+    const before = read();
+    change(3, { value: { ...opening.value, content: 'From another tab' } });
+    const after = read();
+    expect(after.pending['edit-3'].value?.content).toBe('From another tab');
+    expect(before.pending['edit-3'].value?.content).toBe('words 3');
+    expect(Object.isFrozen(rows[3].value)).toBe(false);
+    after.draft!.content = 'Changed by the reader';
+    delete after.pending['edit-3'];
+    expect(read().draft?.content).toBe('words 23');
+    expect(read().pending['edit-3'].value?.content).toBe('From another tab');
+  } finally { browser.dispose(); }
+});
+
+it('keeps a deletion addressable until confirmed and then drops the previously listed words', () => {
+  const { rows, change, accept, browser } = setup();
+  const replay = new StudyNoteListReplay();
+  const read = () => collectionDocumentViews('owner', 'studyNotes', [opening], rows.slice(0, 2), [], replay)[0];
+  try {
+    expect(read().value?.content).toBe('words 1');
+    change(1, { value: null, intended: null, madeAfter: [rows[0].id] });
+    expect(read()).toMatchObject({ pending: true, deleting: true });
+    accept(0);
+    const deleted = { ...opening, metadata: { ...opening.metadata!, revision: 3, deleted: true }, value: null };
+    change(1, { state: 'acknowledged', result: { kind: 'acknowledged', operationId: rows[1].id, snapshot: deleted } });
+    expect(read()).toMatchObject({ pending: false, deleting: false, value: null });
+  } finally { browser.dispose(); }
+});
 
 // BUG-20261219-long-note-queue-slow-after-reconnect. The list refreshes for the
 // collection feed as well as for each local Save and its receipt.

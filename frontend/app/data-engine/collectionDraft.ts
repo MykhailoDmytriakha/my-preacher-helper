@@ -1,11 +1,11 @@
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
-import { copyCheckpoint } from './checkpointCopy';
+import { copyCheckpoint, keepSaved, sameRecoveryCopy } from './checkpointCopy';
 import { DataSession, type SessionCheckpoint } from './session';
 import { submittedWorkBasis, submittedWorkCheckpoint } from './submittedWork';
 
 import type { CommitRequest } from './commits';
-import type { ResourceRef } from './types';
+import type { DocumentData, ResourceRef } from './types';
 
 /** List rows use the same acceptance rules as the editor, including fields merged on another device. */
 export function collectionDraft(owner: string, resource: ResourceRef, requests: readonly CommitRequest[]): SessionCheckpoint | null {
@@ -33,15 +33,15 @@ interface NoteReplay {
 
 // On a single predecessor chain the opening of each Save comes from that Save
 // alone. A changed receipt, different order or changed opening requires a fresh replay.
-function canContinue(previous: NoteReplay, opening: NonNullable<ReturnType<typeof submittedWorkBasis>>, ordered: readonly CommitRequest[]): boolean {
+function canContinue(previous: NoteReplay, opening: SessionCheckpoint, ordered: readonly CommitRequest[]): boolean {
   if (previous.ordered.length !== ordered.length
-    || JSON.stringify(previous.opening.confirmed) !== JSON.stringify(opening.confirmed)
-    || JSON.stringify(previous.opening.draft) !== JSON.stringify(opening.draft)) return false;
+    || !sameRecoveryCopy(previous.opening.confirmed, opening.confirmed)
+    || !sameRecoveryCopy(previous.opening.draft, opening.draft)) return false;
   return ordered.every((request, i) => {
     const prior = previous.ordered[i];
     if (prior === request) return true;
     return i >= previous.count && request.id === prior.id
-      && JSON.stringify(previous.opening.pending[prior.id]) === JSON.stringify(opening.pending[request.id]);
+      && sameRecoveryCopy(previous.opening.pending[prior.id], opening.pending[request.id]);
   });
 }
 
@@ -49,22 +49,39 @@ function canContinue(previous: NoteReplay, opening: NonNullable<ReturnType<typeo
  * new revision. Feed snapshots and attention indicators are always read afresh. */
 export class StudyNoteListReplay {
   private previous?: NoteReplay;
+  private bodies = new WeakMap<CommitRequest, DocumentData>();
 
-  clear(): void { this.previous = undefined; }
+  clear(): void {
+    this.previous = undefined;
+    this.bodies = new WeakMap();
+  }
 
   /** Release the long draft even if nobody is watching the list at delivery time. */
   finished(id: string): void {
-    if (this.previous?.ordered.at(-1)?.id === id) this.clear();
+    if (this.previous?.ordered.at(-1)?.id === id) this.previous = undefined;
+  }
+
+  // Appending a Save changes the draft and the chain. Reuse only the words of an
+  // unchanged request object. A revision from another tab can have the same id.
+  private keepBodies(basis: SessionCheckpoint, ordered: readonly CommitRequest[]): void {
+    for (const request of ordered) {
+      const entry = basis.pending[request.id];
+      if (!entry.value) continue;
+      const body = this.bodies.get(request);
+      if (body) entry.value = body;
+      else {
+        entry.value = keepSaved(entry.value);
+        this.bodies.set(request, entry.value);
+      }
+    }
   }
 
   read(owner: string, resource: ResourceRef, requests: readonly CommitRequest[]): SessionCheckpoint | null {
     const previous = this.previous;
-    this.clear();
-    if (requests.length < 2 || requests.some(row => row.madeAfter || row.continues || row.atomic
-      || !row.value || !['acknowledged', 'queued', 'prepared'].includes(row.state))) {
-      return collectionDraft(owner, resource, requests);
-    }
-    if (previous?.owner === owner && requests.length === previous.requests.length
+    this.previous = undefined;
+    const simple = requests.length >= 2 && !requests.some(row => row.madeAfter || row.continues || row.atomic
+      || !row.value || !['acknowledged', 'queued', 'prepared'].includes(row.state));
+    if (simple && previous?.owner === owner && requests.length === previous.requests.length
       && requests.every((row, index) => row === previous.requests[index])) {
       this.previous = previous;
       return copyCheckpoint(previous.visible);
@@ -75,11 +92,11 @@ export class StudyNoteListReplay {
     const byId = new Map(requests.map(request => [request.id, request]));
     const ordered = Object.keys(basis.pending).map(id => byId.get(id)!);
     const firstWaiting = ordered.findIndex(row => row.state !== 'acknowledged');
-    if (firstWaiting < 0 || ordered.slice(firstWaiting).some(row => row.state === 'acknowledged')) {
-      return project(basis.checkpoint(), ordered);
-    }
-    const prior = previous?.owner === owner && canContinue(previous, basis, ordered) ? previous : undefined;
-    const opening = prior?.opening ?? basis.checkpoint();
+    const contiguous = simple && firstWaiting >= 0 && !ordered.slice(firstWaiting).some(row => row.state === 'acknowledged');
+    const prior = contiguous && previous?.owner === owner && canContinue(previous, basis, ordered) ? previous : undefined;
+    if (!prior) this.keepBodies(basis, ordered);
+    if (!contiguous) return project(basis, ordered);
+    const opening = prior?.opening ?? copyCheckpoint(basis);
     const accepted = prior?.accepted ?? DataSession.restore(opening);
     for (let i = prior?.count ?? 0; i < firstWaiting; i++) accepted.applyCommit(ordered[i]);
 
