@@ -1,12 +1,13 @@
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 
 import { NoteReceiptRefresh } from '../noteReceiptRefresh';
+import { commitProjectionKey, commitSnapshotKey } from '../retention.client';
 
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 
 const resource = { collection: 'studyNotes', id: 'reconnected' };
 
-async function queueNote() {
+async function queueNote(count = 7) {
   const h = documentEngineHarness({ resource,
     value: { userId: 'owner', content: 'First', title: 'Opening', tags: [], scriptureRefs: [] },
     metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false } });
@@ -15,7 +16,7 @@ async function queueNote() {
   engine.setOnline(false);
   engine.setOwner('owner');
   const editor = await engine.openEditor(resource, tab.editorId(resource));
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= count; i++) {
     const shown = editor.getState().checkpoint;
     await editor.edit({ ...shown.draft!, content: 'Paragraph ' + i }, shown);
     await editor.save();
@@ -32,6 +33,50 @@ async function queueNote() {
 
 // BUG-20261219-long-note-queue-slow-after-reconnect. Each answer already carries
 // its own accepted version. Only the later check for independent work can be shared.
+it('reads the recovery copy in groups while releasing individually cached replies', async () => {
+  const { h, next, reopened } = await queueNote(25);
+  const { engine } = next;
+  let copies = 0;
+  h.storage.onGet = (key, keyOnly) => {
+    if (!keyOnly && Array.isArray(key) && key[0] === 'checkpoint') copies++;
+  };
+  try {
+    engine.setOnline(true);
+    await engine.retry();
+    await settleEngine();
+    expect(h.transport.send).toHaveBeenCalledTimes(25);
+    expect(h.server.value?.content).toBe('Paragraph 25');
+    expect(await engine.peekCached(resource)).toEqual(h.server);
+    expect(reopened.getState().checkpoint.pending).toEqual({});
+    expect(copies).toBeLessThan(12);
+  } finally { next.dispose(); }
+});
+
+it('reports one failed cleanup once and recovers all its holds without resending any words', async () => {
+  const { h, next, reopened } = await queueNote(19);
+  const { engine } = next;
+  const report = jest.spyOn(engine, 'reportFailure');
+  const release = jest.spyOn(h.commits, 'releaseProjection').mockRejectedValueOnce(new Error('cleanup failed'));
+  try {
+    engine.setOnline(true);
+    await engine.retry();
+    await settleEngine();
+    expect(release.mock.calls[0][1]).toHaveLength(8);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report.mock.calls[0][0]).toMatchObject({ message: 'cleanup failed' });
+    expect(report.mock.calls[0][1]).toEqual(resource);
+    expect(h.transport.send).toHaveBeenCalledTimes(19);
+    expect(h.server.value?.content).toBe('Paragraph 19');
+    expect(reopened.getState().checkpoint.pending).toEqual({});
+    // A closed editor can still retain the request. Neither of the failed
+    // transaction's own holds should survive the repair.
+    for (const id of release.mock.calls[0][1]) {
+      expect(h.storage.rows.has(JSON.stringify(commitProjectionKey('owner', id)))).toBe(false);
+      expect(h.storage.rows.has(JSON.stringify(commitSnapshotKey('owner', id)))).toBe(false);
+    }
+  } finally { release.mockRestore(); report.mockRestore(); next.dispose(); }
+});
+
 it('checks for newer words once after delivering a burst, without skipping any individual save', async () => {
   const { h, next, reopened } = await queueNote();
   try {
@@ -136,6 +181,7 @@ it.each(['delay', 'typing', 'phone', 'close'])('keeps a feed update separate fro
 
 it.each(['waiting', 'closed', 'account changed', 'offline'])('bounds the wait for a stalled second save when %s', async state => {
   const { h, next, reopened } = await queueNote();
+  const releases = jest.spyOn(h.commits, 'releaseProjection');
   const send = h.transport.send;
   const stopped = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let sent = 0;
@@ -153,12 +199,15 @@ it.each(['waiting', 'closed', 'account changed', 'offline'])('bounds the wait fo
     await stopped.promise;
     await settleEngine();
     expect(h.transport.read).not.toHaveBeenCalled();
+    expect((await next.engine.peekCached(resource))?.value?.content).toBe('Paragraph 1');
+    expect(releases).not.toHaveBeenCalled();
     h.silentRemote({ title: 'From phone' });
     if (state === 'closed') reopened.close({ flush: false });
     if (state === 'account changed') next.engine.setOwner('another');
     if (state === 'offline') next.engine.setOnline(false);
     await jest.advanceTimersByTimeAsync(2000);
     expect(h.transport.read).toHaveBeenCalledTimes(state === 'waiting' ? 1 : 0);
+    expect(releases).toHaveBeenCalledTimes(state === 'account changed' ? 0 : 1);
     if (state === 'waiting') {
       const { checkpoint } = reopened.getState();
       expect(checkpoint.draft?.content).toBe('Paragraph 7');
@@ -168,6 +217,7 @@ it.each(['waiting', 'closed', 'account changed', 'offline'])('bounds the wait fo
     release.resolve();
     jest.useRealTimers();
     await delivery;
+    releases.mockRestore();
     next.dispose();
   }
 });

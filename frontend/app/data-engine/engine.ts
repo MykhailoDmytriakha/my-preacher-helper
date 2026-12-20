@@ -65,6 +65,7 @@ import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, 
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, GUARDED_MEMBERSHIP_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
+import { NoteProjectionFailure, NoteProjectionReleases } from './noteProjectionReleases';
 import { NoteReceiptRefresh } from './noteReceiptRefresh';
 import { continueRefusedNote, reviewRefusedNote, type NoteBodyContinuation } from './noteRefusalContinuation';
 import { isOccasionTopicDeletion, OCCASION_TOPIC_PLACES_CHANGED, occasionTopicDeletionFailed, pendingOccasionTopicOpening } from './occasionTopicDeletion';
@@ -438,6 +439,7 @@ export class DataEngine {
   private readonly commitRecords = new Map<string, CommitRequest>();
   private readonly editorRequests = new OpenEditorRequests();
   private readonly noteListReplay = new StudyNoteListReplay();
+  private readonly noteProjectionReleases = new NoteProjectionReleases();
   private readonly noteReceiptRefresh = new NoteReceiptRefresh();
   private readonly projectedCommitEvents = new Map<string, number>();
   private localRefresh: { generation: number; requested: boolean; operation: Promise<void> } | null = null;
@@ -483,6 +485,10 @@ export class DataEngine {
           if (this.current(request.owner, generation) && this.projectedCommitEvents.get(request.id) === request.revision) {
             this.projectedCommitEvents.delete(request.id);
           }
+          if (error instanceof NoteProjectionFailure) {
+            if (error.reportFor !== request.id) return;
+            throw error.cause;
+          }
           throw error;
         });
         this.background(projection, request.owner, generation, request.result.snapshot.resource);
@@ -524,6 +530,7 @@ export class DataEngine {
     this.commitRecords.clear();
     this.editorRequests.clear();
     this.noteListReplay.clear();
+    this.noteProjectionReleases.flush();
     this.noteReceiptRefresh.clear();
     this.projectedCommitEvents.clear();
     this.options.collections?.setOwner(owner);
@@ -3224,6 +3231,14 @@ export class DataEngine {
     }
     await this.completeMembershipEffects(participants[0]!, owner, generation);
     // Checkpoints/manual captures retain any proofs still needed for later unsent words.
+    // Live note replies may share one check of the editor. Explicit repair
+    // already groups cached answers and must finish even during a stalled send.
+    const pass = !loaded && !request.atomic && request.baseline.resource.collection === 'studyNotes' && this.commits.deliveryInProgress;
+    if (pass) return this.noteProjectionReleases.add(owner, request, pass, async revisions => {
+      this.assertCurrent(owner, generation);
+      await about(request.baseline.resource, this.options.commits.releaseProjection!(owner, [...revisions.keys()], revisions));
+      this.assertCurrent(owner, generation);
+    });
     const revisions = new Map(participants.map(row => [row!.id, row!.revision]));
     revisions.set(request.id, request.revision);
     await about(request.baseline.resource, this.options.commits.releaseProjection(owner, ids, revisions)); this.assertCurrent(owner, generation);
