@@ -460,6 +460,25 @@ describe('useLongPress', () => {
         } finally { page.remove(); }
       });
 
+      // iPad simulator, 2026-12-20: the lift over the place held, already open, sent a click with the touch's own id that calls
+      // itself a mouse's (WebKit bug 282988). Taken for another hand's, it pressed what the lift was over.
+      it('takes a click with the contact\'s own id for the contact\'s, whatever pointer it calls itself, and another id\'s for another\'s', () => {
+        const named = (target: Element, pointerId: number) => {
+          const event = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+          Object.defineProperties(event, { pointerId: { value: pointerId }, pointerType: { value: 'mouse' } });
+          act(() => { target.dispatchEvent(event); });
+          return event;
+        };
+        const { page, words, heard } = holdOpens();
+        try {
+          pointer(words, 'pointerup');
+          expect(named(words, 1).defaultPrevented).toBe(true);
+          expect(heard).not.toHaveBeenCalled();
+          expect(named(words, 7).defaultPrevented).toBe(false);
+          expect(heard).toHaveBeenCalledTimes(1);
+        } finally { page.remove(); }
+      });
+
       it('gives the next press after the lift its own events and click', () => {
         const { page, words, heard } = holdOpens();
         try {

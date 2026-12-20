@@ -11,6 +11,7 @@ import { getLocalizedAbbrev, getLocalizedBookName } from '@/utils/bibleBooks';
 import { BIBLE_IDS, BIBLES, type BibleId } from '@/utils/bibles';
 import { verseWords, type BookText } from '@/utils/bibleText';
 import { panelVerticalRooms } from '@/utils/panelPlacement';
+import { UNSELECTABLE } from '@/utils/systemSelection';
 import { BOOK_PART_TONES } from '@/utils/themeColors';
 import { chapterCount, verseCount } from '@/utils/versification';
 import { useTranslation } from '@locales/useTranslation';
@@ -172,7 +173,7 @@ export function PickerWindow({ open, onClose, anchorRef, anchorLayoutHeight, ali
  * A button that a hold fills from the bottom: the moment it is full — half a second — the place opens, the finger or the
  * Pencil still down (the owner, 2026-12-18); the rest of that touch touches nothing (`useLongPress` `changesScreen`).
  */
-const HOLDABLE = 'relative overflow-hidden select-none touch-manipulation [-webkit-touch-callout:none]';
+const HOLDABLE = `relative overflow-hidden touch-manipulation ${UNSELECTABLE}`;
 
 type HoldFillProps = { state: LongPressState; label: string | number; fill?: string };
 

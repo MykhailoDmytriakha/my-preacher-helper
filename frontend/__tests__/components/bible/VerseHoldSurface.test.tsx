@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { VerseHoldSurface } from '@/components/bible/verseCopy/VerseHoldSurface';
 import { VerseMenu } from '@/components/bible/verseCopy/VerseMenu';
 import { useVerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
-import { LIFT_SELECTION_HOLD_MS } from '@/utils/systemSelection';
+import { LIFT_SELECTION_HOLD_MS, WORD_FOR_THE_SYSTEM } from '@/utils/systemSelection';
 import { LONG_PRESS_MS } from '@/hooks/useLongPress';
 
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }));
@@ -486,6 +486,57 @@ describe('the system\'s selection while a finger\'s or a Pencil\'s menu is open'
     expect(screen.getByRole('menu')).toBeInTheDocument();
     expect(backdrop().className).not.toMatch(/backdrop-blur|bg-/);
     expect(screen.getByRole('menu').className).not.toMatch(/\/95\b/);
+  });
+});
+
+/*
+ * The owner's iPad, 2026-12-20: choosing a verse with a finger blinked. The menu opens under the still-down finger; iPadOS's own
+ * long press looks for a word there, found none in the empty backdrop and selected from the last words of the book up to it: the
+ * whole page was blue for a frame. jsdom has no such gesture: the frames were counted in the iPad simulator
+ * (`.howto/press-and-hold.md`); here — that the system finds a word of its own in the backdrop.
+ */
+describe('the word the system selects under a finger\'s menu', () => {
+  const backdrop = () => document.querySelector<HTMLElement>('.fixed.inset-0 > button[aria-hidden="true"]')!;
+  const hold = (kind: string) => {
+    const words = verse();
+    pointer(words, 'pointerdown', kind);
+    advance(LONG_PRESS_MS + 30);
+    pointer(words, 'pointerup', kind);
+  };
+
+  it.each(['touch', 'pen'])('stands in the backdrop of a menu a %s opened, out of sight and out of reach', (kind) => {
+    render(<Reader />);
+    hold(kind);
+    const word = backdrop().querySelector('[data-system-word]')!;
+    // A letter: an empty text or a zero-width sign is no word to the system.
+    expect(word.textContent).toMatch(/^\p{L}+$/u);
+    expect(word).toHaveClass(...WORD_FOR_THE_SYSTEM.split(' '));
+    expect(word.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('is taken off like any selection of the system, under the finger and at its lift', () => {
+    render(<Reader />);
+    contacts('touchstart', 1);
+    pointer(verse(), 'pointerdown');
+    advance(LONG_PRESS_MS + 30);
+    const word = backdrop().querySelector('[data-system-word]')!;
+    window.getSelection()!.selectAllChildren(word);
+    act(() => { document.dispatchEvent(new Event('selectionchange')); });
+    expect(window.getSelection()!.toString()).toBe('');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    contacts('touchend', 0);
+    window.getSelection()!.selectAllChildren(word);
+    act(() => { document.dispatchEvent(new Event('selectionchange')); });
+    expect(document.querySelector('[data-system-selection-point]')).not.toBeNull();
+    advance(LIFT_SELECTION_HOLD_MS);
+    expect(window.getSelection()!.toString()).toBe('');
+  });
+
+  it('is not needed under a mouse, whose selection is the person\'s', () => {
+    render(<Reader />);
+    fireEvent.contextMenu(verse());
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(backdrop().querySelector('[data-system-word]')).toBeNull();
   });
 });
 

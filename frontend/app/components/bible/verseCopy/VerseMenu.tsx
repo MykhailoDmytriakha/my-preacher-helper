@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { AnalysisIcon, CommentIcon, ParagraphIcon } from '@/components/Icons';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
-import { dropSystemSelection, inEditable } from '@/utils/systemSelection';
+import { dropSystemSelection, inEditable, WORD_FOR_THE_SYSTEM } from '@/utils/systemSelection';
 import { atPoint, besideContact, clamp, EDGE, visibleArea, type Box, type MenuSpot, type Size } from '@/utils/verseMenuPlacement';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -435,7 +435,9 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings, onTrans
         // накладывать… стекло матовое… чтобы было как на компьютере»).
         className="pointer-events-auto absolute inset-0 cursor-default"
         style={holes ? { clipPath: holes } : undefined}
-      />
+      >
+        {at.touch ? <span data-system-word="" className={WORD_FOR_THE_SYSTEM}>a</span> : null}
+      </button>
 
       {lifted ? (
         // The verse lifted where it stood, over the page: the one the menu is about.
