@@ -4,6 +4,7 @@ import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import type { StorageRead } from '@/utils/storageTransaction';
 
 export const REQUEST_STATE_INDEX = 'request-owner-state';
+export const REQUEST_STATE_REVISION_INDEX = 'request-owner-state-revision';
 export const REQUEST_ATOMIC_KIND_INDEX = 'request-owner-atomic-kind';
 export const ATOMIC_PROJECTION_KINDS: readonly string[] = [
   'council-carry', 'analysis-reshape', HARD_QUESTION_GROUP_CREATE, HARD_QUESTION_REORDER,
@@ -11,6 +12,9 @@ export const ATOMIC_PROJECTION_KINDS: readonly string[] = [
 
 export function initializeAcceptedProjectionIndexes(store: IDBObjectStore): void {
   if (!store.indexNames.contains(REQUEST_STATE_INDEX)) store.createIndex(REQUEST_STATE_INDEX, ['owner', 'state']);
+  if (!store.indexNames.contains(REQUEST_STATE_REVISION_INDEX)) {
+    store.createIndex(REQUEST_STATE_REVISION_INDEX, ['owner', 'state', 'revision']);
+  }
   if (!store.indexNames.contains(REQUEST_ATOMIC_KIND_INDEX)) store.createIndex(REQUEST_ATOMIC_KIND_INDEX, ['owner', 'atomic.kind']);
 }
 

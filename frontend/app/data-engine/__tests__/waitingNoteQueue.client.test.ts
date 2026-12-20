@@ -1,6 +1,7 @@
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 
 import { waitingNoteQueue } from '../blockedNoteQueue';
+import { createIndexedDbCommitStore } from '../commits.client';
 import { commitDependencyKey, commitRowKey } from '../retention.client';
 
 import type { CommitRequest } from '../commits';
@@ -12,7 +13,7 @@ const date = '2026-12-19T12:00:00.000Z';
 const opening = { resource, value: { userId: 'owner', content: 'First words', title: 'Opening', tags: [], scriptureRefs: [],
   isDraft: false, createdAt: date, updatedAt: date }, metadata: { protocol: 1 as const, generation: 'g1', revision: 1, deleted: false } };
 
-const indexes = {
+const previousIndexes = {
   'request-owner-state': (value: unknown) => {
     const row = value as Partial<CommitRequest>;
     return row.owner && row.state ? [row.owner, row.state] : undefined;
@@ -23,8 +24,16 @@ const indexes = {
   },
 };
 
-async function fixture(indexed = true) {
-  const h = documentEngineHarness(opening, { storageIndexes: indexed ? indexes : undefined });
+const indexes = {
+  ...previousIndexes,
+  'request-owner-state-revision': (value: unknown) => {
+    const row = value as Partial<CommitRequest>;
+    return row.owner && row.state && row.revision !== undefined ? [row.owner, row.state, row.revision] : undefined;
+  },
+};
+
+async function fixture(indexed: boolean | 'previous' = true) {
+  const h = documentEngineHarness(opening, { storageIndexes: indexed === 'previous' ? previousIndexes : indexed ? indexes : undefined });
   const errors: unknown[] = [];
   const tab = h.createBrowser({ onError: error => errors.push(error) });
   const { engine } = tab;
@@ -71,6 +80,59 @@ it.each([true, false])('keeps the body history across a title edit and restart (
     if (indexed) expect(scans).toEqual([31]);
     else expect(scans).toContain(32);
   } finally { if (reopened) reopened.dispose(); else tab.dispose(); }
+});
+
+it('uses verified waiting edits across a title change without reading the whole queue on every pause', async () => {
+  const { h, tab, type, errors } = await fixture();
+  let reopened: ReturnType<typeof h.createBrowser> | undefined;
+  try {
+    await firstSaves(type);
+    await type({ content: 'Before the title' });
+    const scans: number[] = [];
+    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') scans.push(count); };
+    await type({ title: 'Enough for everyone' });
+    await type({ content: 'After the title' });
+    await type({ content: 'The last words' });
+    h.storage.onFullRead = undefined;
+    const queued = (await h.commits.list('owner')).sort((a, b) => a.editGeneration - b.editGeneration);
+    expect(queued).toHaveLength(35);
+    expect(queued[33].studyNoteContentAction?.predecessorOperationId).toBe(queued[31].id);
+    expect(queued[34].studyNoteContentAction?.predecessorOperationId).toBe(queued[33].id);
+    expect(h.transport.send).not.toHaveBeenCalled();
+    expect(scans).toEqual([]);
+    tab.dispose();
+    reopened = h.createBrowser({ onError: error => errors.push(error) });
+    reopened.engine.setOwner('owner');
+    await reopened.engine.retry();
+    await settleEngine();
+    expect(h.transport.send).toHaveBeenCalledTimes(35);
+    expect(h.server.value).toMatchObject({ content: 'The last words', title: 'Enough for everyone' });
+    expect(errors).toEqual([]);
+  } finally { if (reopened) reopened.dispose(); else tab.dispose(); }
+});
+
+it.each(['previous', 'revised'] as const)('loads the queue when waiting revisions cannot be proven (%s)', async reason => {
+  const { h, tab, type, errors } = await fixture(reason === 'previous' ? 'previous' : true);
+  try {
+    await firstSaves(type);
+    await type({ content: 'Penultimate words' });
+    const rows = (await h.commits.list('owner')).sort((a, b) => a.editGeneration - b.editGeneration);
+    if (reason === 'revised') {
+      // Another tab writes the same generation. Neither its state nor its dependency changes.
+      const other = createIndexedDbCommitStore();
+      const edited = await other.compareAndSet(rows[17], rows[17]);
+      expect(edited).toMatchObject({ id: rows[17].id, state: 'queued', revision: 1 });
+    }
+    const scans: number[] = [];
+    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') scans.push(count); };
+    await type({ content: 'Final words' });
+    h.storage.onFullRead = undefined;
+    // Both need a fresh capture. The revised row also invalidates the preparation hint.
+    expect(scans).toEqual(reason === 'revised' ? [32, 33] : [32]);
+    const next = (await h.commits.list('owner')).find(row => row.predecessor === rows[31].id);
+    expect(next?.studyNoteContentAction?.predecessorOperationId).toBe(rows[31].id);
+    expect(errors).toEqual([]);
+  } finally { tab.dispose(); }
 });
 
 it('requires fresh evidence for every waiting Save even if the editor has already read the chain', async () => {

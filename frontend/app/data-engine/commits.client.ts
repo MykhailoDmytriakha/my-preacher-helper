@@ -389,6 +389,12 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
     list: owner => listWithLegacyRepair(owner, list(owner)),
     readWaitingNoteRoot: (owner, hint) => transaction('readonly', (store, read, done) =>
       readWaitingNoteRoot(store, read, owner, hint, done)),
+    listForNoteCapture: (owner, { hint, successors }) => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
+      readWaitingNoteRoot(store, read, owner, hint, root => {
+        if (root) done([root, ...successors]);
+        else readCommitRows(store, read, owner, done);
+      }, 'capture');
+    })),
     listForAcceptedProjections: owner => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
       hasAcceptedProjectionCandidates(store, read, owner, possible => {
         if (possible) readCommitRows(store, read, owner, done);

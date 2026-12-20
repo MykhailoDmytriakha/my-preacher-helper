@@ -457,7 +457,7 @@ export class DataEngine {
   constructor(private readonly options: DataEngineOptions) {
     this.localWriteback = options.localWriteback ?? new LocalWriteback();
     this.recoveryPresence = new RecoveryPresence(options.recoveryPresence);
-    this.commits = new CommitQueue({ store: options.commits, runtime: options.runtime,
+    this.commits = new CommitQueue({ store: options.commits, runtime: options.runtime, knownRequests: this.commitRecords,
       operationId: options.operationId, readConfirmed: resource => this.read(resource),
       readWriteTarget: resource => this.readWriteTarget(resource),
       readCommitted: (resource, proof) => this.readCommittedSnapshot(resource, proof), canDeliver: () => this.canSend() });

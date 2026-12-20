@@ -12,7 +12,7 @@ import { sameAnalysisFrame } from './analysisReshapeFields';
 import { advanceAtomicCommit, atomicParticipants, cancellationScope, cancelActionCommits, canCancelSavedIntent, initializeCommit, orderActionProjections, type AtomicCommitIdentity } from './atomicCommits';
 import { isFirstBookMarksDraft } from './bibleMarksCreation';
 import { captureBibleMarkStroke, restoreBibleMarkAncestor, withBibleMarkStroke, type CapturedBibleMarkStroke } from './bibleMarkStroke';
-import { waitingNoteQueue, type WaitingNoteQueue } from './blockedNoteQueue';
+import { waitingNoteCapture, waitingNoteQueue, type WaitingNoteCapture, type WaitingNoteQueue } from './blockedNoteQueue';
 import { copyCheckpoint } from './checkpointCopy';
 import { prepareCommandActionTimes } from './commandActionTimes';
 import { MAX_COMMAND_BYTES } from './commandSize';
@@ -316,6 +316,8 @@ export interface CommitStore {
   list(owner: string): Promise<CommitRequest[]>;
   /** Only for local preparation. A null result requires the ordinary full read. */
   readWaitingNoteRoot?(owner: string, candidate: WaitingNoteQueue): Promise<CommitRequest | null>;
+  /** The full current queue, using borrowed history only after a native revision check. */
+  listForNoteCapture?(owner: string, candidate: WaitingNoteCapture): Promise<CommitRequest[]>;
   /** Return no rows only when the store can prove that there is no accepted projection work. */
   listForAcceptedProjections?(owner: string): Promise<CommitRequest[]>;
   /** Screen editors use fresh IDs. A one-shot tag creation can resume the exact stored draft. */
@@ -811,6 +813,7 @@ export class CommitQueue {
     readWriteTarget?: (resource: ResourceRef) => Promise<ResourceSnapshot | null>;
     readCommitted?: (resource: ResourceRef, proof: EngineMetadata) => Promise<ResourceSnapshot>;
     canDeliver?: () => boolean;
+    knownRequests?: ReadonlyMap<string, CommitRequest>;
   }) {}
 
   setOwner(owner: string | null): void {
@@ -962,6 +965,16 @@ export class CommitQueue {
     });
   }
 
+  private captureHistory(owner: string, editorId: string, intent: SessionCheckpoint): Promise<CommitRequest[]> {
+    const { store, knownRequests, canDeliver } = this.options;
+    const { resource } = intent.confirmed;
+    if (resource.collection === 'studyNotes' && knownRequests && store.listForNoteCapture && canDeliver?.() === false) {
+      const history = waitingNoteCapture(owner, editorId, resource.id, Object.keys(intent.pending), knownRequests);
+      if (history) return store.listForNoteCapture(owner, history);
+    }
+    return store.list(owner);
+  }
+
   private async captureSaved(owner: string, editorId: string, captured: SessionCheckpoint, options: CommitSaveOptions | undefined,
     check: (stored?: CommitRequest) => void, publish: (request: CommitRequest) => void): Promise<CommitRequest | null> {
     const generation = this.generation;
@@ -980,7 +993,7 @@ export class CommitQueue {
       && frozenOptions.predecessorId === null && !frozenOptions.predecessorIds && !frozenOptions.action
       && !frozenOptions.transfer && !Object.keys(intent.pending).length;
     const records = await (freshResume && this.options.store.listForCollection
-      ? this.options.store.listForCollection(owner, collection) : this.options.store.list(owner));
+      ? this.options.store.listForCollection(owner, collection) : this.captureHistory(owner, editorId, intent));
     check();
     const existing = records.find(record => record.editorId === editorId && record.editGeneration === intent.editGeneration);
     let predecessor = selectSavePredecessor(records, owner, editorId, intent.confirmed.resource, frozenOptions);

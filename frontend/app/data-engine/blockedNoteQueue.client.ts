@@ -1,6 +1,6 @@
 'use client';
 
-import { REQUEST_STATE_INDEX } from './acceptedProjectionIndex';
+import { REQUEST_STATE_INDEX, REQUEST_STATE_REVISION_INDEX } from './acceptedProjectionIndex';
 import { isPreparedHead, type WaitingNoteQueue } from './blockedNoteQueue';
 import { engineOwnerRange, readIndexEntries, type StorageRead } from './storage.client';
 import { readDraftActionTimes } from './storedActionTimes';
@@ -15,8 +15,9 @@ function matches(key: IDBValidKey, owner: string, editorId: string, generation: 
 /** In one fresh transaction, prove that every successor is still blocked by a pending predecessor.
  * Only the head can advance. Its current command still has to see any answer in the journal. */
 export function readWaitingNoteRoot(store: IDBObjectStore, read: StorageRead, owner: string, candidate: WaitingNoteQueue,
-  done: (root: CommitRequest | null) => void): void {
-  if (!store.indexNames?.contains(REQUEST_STATE_INDEX)) { done(null); return; }
+  done: (root: CommitRequest | null) => void, purpose: 'prepare' | 'capture' = 'prepare'): void {
+  const index = purpose === 'capture' ? REQUEST_STATE_REVISION_INDEX : REQUEST_STATE_INDEX;
+  if (!store.indexNames?.contains(index)) { done(null); return; }
   const { editorId, rows } = candidate;
   const requested = new Map(rows.map(({ id, generation }, i) => [id, { generation, i }]));
   if (rows.length < 2 || requested.size !== rows.length) { done(null); return; }
@@ -44,8 +45,10 @@ export function readWaitingNoteRoot(store: IDBObjectStore, read: StorageRead, ow
   }, rows.length + 1);
 
   // Equal index values are ordered by primary key, here the strictly increasing editor generations.
-  const scope = [owner, 'queued'];
-  read(store.index(REQUEST_STATE_INDEX).getAllKeys(IDBKeyRange.bound(scope, scope), rows.length), keys => {
+  // A queued request can change in place. Only revision zero still has the captured
+  // history. IndexedDB updates this index even for writes from an older tab.
+  const scope = purpose === 'capture' ? [owner, 'queued', 0] : [owner, 'queued'];
+  read(store.index(index).getAllKeys(IDBKeyRange.bound(scope, scope), rows.length), keys => {
     checked(keys.length === rows.length - 1 && keys.every((key, i) => matches(key, owner, editorId, rows[i + 1].generation)));
   });
 
