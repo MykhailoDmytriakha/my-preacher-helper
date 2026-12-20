@@ -21,6 +21,25 @@ import type { Root, RootContent } from 'hast';
  * width of one column (`wordTableColumns.ts`), so the section and the tables read the same numbers.
  */
 const PAGE_TWIPS = { width: 15840, height: 12240, margin: 288, columns: 2, columnSpace: 300 } as const;
+/**
+ * ONE LEVEL OF A PLAN IN WORD, in twips: ten points, one height of the type. The plan is printed in two columns of about five inches and
+ * folded into a booklet of two pages (the owner, 2026-12-20: «большие отступы, и текст растягивается на 3 страницы»):
+ * the outline is read by its numbers, bold names and labels, so a level steps in this little, and a marker hangs to the
+ * left of its text — a wrapped line stands under the text, not under the bullet. Every indent of the export is counted
+ * in these levels.
+ */
+const LEVEL = 200;
+/**
+ * A marker stays text with its space, and the paragraph hangs by the marker's own width in the plan's ten-point type
+ * (a digit is half its height, a point or a space a quarter, a bullet a third): a wrapped line stands under the text.
+ * A tab after the marker would land there exactly in Word, but Files on an iPad and Quick Look jump it to the next
+ * half inch — the wide gap the owner was printing (checked with `qlmanage`, 2026-12-20).
+ */
+const markerHang = (marker: string): number => (marker === '•' ? 120 : marker.length * 100);
+const hangingMarker = (marker: string, left: number) => ({
+  run: new TextRun({ text: `${marker} ` }),
+  layout: { indent: { left: left + markerHang(marker), hanging: markerHang(marker) } },
+});
 const TEXT_COLUMN_TWIPS = (PAGE_TWIPS.width - 2 * PAGE_TWIPS.margin - (PAGE_TWIPS.columns - 1) * PAGE_TWIPS.columnSpace) / PAGE_TWIPS.columns;
 
 interface WordExportOptions {
@@ -69,7 +88,7 @@ const createHeadingParagraph = (markdown: string, level: number, sectionColor?: 
     children: render(readMarkdownHtml(markdown)),
     spacing: { before: 0, after: 0 },
     heading: level === 1 ? HeadingLevel.HEADING_1 : level === 2 ? HeadingLevel.HEADING_2 : HeadingLevel.HEADING_3,
-    ...(level >= 3 ? { indent: { left: planHeadingIndent(level) * 360 } } : {}),
+    ...(level >= 3 ? { indent: { left: planHeadingIndent(level) * LEVEL } } : {}),
   });
 };
 
@@ -77,14 +96,8 @@ const createHeadingParagraph = (markdown: string, level: number, sectionColor?: 
 const parseBulletPoint = (trimmedLine: string, indent: number): Paragraph => {
   const bulletContent = trimmedLine.replace(/^[-*] /, '');
   const bulletChildren = parseInlineMarkdown(bulletContent);
-  return new Paragraph({
-    children: [
-      new TextRun({ text: '• ' }),
-      ...bulletChildren,
-    ],
-    spacing: { after: 0 },
-    indent: { left: indent },
-  });
+  const { run, layout } = hangingMarker('•', indent);
+  return new Paragraph({ children: [run, ...bulletChildren], spacing: { after: 0 }, ...layout });
 };
 
 // Helper function to parse numbered lists
@@ -94,14 +107,8 @@ const parseNumberedList = (trimmedLine: string, indent: number, before = 0): Par
 
   const listContent = number[2];
   const listChildren = parseInlineMarkdown(listContent);
-  return new Paragraph({
-    children: [
-      new TextRun({ text: `${number[1]}. ` }),
-      ...listChildren,
-    ],
-    spacing: { ...(before ? { before } : {}), after: 0 },
-    indent: { left: indent },
-  });
+  const { run, layout } = hangingMarker(`${number[1]}.`, indent);
+  return new Paragraph({ children: [run, ...listChildren], spacing: { ...(before ? { before } : {}), after: 0 }, ...layout });
 };
 
 const quoteBorder = {
@@ -151,7 +158,7 @@ const parseRegularParagraph = (trimmedLine: string, indent?: number): Paragraph 
     spacing: { after: 0 },
     alignment: AlignmentType.JUSTIFIED,
     // Indent verse refs to align with the bulleted cues of their sub-point.
-    indent: indent !== undefined ? { left: indent } : isBibleVerse ? { left: 720 } : undefined,
+    indent: indent !== undefined ? { left: indent } : isBibleVerse ? { left: LEVEL } : undefined,
   });
 };
 
@@ -180,8 +187,11 @@ const wordProseLines = (
  */
 type ListItemStack = { indent: number; content: number }[];
 
-/** A line and a half of text, in twips: where a step of a plan ends (the screen's own measure, `PlanMarkdown.module.css`). */
-const STEP_SPACE = 360;
+/**
+ * Half a line of text, in twips: where a step of a plan ends. The owner asked for room between steps (2026-12-20 01:51); a
+ * line and a half of it, as on the screen, cost his booklet a column (12:35).
+ */
+const STEP_SPACE = 120;
 /** Whether a numbered line opens a later step that holds parts of the law: «2. **…**» with «**Пример:** …» under it. */
 const opensNextStep = (lines: readonly { text: string }[], at: number): boolean => {
   if (!/^(?!1\.)\d+\. /.test(lines[at].text)) return false;
@@ -220,10 +230,11 @@ const parseMarkdownText = (content: string, bodyIndent?: number, items: ListItem
     const parent = items[items.length - 1];
     // Dashes still present here are inside literal content, such as a raw HTML block.
     const marker = /^([-*_])(\s*\1){2,}\s*$/.test(trimmedLine) ? null : /^([-*]|\d+\.)\s+/.exec(trimmedLine);
-    // One level under the item it belongs to, the same for step 9 and step 10; at the top, as before.
+    // A list stands at the body's own edge, its marker hanging there; what belongs to an item stands one level in,
+    // the same for step 9 and step 10.
     const listIndent = parent
-      ? parent.indent + 360 + Math.floor((leading - parent.content) / 2) * 360
-      : (bodyIndent ?? 360) + 360 + Math.floor(leading / 2) * 360;
+      ? parent.indent + LEVEL + Math.floor((leading - parent.content) / 2) * LEVEL
+      : (bodyIndent ?? LEVEL) + Math.floor(leading / 2) * LEVEL;
     if (marker) items.push({ indent: listIndent, content: markdownColumn(marker[0], leading) });
     // A paragraph or quote inside a list item — a plan step's verse, its quote — sits where the item's own bullets
     // sit, under its number (owner, 2026-11-21: the structure must show); outside any item it keeps the body indent.
@@ -236,7 +247,7 @@ const parseMarkdownText = (content: string, bodyIndent?: number, items: ListItem
       } else if (trimmedLine.match(/^\d+\. /)) {
         elements.push(parseNumberedList(trimmedLine, listIndent, opensNextStep(lines, at) ? STEP_SPACE : 0));
       } else if (trimmedLine.startsWith('> ')) {
-        elements.push(quoteParagraph(trimmedLine.slice(2), nested ? listIndent : bodyIndent ?? 720));
+        elements.push(quoteParagraph(trimmedLine.slice(2), nested ? listIndent : bodyIndent ?? LEVEL));
       } else {
         elements.push(parseRegularParagraph(trimmedLine, nested ? listIndent : bodyIndent));
       }
@@ -259,7 +270,7 @@ const blockListPrefix = (
 
 const wordTableElements = (table: MarkdownTableRange, bodyIndent?: number): (Paragraph | Table)[] => {
   const elements: (Paragraph | Table)[] = [];
-  const indent = (bodyIndent ?? 0) + table.listDepth * 360 + table.quoteDepth * 720;
+  const indent = (bodyIndent ?? 0) + table.listDepth * LEVEL + table.quoteDepth * 2 * LEVEL;
   if (table.caption) elements.push(new Paragraph({
     children: [new TextRun({ text: table.caption, bold: true })], indent: { left: indent },
   }));
@@ -268,8 +279,9 @@ const wordTableElements = (table: MarkdownTableRange, bodyIndent?: number): (Par
 };
 
 function indentedBlockLeft(bodyIndent: number | undefined, listDepth: number, quoteDepth: number): number {
-  const left = listDepth ? (bodyIndent ?? 360) + listDepth * 360 : bodyIndent ?? 0;
-  return quoteDepth ? Math.max(left, bodyIndent ?? 720) + (quoteDepth - 1) * 360 : left;
+  // Where an item of this depth stands: the first at the body's edge, as `parseMarkdownText` puts it.
+  const left = listDepth ? (bodyIndent ?? LEVEL) + (listDepth - 1) * LEVEL : bodyIndent ?? 0;
+  return quoteDepth ? Math.max(left, bodyIndent ?? LEVEL) + (quoteDepth - 1) * LEVEL : left;
 }
 
 function exportMarkdownBlock(block: MarkdownExportBlock, bodyIndent: number | undefined, items: ListItemStack): Paragraph[] {
@@ -285,7 +297,7 @@ function exportMarkdownBlock(block: MarkdownExportBlock, bodyIndent: number | un
   const prefix = block.openings.map(({ marker }) => /^\d/.test(marker) ? marker : '•').join(' ');
   if (block.kind === 'quote') {
     const itemLeft = indentedBlockLeft(bodyIndent, block.listDepth, block.itemQuoteDepth);
-    const indent = block.listDepth ? itemLeft + Math.max(1, block.quoteDepth - block.itemQuoteDepth) * 360 : left;
+    const indent = block.listDepth ? itemLeft + Math.max(1, block.quoteDepth - block.itemQuoteDepth) * LEVEL : left;
     return wordProseLines(block.value, block.code).map(({ text, start }, index) => {
       const marker = index === 0 ? prefix : '';
       const trimmed = text.trimStart();
@@ -296,7 +308,7 @@ function exportMarkdownBlock(block: MarkdownExportBlock, bodyIndent: number | un
   }
   if (block.kind === 'thematicBreak') {
     const indent = items.at(-1)?.indent;
-    const rule = parseHorizontalRule(indent === undefined ? left || undefined : indent + 360, block.quoteDepth > 0);
+    const rule = parseHorizontalRule(indent === undefined ? left || undefined : indent + LEVEL, block.quoteDepth > 0);
     return prefix ? [new Paragraph({ children: [new TextRun({ text: prefix })], indent: { left } }), rule] : [rule];
   }
 
@@ -350,7 +362,7 @@ const parseMarkdownBody = (
       for (const piece of block.pieces) {
         if (piece.kind === 'table') drawTable(piece.table);
         else {
-          const indent = (bodyIndent ?? 0) + piece.listDepth * 360 + piece.quoteDepth * 720;
+          const indent = (bodyIndent ?? 0) + piece.listDepth * LEVEL + piece.quoteDepth * 2 * LEVEL;
           elements.push(...htmlProseParagraphs(piece.lines, indent));
         }
       }
@@ -374,7 +386,7 @@ export const parseMarkdownToParagraphs = (content: string, sectionColor?: string
   if (!outline.sections.length) return parseMarkdownBody(outline.intro, bodyIndent, tables);
   const renderSection = (section: MarkdownSection): (Paragraph | Table)[] => [
     createHeadingParagraph(section.headingMarkdown, section.level, sectionColor),
-    ...(section.body ? parseMarkdownBody(section.body, planBodyIndent(section.level) * 360) : []),
+    ...(section.body ? parseMarkdownBody(section.body, planBodyIndent(section.level) * LEVEL) : []),
     ...section.children.flatMap(renderSection),
   ];
   return [
@@ -639,7 +651,7 @@ const wordSection = (
   // Each card is read independently on the plan screen. An open table in one cannot own the next card.
   return cells.flatMap(({ heading, content, level }) => [
     ...(heading ? parseMarkdownToParagraphs(heading, color) : []),
-    ...(content ? parseMarkdownToParagraphs(content, color, planBodyIndent(level) * 360) : []),
+    ...(content ? parseMarkdownToParagraphs(content, color, planBodyIndent(level) * LEVEL) : []),
   ]);
 };
 

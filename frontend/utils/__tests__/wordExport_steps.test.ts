@@ -23,15 +23,17 @@ it('indents a step\'s verse, quote and thoughts under its number', () => {
     '   - Бог открыл Иосифу то, что знала Мария',
     '**Вывод:** Бог не оставил их.',
   ].join('\n\n'))
-  const indents = jest.mocked(Paragraph).mock.calls.map(([options]) => (options as { indent?: { left?: number } }).indent?.left)
-  expect(indents).toEqual([720, 1080, 1080, 1080, undefined])
+  // The number hangs at the body's edge; the step's verse and quote stand where its name begins, its bullet's marker too
+  // (owner, 2026-12-20: a narrow column must not lose a third of its width to indents).
+  const indents = jest.mocked(Paragraph).mock.calls.map(([options]) => (options as { indent?: { left?: number; hanging?: number } }).indent)
+  expect(indents).toEqual([{ left: 400, hanging: 200 }, { left: 400 }, { left: 400 }, { left: 520, hanging: 120 }, undefined])
 })
 
 it('keeps an indented line of ordinary prose, outside any list, at the body indent', () => {
   jest.mocked(Paragraph).mockClear()
   parseMarkdownToParagraphs(['Обычный абзац', '  продолжение с отступом', '  > цитата с отступом'].join('\n\n'))
   const indents = jest.mocked(Paragraph).mock.calls.map(([options]) => (options as { indent?: { left?: number } }).indent?.left)
-  expect(indents).toEqual([undefined, undefined, 720])
+  expect(indents).toEqual([undefined, undefined, 200])
 })
 
 it('draws step 9 and step 10 the same way, and leaves a quote that is not inside the item at the body indent', () => {
@@ -42,7 +44,8 @@ it('draws step 9 and step 10 the same way, and leaves a quote that is not inside
     '  > цитата не из пункта',
   ].join('\n\n'))
   const indents = jest.mocked(Paragraph).mock.calls.map(([options]) => (options as { indent?: { left?: number } }).indent?.left)
-  expect(indents).toEqual([720, 1080, 1080, 720, 1080, 1080, 720])
+  // «10.» is wider than «9.»: its name starts a little further in, and what belongs to it stands as under step 9.
+  expect(indents).toEqual([400, 400, 520, 500, 400, 520, 200])
 })
 
 it('keeps a step\'s quote under the step after a table or a code block inside it', () => {
@@ -59,7 +62,7 @@ it('keeps a step\'s quote under the step after a table or a code block inside it
     .map(([options]) => options as { indent?: { left?: number }; border?: unknown })
     .filter((options) => options.border)
     .map((options) => options.indent?.left)
-  expect(quoteIndents).toEqual([1080, 1080, 1080])
+  expect(quoteIndents).toEqual([400, 400, 400])
 })
 
 it('ends the list items at a code block written outside the list', () => {
@@ -69,7 +72,7 @@ it('ends the list items at a code block written outside the list', () => {
     .map(([options]) => options as { indent?: { left?: number }; border?: unknown })
     .filter((options) => options.border)
     .map((options) => options.indent?.left)
-  expect(quoteIndents).toEqual([720])
+  expect(quoteIndents).toEqual([200])
 })
 
 it('takes «- - -» for a rule, so a quote after it is outside the list', () => {
@@ -79,10 +82,10 @@ it('takes «- - -» for a rule, so a quote after it is outside the list', () => 
     .map(([options]) => options as { indent?: { left?: number }; border?: unknown; children?: unknown[] })
     .filter((options) => options.border && options.indent)
     .map((options) => options.indent?.left)
-  expect(quoteIndents).toEqual([720])
+  expect(quoteIndents).toEqual([200])
 })
 
-it('parts the steps of a plan built on the text by a line and a half, and leaves every other list as it is', () => {
+it('parts the steps of a plan built on the text by half a line, and leaves every other list as it is', () => {
   const before = (markdown: string) => {
     jest.mocked(Paragraph).mockClear()
     parseMarkdownToParagraphs(markdown)
@@ -92,7 +95,7 @@ it('parts the steps of a plan built on the text by a line and a half, and leaves
   expect(before([
     '1. **Аполлос ждёт**', '   *1Кор 16:12: "…когда ему будет удобно."*', '   **Объяснение:** обещал прийти',
     '2. **Тимофей ищет**', '   *Флп 2:21: "…"*', '   **Аргументация:**\n   - верность',
-  ].join('\n\n'))).toEqual([undefined, undefined, undefined, 360, undefined, undefined, undefined])
+  ].join('\n\n'))).toEqual([undefined, undefined, undefined, 120, undefined, undefined, undefined])
   // A plan made from a note names no parts; an ordinary list is an ordinary list.
   expect(before('1. **Иосиф** — суть\n\n   - мысль\n\n2. **Мария** — суть\n\n   - мысль')).toEqual([undefined, undefined, undefined, undefined])
   expect(before('1. первое\n2. второе')).toEqual([undefined, undefined])

@@ -97,12 +97,12 @@ describe('plan heading ownership across reading and exports', () => {
     const xml = new DOMParser().parseFromString(await zip.file('word/document.xml')!.async('string'), 'application/xml');
     const paragraphs = Array.from(xml.getElementsByTagName('w:p'));
     const indent = (text: string) => Number(paragraphs.find(p => p.textContent?.includes(text))?.getElementsByTagName('w:ind')[0]?.getAttribute('w:left') ?? 0);
-    expect(indent('Child thesis')).toBe(720);
+    expect(indent('Child thesis')).toBe(400);
     expect(indent('Child bullet')).toBeGreaterThanOrEqual(indent('Child thesis'));
-    expect(indent('John 3:16: Child verse')).toBe(720);
+    expect(indent('John 3:16: Child verse')).toBe(400);
     expect(indent('Child quote')).toBeGreaterThanOrEqual(indent('Child thesis'));
-    expect(indent('Sibling text')).toBe(720);
-    expect(indent('Next parent text')).toBe(360);
+    expect(indent('Sibling text')).toBe(400);
+    expect(indent('Next parent text')).toBe(200);
   });
 });
 

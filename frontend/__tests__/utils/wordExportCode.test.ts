@@ -223,9 +223,9 @@ describe('Word thematic breaks and code-first list items', () => {
       '1. ```text', '   step sample', '   ```', '', '   > Quote in step', '', '> Independent quote',
     ].join('\n'));
     expect(wordParagraphs(xml)).toEqual(['1. step sample', 'Quote in step', 'Independent quote']);
-    expect(paragraphIndent(xml, '1. step sample')).toBe(720);
-    expect(paragraphIndent(xml, 'Quote in step')).toBe(1080);
-    expect(paragraphIndent(xml, 'Independent quote')).toBe(720);
+    expect(paragraphIndent(xml, '1. step sample')).toBe(200);
+    expect(paragraphIndent(xml, 'Quote in step')).toBe(400);
+    expect(paragraphIndent(xml, 'Independent quote')).toBe(200);
   });
 
   it.each([[9, 10], [100, 9]])('keeps the code-first step %i → %i at the same depth', async (before, step) => {
@@ -236,7 +236,7 @@ describe('Word thematic breaks and code-first list items', () => {
       padding + '```', '', padding + '> Quote in the current step',
     ].join('\n'));
     expect(wordParagraphs(xml)).toEqual([`${before}. Previous step`, marker + ' second sample', 'Quote in the current step']);
-    expect(paragraphIndent(xml, 'Quote in the current step')).toBe(1080);
+    expect(paragraphIndent(xml, 'Quote in the current step')).toBe(400);
   });
 
   it('keeps the paragraph after literal HTML dashes outside a list', async () => {
@@ -257,8 +257,8 @@ describe('Word thematic breaks and code-first list items', () => {
       '1. Parent', '   - ```text', '     nested sample', '     ```', '', '     > Quote in substep',
     ].join('\n'));
     expect(wordParagraphs(xml)).toEqual(['1. Parent', '• nested sample', 'Quote in substep']);
-    expect(paragraphIndent(xml, '• nested sample')).toBe(1080);
-    expect(paragraphIndent(xml, 'Quote in substep')).toBe(1440);
+    expect(paragraphIndent(xml, '• nested sample')).toBe(400);
+    expect(paragraphIndent(xml, 'Quote in substep')).toBe(600);
   });
 });
 
@@ -269,9 +269,9 @@ describe('Word lists inside blockquotes', () => {
       '>', '> Outside the step', '', 'Outside the quote',
     ].join('\n'));
     expect(wordParagraphs(xml)).toEqual(['1. code sample', 'Nested quote', 'Outside the step', 'Outside the quote']);
-    expect(paragraphIndent(xml, '1. code sample')).toBe(720);
-    expect(paragraphIndent(xml, 'Nested quote')).toBe(1080);
-    expect(paragraphIndent(xml, 'Outside the step')).toBe(720);
+    expect(paragraphIndent(xml, '1. code sample')).toBe(200);
+    expect(paragraphIndent(xml, 'Nested quote')).toBe(400);
+    expect(paragraphIndent(xml, 'Outside the step')).toBe(200);
     expect(paragraphIndent(xml, 'Outside the quote')).toBeNull();
   });
 
@@ -281,8 +281,8 @@ describe('Word lists inside blockquotes', () => {
       '> 10. Next step', '>', '>     continuation',
     ].join('\n'));
     expect(wordParagraphs(xml)).toEqual(['9. >literal', '10. Next step', 'continuation']);
-    expect(paragraphIndent(xml, '10. Next step')).toBe(720);
-    expect(paragraphIndent(xml, 'continuation')).toBe(1080);
+    expect(paragraphIndent(xml, '10. Next step')).toBe(200);
+    expect(paragraphIndent(xml, 'continuation')).toBe(400);
   });
 
   it('keeps the parser value of multiline inline code inside a quote', async () => {
@@ -295,7 +295,7 @@ describe('Word lists inside blockquotes', () => {
   it('keeps an escaped chevron literal in a nested quote', async () => {
     const xml = await markdownXml(['> Simple', '> > \\> Literal', '', 'Outside'].join('\n'));
     expect(wordParagraphs(xml)).toEqual(['Simple', '> Literal', 'Outside']);
-    expect(paragraphIndent(xml, 'Simple')).toBe(720);
-    expect(paragraphIndent(xml, '> Literal')).toBe(1080);
+    expect(paragraphIndent(xml, 'Simple')).toBe(200);
+    expect(paragraphIndent(xml, '> Literal')).toBe(400);
   });
 });
