@@ -37,6 +37,7 @@ import { getExportContent } from "@/utils/exportContent";
 import { findPointSection, outlinePointText } from '@/utils/outlineDnd';
 import { canMoveOutlinePoint, canMoveOutlineSketch, lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
+import { PAGE_SIDE } from '@/utils/phoneWidth';
 import { readPlanText } from '@/utils/planTextStorage';
 import { awaitWriteOperation, type WriteOperation } from "@/utils/recoverableWrite";
 import { captureOutlineSketchLanding, resolveOutlineSketchLanding, scratchMoveKey, type ScratchMoveReceipt } from '@/utils/scratchMoveUndo';
@@ -208,7 +209,7 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
   // the other one fresh, as the swap did.
   return <OutlineWriteRecovery key={`${owner}:${sermonId}`} owner={owner} sermonId={sermonId} {...outline}>
     <OutlineTitleDraftScope owner={owner} resource={outlineTitleDraftResource('sermons', sermonId)}>
-      <div className="mx-4 mb-4 empty:hidden"><OutlineTitleDraftNotices /></div>
+      <div className={`${PAGE_SIDE[4]} mb-4 empty:hidden`}><OutlineTitleDraftNotices /></div>
       {awaitingChoice && (
         <p ref={choiceNotice} role="status" className="mx-4 mb-2 text-sm font-medium">{t('structure.answerBeforeEditing')}</p>
       )}
@@ -993,7 +994,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   }
 
   if (error) {
-    return <div role="alert" className="space-y-3 p-4">
+    return <div role="alert" className={`space-y-3 py-4 ${PAGE_SIDE[4]}`}>
       <p className="text-red-500">{t('errors.fetchSermonStructureError')}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={retry} className="rounded-lg bg-blue-600 px-4 py-2 text-white">{t('buttons.retry')}</button>
@@ -1003,7 +1004,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   }
 
   if (!sermon) {
-    return <div className="p-4">{isClient ? t('structure.sermonNotFound') : "Sermon not found"}</div>;
+    return <div className={`py-4 ${PAGE_SIDE[4]}`}>{isClient ? t('structure.sermonNotFound') : "Sermon not found"}</div>;
   }
 
   return (

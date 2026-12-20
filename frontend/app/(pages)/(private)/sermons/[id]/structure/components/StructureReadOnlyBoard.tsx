@@ -9,6 +9,7 @@ import { TRANSLATION_STRUCTURE_UNASSIGNED_THOUGHTS } from "@/components/column/c
 import { getPlaceholderColors, getSectionBorderColor, getSectionHeaderBgStyle } from "@/components/column/utils";
 import { NodeSketches } from "@/components/sermon/scratch/PlacedSketches";
 import { getCardClassName } from "@/components/SortableItem";
+import { WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { structureBodyPaddingClass, structurePointHeaderPaddingClass, structureSubPointInsetClass } from "@/utils/structureBoardLayout";
 import { buildSubPointRenderableEntries } from "@/utils/subPoints";
 import { UI_COLORS } from "@/utils/themeColors";
@@ -94,7 +95,7 @@ function SectionColumn({ id, title, items, points, headerColor }: {
         ))}
         {loose.length > 0 && points.length > 0 && (
           <div className={`border-t ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} pt-6`}>
-            <h3 className={`mb-4 text-sm font-medium ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText}`}>
+            <h3 className={`mb-4 ${WORDS_IN_OUTER_FRAME} text-sm font-medium ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText}`}>
               {t(TRANSLATION_STRUCTURE_UNASSIGNED_THOUGHTS)} ({loose.length})
             </h3>
           </div>

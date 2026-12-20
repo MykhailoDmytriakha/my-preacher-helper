@@ -18,6 +18,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { conflictSafeUpdate, isStaleWriteError } from '@/services/conflictSafeUpdate.client';
 import { pendingOutboxConflicts, recordOutboxRecoveryRefusal } from '@/services/outboxReplay.client';
 import { listOutbox, markOutboxConflicted, removeFromOutbox, type OutboxEntry } from '@/services/writeOutbox.client';
+import { BOX_IN_CARD } from '@/utils/phoneWidth';
 import { useTranslation } from '@locales/useTranslation';
 
 const SAVE_ERROR_KEY = 'common.saveError';
@@ -228,7 +229,7 @@ function LegacyConflictBanner() {
           <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">
             {t('freshness.deletedElsewhereBody')}
           </p>
-          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-white/70 px-3 py-2 text-gray-900 dark:bg-gray-900/40 dark:text-gray-100">
+          <pre className={`mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-white/70 ${BOX_IN_CARD[3]} py-2 text-gray-900 dark:bg-gray-900/40 dark:text-gray-100`}>
             {recoverableText || t(CONFLICT_PENDING_LABEL_KEY)}
           </pre>
           <div className="mt-3 flex flex-wrap gap-2">

@@ -9,6 +9,7 @@ import { MonthlyPreachEntry } from "@/components/calendar/calendarAnalytics";
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { formatDay, formatMonthName } from '@/utils/appLocale';
+import { CARD_SIDE, INNER_FRAME_SIDE, OUTER_FRAME_SIDE } from '@/utils/phoneWidth';
 import { useTranslation } from "@locales/useTranslation";
 
 interface MonthlySermonsModalProps {
@@ -57,7 +58,7 @@ export default function MonthlySermonsModal({
                 data-testid="monthly-sermons-modal"
                 className="bg-white dark:bg-gray-800 rounded-2xl w-full max-w-2xl shadow-2xl border border-gray-100 dark:border-gray-700"
             >
-                <div className="flex justify-between items-center p-6 border-b border-gray-100 dark:border-gray-700">
+                <div className={`flex justify-between items-center py-6 ${CARD_SIDE[6]} border-b border-gray-100 dark:border-gray-700`}>
                     <div>
                         <h2 id="calendar-month-modal-title" className="text-xl font-bold text-gray-900 dark:text-gray-100">
                             {modalTitle}
@@ -73,7 +74,7 @@ export default function MonthlySermonsModal({
                     </button>
                 </div>
 
-                <div className="p-6">
+                <div className={`py-6 ${OUTER_FRAME_SIDE[6]}`}>
                     {entries.length === 0 ? (
                         <div className="text-sm text-gray-500 dark:text-gray-400 italic text-center py-8">
                             {t('calendar.analytics.monthModalEmpty', { defaultValue: 'No sermons for this month yet' })}
@@ -88,7 +89,7 @@ export default function MonthlySermonsModal({
                                 return (
                                     <div
                                         key={`${sermon.id}-${preachDate.id}`}
-                                        className="rounded-xl border border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 shadow-sm"
+                                        className={`rounded-xl border border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800 py-4 ${INNER_FRAME_SIDE[4]} shadow-sm`}
                                     >
                                         <div className="flex items-start justify-between gap-3">
                                             <Link

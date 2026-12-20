@@ -11,6 +11,7 @@ import { useStudyNoteDirectory } from '@/hooks/useSermonNoteLinks';
 import { resolveAppLocale } from '@/utils/appLocale';
 import { formatDateOnly } from '@/utils/dateFormatter';
 import { listReadState } from '@/utils/listReadState';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { formatScriptureReference } from '@/utils/scriptureReference';
 import { compareById, timeOrZero } from '@/utils/sortHelpers';
 import { matchesStudyNoteQuery, studyNoteOwnName } from '@/utils/studyNoteUtils';
@@ -172,7 +173,7 @@ export default function SourceNotePickerModal({
         className="flex h-full w-full flex-col overflow-hidden border-gray-200/70 bg-white shadow-2xl ring-1 ring-gray-100/80 dark:border-gray-800 dark:bg-gray-900 dark:ring-gray-800 sm:h-auto sm:max-h-[85vh] sm:max-w-2xl sm:rounded-2xl sm:border"
       >
         <div className={`h-1 w-full shrink-0 ${SOURCE_NOTE_COLORS.dialogAccentBar}`} />
-        <div className="flex flex-1 flex-col overflow-hidden p-5 sm:p-7">
+        <div className={`flex flex-1 flex-col overflow-hidden py-5 sm:py-7 ${CARD_SIDE[7]}`}>
           <div className="mb-4 flex items-start justify-between gap-4">
             <div className="min-w-0">
               <p

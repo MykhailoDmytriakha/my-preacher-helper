@@ -68,6 +68,7 @@ import { sectionDisplayLabel, findSectionById } from '@/utils/markdownSections';
 import { findNoteDraftCopies } from '@/utils/newNoteDrafts';
 import { noteReadingBlockAtLine, type NoteReadingStart } from '@/utils/noteReadingAnchor';
 import { carriesTags, otherNotesPerTag, readTagLens, withTagLens } from '@/utils/noteTagUsage';
+import { PAGE_SIDE } from '@/utils/phoneWidth';
 import { awaitAcceptance } from '@/utils/recoverableWrite';
 import { formatScriptureReference, studyNoteSearchText } from '@/utils/scriptureReference';
 import { sameScriptureReference, withNoteReferenceBibles } from '@/utils/scriptureReferenceNumbering';
@@ -1574,7 +1575,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
         if (!unsavedRecovery) return <NoteDetailSkeleton backControl={
             <button type="button" onClick={handleBack} className="font-semibold text-emerald-700 dark:text-emerald-300">{t('common.back')}</button>
         } />;
-        return <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6" data-page-loading={unsavedRecovery ? undefined : ''}>
+        return <div className={`mx-auto max-w-3xl space-y-5 py-4 sm:py-6 ${PAGE_SIDE[6]}`} data-page-loading={unsavedRecovery ? undefined : ''}>
             <button type="button" onClick={handleBack} className="font-semibold text-emerald-700 dark:text-emerald-300">{t('common.back')}</button>
             <div role="status" className="flex items-center gap-2">
                 <ArrowPathIcon className="h-5 w-5 animate-spin text-emerald-600" aria-hidden />

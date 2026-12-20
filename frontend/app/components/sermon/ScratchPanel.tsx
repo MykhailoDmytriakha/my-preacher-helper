@@ -18,6 +18,7 @@ import { transcribeThoughtAudio } from "@/services/thought.service";
 import { sayFailure } from '@/utils/actionFailureMessage';
 import { buildRecordingFilename, downloadBlobToDevice } from "@/utils/audioFormatUtils";
 import { newClientId } from '@/utils/clientId';
+import { BOARD_EDGE, INNER_FRAME_SIDE } from '@/utils/phoneWidth';
 import { outlineNoteSketches } from '@/utils/scratchPlacement';
 import { useTranslation } from "@locales/useTranslation";
 
@@ -344,9 +345,10 @@ export default function ScratchPanel({
   const renderManualCaptureForm = () => (
     <div className={`grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${isManualCaptureOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
       inert={!isManualCaptureOpen} aria-hidden={!isManualCaptureOpen || undefined}>
-      <div className="min-h-0 overflow-hidden">
+      {/* The step out stands on the box that clips: on the form itself it would lose its side lines. */}
+      <div className={`min-h-0 overflow-hidden ${BOARD_EDGE}`}>
       <form
-        className="mt-2 rounded-xl border border-violet-300 bg-violet-50/60 p-3 dark:border-violet-500 dark:bg-violet-600/[0.07]"
+        className={`mt-2 rounded-xl border border-violet-300 bg-violet-50/60 py-3 ${INNER_FRAME_SIDE[3]} dark:border-violet-500 dark:bg-violet-600/[0.07]`}
         onSubmit={(event) => { event.preventDefault(); void handleManualSubmit(); }}
       >
         <label htmlFor="scratch-manual-note-input" className="sr-only">{t(MANUAL_INPUT_LABEL_KEY)}</label>

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { LiveTextInput } from '@/components/ui/LiveTextInput';
 import { usePreparationFieldOpening } from '@/hooks/usePreparationFieldOpening';
+import { BOX_OF_BOXES } from '@/utils/phoneWidth';
 import { UI_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -30,7 +31,7 @@ export function PreparationPlanList({ binding, kind }: { binding?: PreparationPl
     if (index < 0 || target < 0 || target >= current.length) return current;
     const next = [...current]; [next[index], next[target]] = [next[target], next[index]]; return next;
   }, { homileticMove: { list: kind, rowId: id } });
-  return <fieldset className={`min-w-0 p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder}`} disabled={!binding?.ready}>
+  return <fieldset className={`min-w-0 py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder}`} disabled={!binding?.ready}>
     <div className="flex items-center justify-between mb-2">
       <label className="text-xs font-medium">{t(`${prefix}.label`)}</label>
       <button type="button" onClick={() => { const id = genId(); edit(current => [...current, { id, title: '' }]); }}

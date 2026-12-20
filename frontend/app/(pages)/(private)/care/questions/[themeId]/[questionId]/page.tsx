@@ -24,6 +24,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { useHardQuestions } from '@/hooks/useHardQuestions';
 import { isWaiting, placeOf, readQuestion } from '@/utils/hardQuestions';
 import { sortByRank } from '@/utils/listRank';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { useTranslation } from '@locales/useTranslation';
 
 import '@locales/i18n';
@@ -209,7 +210,7 @@ function QuestionWorkspace({ questionId }: { questionId: string }) {
       ) : (
         <div className="mt-6 flex flex-col gap-10">
           {waiting && (
-            <section className="rounded-2xl border border-dashed border-gray-300 p-5 dark:border-gray-700">
+            <section className={`rounded-2xl border border-dashed border-gray-300 py-5 ${CARD_SIDE[5]} dark:border-gray-700`}>
               <p className="text-[15px] leading-relaxed text-gray-700 dark:text-gray-300">{t('hardQuestions.question.noAnswer')}</p>
               <button type="button" onClick={() => setEditing(true)} disabled={document.readOnly} className={`${PRIMARY_BUTTON} mt-4`}>
                 {t('hardQuestions.question.startAnswer')}
@@ -218,7 +219,7 @@ function QuestionWorkspace({ questionId }: { questionId: string }) {
           )}
 
           {question.short && (
-            <section aria-labelledby="hq-short" className="rounded-2xl border border-gray-200 bg-gray-50 px-5 py-4 dark:border-gray-700/80 dark:bg-gray-800/50">
+            <section aria-labelledby="hq-short" className={`rounded-2xl border border-gray-200 bg-gray-50 ${CARD_SIDE[5]} py-4 dark:border-gray-700/80 dark:bg-gray-800/50`}>
               <h2 id="hq-short" className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('hardQuestions.question.short')}</h2>
               <MarkdownDisplay content={question.short} className="mt-1.5 text-[16px] leading-relaxed text-gray-900 dark:text-gray-50" />
             </section>

@@ -10,6 +10,7 @@ import { DataEngineProvider } from '@/data-engine/react.client';
 import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
 
 import { documentEngineHarness } from '../../test-utils/documentEngineHarness';
+import { PHONE_SIDE_LIMIT, pageSideSpace } from '../../test-utils/phoneWidth';
 
 import type { Sermon } from '@/models/models';
 
@@ -131,6 +132,16 @@ describe('the fullness map on the hand-written plan', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'plan.timer.skip' })[0]);
     await waitFor(() => expect(within(timer).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '9'));
     expect(screen.getByRole('progressbar', { name: 'plan.progress.introduction' })).toHaveAttribute('aria-valuenow', '100');
+  });
+
+  it('stands in the margin of a phone, beside the plan, and the plan has its width', async () => {
+    await renderPage();
+
+    const text = await screen.findByText('Warriors, marksmen, craftsmen');
+    expect(pageSideSpace(text)).toBeLessThanOrEqual(PHONE_SIDE_LIMIT);
+    // 1px + 6px: inside the 8px between the edge of the window and the sections (`BOARD_EDGE`).
+    expect(screen.getByTestId('plan-progress-map')).toHaveClass('left-px', 'sm:left-4');
+    markers().forEach(marker => expect(marker).toHaveClass('w-1.5', 'sm:w-3', 'h-3'));
   });
 
   it('shows one marker per outline point', async () => {

@@ -14,6 +14,7 @@ import { DataEngineProvider } from '@/data-engine/react.client';
 
 import { documentEngineHarness } from '../../test-utils/documentEngineHarness';
 import { TestProviders } from '../../test-utils/test-providers';
+import { PHONE_SIDE_LIMIT, pageSideSpace, sideSpace } from '../../test-utils/phoneWidth';
 
 /** The engine-only data hook always hands the page `retry` and `syncFromEngine`; the shared stand-in predates them. */
 const createMockHookReturn = (...args: Parameters<typeof baseHookReturn>) => ({
@@ -252,31 +253,6 @@ describe('Structure Page', () => {
   });
 
   describe('The width a thought gets', () => {
-    /**
-     * Side space the board takes on ONE side of a thought's text, read from the classes between the text and the page's
-     * root (jsdom lays nothing out). `sm` adds the classes a window from 640px up obeys.
-     */
-    const sideSpace = (text: HTMLElement, width: 'phone' | 'sm') => {
-      const space = { px: 0, border: 0 };
-      for (let node: HTMLElement | null = text; node && node.id !== 'shell'; node = node.parentElement) {
-        const classes = Array.from(node.classList);
-        // The first pattern that a class answers; a class behind `sm:` wins over any class without it.
-        const value = (...names: string[]) => (width === 'sm' ? ['sm:', ''] : ['']).flatMap(prefix => names.map(name => prefix + name))
-          .map(name => classes.find(item => item.startsWith(name) && /^[\d.]+(rem\])?$/.test(item.slice(name.length)))?.slice(name.length))
-          .find(found => found !== undefined);
-        // A side class this reader does not know would take width unseen: name it instead.
-        const unread = classes.filter(item => /^(sm:)?-?[pm][xlrse]?-/.test(item)
-          && !/^(sm:)?(-?mx|px|p)-[\d.]+$/.test(item) && item !== 'px-[var(--point-lane-padding)]');
-        if (unread.length) throw new Error(`side space not read: ${unread.join(' ')}`);
-        const lane = value('[--point-lane-padding:');
-        space.px += lane ? parseFloat(lane) * 16 : Number(value('px-', 'p-') ?? 0) * 4;
-        const outward = classes.some(item => item.startsWith('-mx-')) && !(width === 'sm' && classes.includes('sm:mx-0'));
-        if (outward) space.px -= Number(value('-mx-') ?? 0) * 4;
-        space.border += classes.includes('border-2') ? 2 : classes.includes('border') ? 1 : 0;
-      }
-      return space;
-    };
-
     it('gives a phone the empty space around the frames, keeps every frame, and leaves wider windows as they were', async () => {
       const sermon = createMockSermon({
         thoughts: [createMockThought({ id: 't1', text: 'Thought 1', tags: ['intro'], outlinePointId: 'op1' })],
@@ -290,12 +266,18 @@ describe('Structure Page', () => {
       render(<div id="shell"><StructureOnEngine /></div>);
       const text = await screen.findByText('Thought 1');
 
-      // The three frames a thought is dropped by: the section and the point (2px each), the card (1px).
-      expect(sideSpace(text, 'phone').border).toBe(5);
+      const shell = document.getElementById('shell');
+      // The three frames a thought is dropped by stay: the section, the point, the card.
+      const frames: string[] = [];
+      for (let node: HTMLElement | null = text; node && node !== shell; node = node.parentElement) {
+        frames.push(...Array.from(node.classList).filter(item => item === 'border' || item === 'border-2'));
+      }
+      expect(frames).toEqual(['border', 'border-2', 'border-2']);
       // 4 (section) + 4 (point) + 8 (card), with the board standing 8px into the shell's own 16px margin.
-      expect(sideSpace(text, 'phone').px).toBe(8);
+      expect(sideSpace(text, 'phone', shell)).toBe(8);
+      expect(pageSideSpace(text, 'phone', shell)).toBeLessThanOrEqual(PHONE_SIDE_LIMIT);
       // From 640px: the page's 16, the section's 16, the point's 16 and the card's 20.
-      expect(sideSpace(text, 'sm')).toEqual({ px: 68, border: 5 });
+      expect(sideSpace(text, 'sm', shell)).toBe(68);
     });
   });
 

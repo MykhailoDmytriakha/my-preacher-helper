@@ -21,6 +21,7 @@ import { isStaleWriteError } from '@/services/conflictSafeUpdate.client';
 import { PLAN_TEMPLATE_AGGREGATE } from '@/services/planTemplates.client';
 import { newClientId } from '@/utils/clientId';
 import { listReadState } from '@/utils/listReadState';
+import { FRAMES_IN_CARD, OUTER_FRAME_SIDE } from '@/utils/phoneWidth';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { validTemplateConflict } from '@/utils/refusedDraftPayloads';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -435,7 +436,7 @@ const PlanTemplatesSection: React.FC<PlanTemplatesSectionProps> = ({ user, reque
         <p role="status" className={`text-sm ${NEUTRAL_CAPTION}`}>{t('settings.loading')}</p>
       ) : <ListReadFeedback state={readState} />}
       {readState === 'ready' && !templates.length && <p className={`text-sm ${NEUTRAL_CAPTION}`}>{t('planTemplates.empty')}</p>}
-      <ul className="space-y-2 empty:hidden">
+      <ul className={`space-y-2 empty:hidden ${FRAMES_IN_CARD}`}>
           {rowIds.map(id => {
             const tpl = templatesById.get(id);
             const resource = outlineTitleDraftResource('planTemplates', id);
@@ -519,7 +520,7 @@ const PlanTemplatesSection: React.FC<PlanTemplatesSectionProps> = ({ user, reque
                       restore: (value: string) => submitName(opening, value) }} />
                 </div>}
                 {isExpanded && (
-                  <div className="border-t border-gray-200 dark:border-gray-700 p-3">
+                  <div className={`border-t border-gray-200 dark:border-gray-700 py-3 ${OUTER_FRAME_SIDE[3]}`}>
                     <TemplateOutlineEditor key={`${user?.uid}:${tpl.id}`} ref={inlineEditor}
                       templateId={tpl.id} disabled={transitioning || deleting} />
                   </div>

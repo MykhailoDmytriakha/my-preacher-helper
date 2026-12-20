@@ -13,6 +13,7 @@ import { planDataCommand } from '@/data-engine/serverRelations';
 import { DataEngineProvider } from '@/data-engine/react.client';
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
 import { documentEngineHarness, settleEngine } from '../../test-utils/documentEngineHarness';
+import { PHONE_SIDE_LIMIT, pageSideSpace } from '../../test-utils/phoneWidth';
 
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
 jest.mock('@/hooks/useStickyOffsets', () => ({
@@ -312,6 +313,15 @@ describe('GroupDetailPage', () => {
 
     expect(await screen.findByText('recordAvailability.notFound')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Delete group' })).not.toBeInTheDocument();
+  });
+
+  it('gives a block of the meeting its width on a phone, though its frame stands in a card', async () => {
+    setupGroupPage();
+    await screen.findByDisplayValue('Family Group');
+
+    const row = document.querySelector('[class*="rounded-xl"][class*="cursor-pointer"]');
+    expect(row).not.toBeNull();
+    expect(pageSideSpace(row!)).toBeLessThanOrEqual(PHONE_SIDE_LIMIT);
   });
 
   it('populates meeting date fields from group data', async () => {

@@ -13,6 +13,7 @@ import { Volume2 } from 'lucide-react';
 import React, { useState, useCallback } from 'react';
 
 import { useModalLayer } from '@/hooks/useModalLayer';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -60,7 +61,7 @@ export default function AudioExportModal({
             {...layer}
             role="dialog"
             aria-modal="true"
-            className="fixed inset-0 z-[100] flex items-center justify-center overscroll-contain bg-black/50 p-3 backdrop-blur-sm sm:p-4"
+            className="fixed inset-0 z-[100] flex items-center justify-center overscroll-contain bg-black/50 p-2 backdrop-blur-sm sm:p-4"
             onClick={handleClose}
             data-testid="modal-overlay"
         >
@@ -72,7 +73,7 @@ export default function AudioExportModal({
                 <div className="h-1 w-full flex-shrink-0 bg-gradient-to-r from-orange-500 via-amber-500 to-orange-600" />
 
                 {/* Header */}
-                <div className="flex flex-shrink-0 items-center justify-between border-b border-gray-100 px-6 py-4 dark:border-gray-800">
+                <div className={`flex flex-shrink-0 items-center justify-between border-b border-gray-100 ${CARD_SIDE[6]} py-4 dark:border-gray-800`}>
                     <div className="flex items-center gap-3">
                         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-100 dark:bg-orange-900/30">
                             <Volume2 className="h-5 w-5 text-orange-600 dark:text-orange-400" />
@@ -125,7 +126,7 @@ export default function AudioExportModal({
                 </div>
 
                 {/* Working surface */}
-                <div className="min-h-0 flex-1 overflow-hidden p-6">
+                <div className={`min-h-0 flex-1 overflow-hidden py-6 ${CARD_SIDE[6]}`}>
                     <StepByStepWizard
                         sermonId={sermonId}
                         sermonTitle={sermonTitle}

@@ -11,6 +11,7 @@ import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Plan, Sermon, SermonPoint, Thought } from "@/models/models";
+import { BOARD_EDGE, INNER_FRAME_SIDE, LEVEL_INDENT, OUTER_FRAME_SIDE, WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { formatLegacyPlanHeadings } from "@/utils/planHierarchy";
 import { legacyPlanCellFormatter, legacySectionText, readPlanText } from "@/utils/planText";
 import { buildSubPointRenderableEntries } from "@/utils/subPoints";
@@ -201,7 +202,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
   return (
     <Card
       ref={ref}
-      className={`h-full p-4 border bg-white dark:bg-gray-800 ${sectionToneClasses.border}`}
+      className={`h-full py-4 ${INNER_FRAME_SIDE[4]} border bg-white dark:bg-gray-800 ${sectionToneClasses.border}`}
     >
       <h3 className={`font-semibold text-lg mb-2 ${sectionToneClasses.text} flex justify-between items-center`}>
         {outlinePoint.text}
@@ -270,7 +271,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
                     {renderThought(entry.item)}
                   </div>
                 ) : (
-                  <div key={entry.subPoint.id} className="mt-3 ml-3 border-l-2 border-gray-200 dark:border-gray-600 pl-4">
+                  <div key={entry.subPoint.id} className={`mt-3 ${LEVEL_INDENT} border-l-2 border-gray-200 dark:border-gray-600`}>
                     <h4 className="text-base font-semibold text-gray-600 dark:text-gray-300 mb-1">{entry.subPoint.text}</h4>
                     {entry.items.length > 0 ? (
                       <div className="ml-2 text-base">
@@ -376,7 +377,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
     <div
       ref={ref}
       key={outlinePoint.id}
-      className="h-full bg-white dark:bg-gray-800 border rounded-lg p-4 shadow-sm"
+      className={`h-full bg-white dark:bg-gray-800 border rounded-lg py-4 ${INNER_FRAME_SIDE[4]} shadow-sm`}
     >
       <h3 className={`font-semibold text-lg mb-2 ${sectionToneClasses.text} flex justify-between items-center gap-2`}>
         <span className="min-w-0">
@@ -407,7 +408,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
           return (
             <div
               key={node.id}
-              className={node.kind === "subPoint" ? `ml-3 border-l-2 pl-4 ${sectionToneClasses.border}` : ""}
+              className={node.kind === "subPoint" ? `${LEVEL_INDENT} border-l-2 ${sectionToneClasses.border}` : ""}
             >
               {node.kind === "subPoint" && (
                 <h4 className={`mb-1 flex items-baseline gap-2 text-base font-semibold ${sectionToneClasses.text}`}>
@@ -438,7 +439,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
                   data-testid="plan-point-preview-surface"
                   className="relative overflow-visible rounded-md border border-gray-200 bg-gray-50/70 text-base dark:border-gray-700/70 dark:bg-gray-900/20"
                 >
-                  <div className="plan-cell-reading flow-root p-4">
+                  <div className={`plan-cell-reading flow-root py-4 ${INNER_FRAME_SIDE[4]}`}>
                     {!readOnly && <PlanCellEditToggle editing={false} className="float-right -mr-2 -mt-2 ml-2"
                       takeFocus={switchedId === node.id} onToggle={() => toggleCell(node.id)} />}
                     <MarkdownRenderer markdown={formatCell(node.id, nodeContent) || noContentText} section={sectionKey} />
@@ -492,7 +493,7 @@ const PlanSectionColumns = ({
   return (
     <div
       data-testid={`${sectionKey}-interleaved-section`}
-      className={`lg:col-span-2 rounded-lg overflow-hidden border ${sectionToneClasses.surface} p-3`}
+      className={`lg:col-span-2 rounded-lg overflow-hidden break-words border ${sectionToneClasses.surface} py-3 ${OUTER_FRAME_SIDE[3]}`}
     >
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {points.map((outlinePoint, pointIndex) => (
@@ -519,7 +520,7 @@ const PlanSectionColumns = ({
         ))}
       </div>
       {points.length === 0 && (
-        <p className="text-gray-500 mt-2">{t(TRANSLATION_KEYS.PLAN.NO_SERMON_POINTS)}</p>
+        <p className={`mt-2 ${WORDS_IN_OUTER_FRAME} text-gray-500`}>{t(TRANSLATION_KEYS.PLAN.NO_SERMON_POINTS)}</p>
       )}
     </div>
   );
@@ -730,7 +731,7 @@ export default function PlanMainLayout({
           filledPointIds={savedSermonPoints}
         />
         <PlanMarkdownGlobalStyles variant="main" />
-        <div className="w-full">
+        <div className={`${BOARD_EDGE}`}>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <PlanSectionBlock
               sectionKey={SECTION_NAMES.INTRODUCTION}

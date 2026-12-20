@@ -5,6 +5,7 @@ import React from 'react';
 
 import '@locales/i18n';
 
+import { BOX_IN_CARD, BOX_OF_BOXES } from '@/utils/phoneWidth';
 import { UI_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -24,7 +25,7 @@ const MainIdeaStepContent: React.FC<MainIdeaStepContentProps> = ({ contextIdea, 
   return (
     <div className="space-y-3">
       {/* Context main idea */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <BookText className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.mainIdea.contextIdea.title')}</h4>
@@ -37,7 +38,7 @@ const MainIdeaStepContent: React.FC<MainIdeaStepContentProps> = ({ contextIdea, 
       </div>
 
       {/* Text main idea */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <Lightbulb className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.mainIdea.textIdea.title')}</h4>
@@ -50,7 +51,7 @@ const MainIdeaStepContent: React.FC<MainIdeaStepContentProps> = ({ contextIdea, 
         {textIdea && <PreparationTextarea binding={textIdea} placeholder={t('wizard.steps.mainIdea.textIdea.placeholder')} />}
         
         {/* Note moved inside text main idea section */}
-        <div className={`mt-3 p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+        <div className={`mt-3 py-3 ${BOX_IN_CARD[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
           <div className="flex items-center gap-2 mb-1">
             <h5 className="text-sm font-semibold">{t('wizard.steps.mainIdea.note.title')}</h5>
           </div>
@@ -61,7 +62,7 @@ const MainIdeaStepContent: React.FC<MainIdeaStepContentProps> = ({ contextIdea, 
       </div>
 
       {/* Argumentation */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <ListChecks className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.mainIdea.argumentation.title')}</h4>

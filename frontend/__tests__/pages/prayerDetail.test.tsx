@@ -4,6 +4,7 @@ import React from 'react';
 import PrayerDetailPage from '@/(pages)/(private)/prayers/[id]/page';
 import { awaitAcceptance, persistedWrite } from '@/utils/recoverableWrite';
 import '@testing-library/jest-dom';
+import { PHONE_SIDE_LIMIT, pageSideSpace } from '../../test-utils/phoneWidth';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -219,6 +220,15 @@ describe('PrayerDetailPage', () => {
   });
 
   // Case 2026-10-12-block-diagram, L8: a reference in a prayer opens its verse, as in a note or a group.
+  it('adds no second margin on a phone: the words of a prayer stand in the page\'s margin and their card', () => {
+    const withWords = { ...activePrayer, description: 'A long description of the need' };
+    mockUsePrayerDetail.mockReturnValue({ prayer: withWords, isLoading: false });
+    mockUsePrayerRequests.mockReturnValue({ ...mockUsePrayerRequests(), prayerRequests: [withWords] });
+    render(<PrayerDetailPage />);
+
+    expect(pageSideSpace(screen.getByText('A long description of the need'))).toBeLessThanOrEqual(PHONE_SIDE_LIMIT);
+  });
+
   it('makes a reference in the prayer, its answer and its updates a link to the verse', () => {
     const withVerses = {
       ...activePrayer,

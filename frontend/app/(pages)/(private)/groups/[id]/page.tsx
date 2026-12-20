@@ -68,6 +68,7 @@ import {
   removeFlowItem,
 } from '@/utils/groupFlow';
 import { observeRejection } from '@/utils/observeRejection';
+import { CARD_SIDE, FRAMES_IN_CARD } from '@/utils/phoneWidth';
 import { getSeriesForRef } from '@/utils/seriesMembership';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -290,7 +291,7 @@ function GroupDetailView({ editor }: { editor: GroupPageEditor }) {
   return (
     <section className="space-y-6">
       {feedback}
-      <header className="rounded-3xl border border-gray-200/70 bg-gradient-to-br from-emerald-600/10 via-cyan-600/10 to-blue-600/10 p-6 shadow-sm dark:border-gray-800 dark:from-emerald-500/10 dark:via-cyan-500/10 dark:to-blue-500/10">
+      <header className={`rounded-3xl border border-gray-200/70 bg-gradient-to-br from-emerald-600/10 via-cyan-600/10 to-blue-600/10 py-6 ${CARD_SIDE[6]} shadow-sm dark:border-gray-800 dark:from-emerald-500/10 dark:via-cyan-500/10 dark:to-blue-500/10`}>
         <div className="mb-5 flex items-center justify-between">
           <button
             onClick={() => router.push('/groups')}
@@ -449,7 +450,7 @@ function GroupDetailView({ editor }: { editor: GroupPageEditor }) {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
         <div className="space-y-6">
           {/* Unified Flow List */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+          <div className={`rounded-2xl border border-gray-200 bg-white py-5 ${CARD_SIDE[5]} shadow-sm dark:border-gray-800 dark:bg-gray-900`}>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
@@ -469,7 +470,7 @@ function GroupDetailView({ editor }: { editor: GroupPageEditor }) {
               </div>
             </div>
 
-            <div className="space-y-2">
+            <div className={`space-y-2 ${FRAMES_IN_CARD}`}>
               <DndContext
                 accessibility={dndAccessibility}
                 sensors={sensors}

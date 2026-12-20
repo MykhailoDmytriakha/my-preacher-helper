@@ -38,6 +38,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { PRAYER_CORE_AGGREGATE, PRAYER_STATUS_AGGREGATE } from '@/services/prayerRequests.client';
 import { formatDay, formatDayTime, textLanguage } from '@/utils/appLocale';
 import { formatDateTimeForLocale } from '@/utils/dateFormatter';
+import { CARD_SIDE, PAGE_SIDE } from '@/utils/phoneWidth';
 import {
   announceIfPersisted,
   awaitWriteOperation,
@@ -200,7 +201,7 @@ export default function PrayerDetailPage() {
 
   if (loading || detailLoading) {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-6 space-y-4" data-page-loading="">
+      <div className={`max-w-2xl mx-auto ${PAGE_SIDE[4]} py-6 space-y-4`} data-page-loading="">
         <div className="h-8 w-32 bg-gray-100 dark:bg-gray-800 rounded animate-pulse" />
         <div className="h-24 bg-gray-100 dark:bg-gray-800 rounded-xl animate-pulse" />
         <div className="h-16 bg-gray-100 dark:bg-gray-800 rounded-xl animate-pulse" />
@@ -284,7 +285,7 @@ export default function PrayerDetailPage() {
   const prayerLanguage = textLanguage([prayer.title, prayer.description, prayer.answerText, ...(prayer.updates ?? []).map((update) => update.text)].filter(Boolean).join(' '));
   return (
     <ScriptureLinksInWindow writtenIn={prayerLanguage}>
-    <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
+    <div className={`max-w-2xl mx-auto break-words ${PAGE_SIDE[4]} py-6 space-y-6`}>
       {discardDialog}
       {/* A save was TURNED AWAY. The optimistic cache was rolled back to the server's
           truth, so this banner holds the only remaining copy of what was typed. */}
@@ -325,7 +326,7 @@ export default function PrayerDetailPage() {
       </Link>
 
       {/* Prayer card */}
-      <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-5 space-y-4">
+      <div className={`bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl py-5 ${CARD_SIDE[5]} space-y-4`}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-2">
             <PrayerStatusBadge status={prayer.status} />
@@ -449,7 +450,7 @@ export default function PrayerDetailPage() {
       {prayer.status === 'answered' && (
         <div
           id="prayer-focus-answer"
-          className="bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800/50 rounded-xl p-5 transition-shadow"
+          className={`bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800/50 rounded-xl py-5 ${CARD_SIDE[5]} transition-shadow`}
         >
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">

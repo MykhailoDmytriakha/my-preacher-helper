@@ -3,6 +3,7 @@ import React from "react";
 
 import { Sermon } from "@/models/models";
 import { sermonLanguage } from "@/utils/documentLanguage";
+import { CARD_SIDE, FULL_BLEED } from '@/utils/phoneWidth';
 
 import FullPlanContent from "./FullPlanContent";
 import PlanCopyButton from "./PlanCopyButton";
@@ -40,8 +41,8 @@ export default function PlanImmersiveView({
   return (
     <>
       <PlanMarkdownGlobalStyles variant="immersive" />
-      <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900" data-testid="sermon-plan-immersive-view">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-6 py-4">
+      <div className={`${FULL_BLEED} break-words min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900`} data-testid="sermon-plan-immersive-view">
+        <div className={`flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 ${CARD_SIDE[6]} py-4`}>
           <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
             <p className="text-lg font-semibold text-gray-900 dark:text-white">{sermon.title}</p>
             <p className="text-sm text-gray-500 dark:text-gray-400">{t("plan.pageTitle")}</p>
@@ -65,7 +66,7 @@ export default function PlanImmersiveView({
           </div>
         </div>
         <main className="flex-1 overflow-y-auto">
-          <div ref={immersiveContentRef} className="max-w-5xl mx-auto px-6 py-8">
+          <div ref={immersiveContentRef} className={`max-w-5xl mx-auto ${CARD_SIDE[6]} py-8`}>
             <FullPlanContent
               sermonWrittenIn={sermonLanguage(sermon)}
               sermonTitle={sermon.title}

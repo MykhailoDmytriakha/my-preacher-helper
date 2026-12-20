@@ -64,8 +64,9 @@ describe('Sermon detail container width', () => {
     expect(container.querySelector('.max-w-7xl')).toBeNull();
     expect(container.querySelector('.max-w-4xl')).toBeNull();
     // Page component itself should not add layout-level containers (provided by private layout)
+    // Whole classes, not parts of them: a box deep in a preparation step keeps its own `sm:px-4`.
     const hasPageLevelContainer = Array.from(container.querySelectorAll('div')).some((el) =>
-      el.className.includes('mx-auto') || el.className.includes('px-4') || el.className.includes('lg:px-8')
+      ['mx-auto', 'px-4', 'lg:px-8'].some((name) => el.classList.contains(name))
     );
     expect(hasPageLevelContainer).toBe(false);
   });

@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { RecordReadSummary } from '@/components/common/recordReadSummary';
+import { PAGE_SIDE } from '@/utils/phoneWidth';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { RecordReadNotice } from '@/components/common/recordReadSummary';
@@ -23,7 +24,7 @@ export function RecordUnavailable({ presence, checking = false, pageLoading = fa
   };
   // A read in flight has no absence verdict; retained words stay outside the placeholder.
   const pending = checking && presence?.kind !== 'absent' && presence?.kind !== 'deleting';
-  if (pending) return <section className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6" data-record-pending data-page-loading={pageLoading ? '' : undefined}>
+  if (pending) return <section className={`mx-auto w-full max-w-3xl space-y-5 py-4 sm:py-6 ${PAGE_SIDE[6]}`} data-record-pending data-page-loading={pageLoading ? '' : undefined}>
     <button type="button" onClick={onBack} className="font-semibold text-emerald-700 dark:text-emerald-300">{t('common.back')}</button>
     <p role="status" className="text-sm text-gray-600 dark:text-gray-300">{t('recordAvailability.checking')}</p>
     {pageLoading && loadingFallback}
@@ -31,7 +32,7 @@ export function RecordUnavailable({ presence, checking = false, pageLoading = fa
   </section>;
   const key = presence?.kind === 'absent' ? 'notFound'
     : presence?.kind === 'deleting' ? 'deleting' : 'notHereYet';
-  return <section className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6" data-record-unavailable>
+  return <section className={`mx-auto w-full max-w-3xl space-y-5 py-4 sm:py-6 ${PAGE_SIDE[6]}`} data-record-unavailable>
     <button type="button" onClick={onBack} className="font-semibold text-emerald-700 dark:text-emerald-300">{t('common.back')}</button>
     <div role="status" className="space-y-2 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
       <h1 className="text-xl font-semibold">{t(`recordAvailability.${key}`)}</h1>

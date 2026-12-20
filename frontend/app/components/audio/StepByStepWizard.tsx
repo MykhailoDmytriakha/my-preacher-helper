@@ -52,6 +52,7 @@ import { resolveAppLocale } from '@/utils/appLocale';
 import { CHUNKS_CHANGED, TTS_CHUNK_FAILED } from '@/utils/audioChunkIdentity';
 import { concatenateAudioBlobs } from '@/utils/audioConcat';
 import { getAuthenticatedRequestHeaders } from '@/utils/authenticatedRequest';
+import { INNER_FRAME_SIDE, STRIPED_FRAME_SIDE } from '@/utils/phoneWidth';
 import { getSortedThoughts } from '@/utils/sermonSorting';
 import { NEUTRAL_CAPTION, SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
@@ -866,7 +867,7 @@ export default function StepByStepWizard({
                 if (thoughts.length === 0) return null;
                 const theme = SERMON_SECTION_COLORS[section.colorKey as keyof typeof SERMON_SECTION_COLORS];
                 return thoughts.map(th => (
-                    <div key={`${section.id}-${th.id}`} className="relative flex gap-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                    <div key={`${section.id}-${th.id}`} className={`relative flex gap-3 rounded-xl border border-gray-100 bg-white py-4 ${STRIPED_FRAME_SIDE} shadow-sm dark:border-gray-800 dark:bg-gray-900`}>
                         <div className="absolute left-0 top-0 h-full w-1 rounded-l-xl" style={{ background: theme.base }} />
                         <div className="min-w-0 flex-1">
                             <div className="mb-1 flex items-center gap-2">
@@ -892,7 +893,7 @@ export default function StepByStepWizard({
                     return (
                     <div
                         key={chunk.index}
-                        className={`group relative flex gap-3 rounded-xl border p-4 shadow-sm transition ${isTransition ? 'border-orange-200 bg-orange-50 dark:border-orange-900/50 dark:bg-orange-900/20' : 'border-gray-100 bg-white dark:border-gray-800 dark:bg-gray-900'} ${editable ? 'cursor-pointer hover:border-orange-300 hover:shadow-md dark:hover:border-orange-700' : ''}`}
+                        className={`group relative flex gap-3 rounded-xl border py-4 ${STRIPED_FRAME_SIDE} shadow-sm transition ${isTransition ? 'border-orange-200 bg-orange-50 dark:border-orange-900/50 dark:bg-orange-900/20' : 'border-gray-100 bg-white dark:border-gray-800 dark:bg-gray-900'} ${editable ? 'cursor-pointer hover:border-orange-300 hover:shadow-md dark:hover:border-orange-700' : ''}`}
                         onClick={editable ? () => openChunk(chunk) : undefined}
                     >
                         <div className="absolute left-0 top-0 h-full w-1 rounded-l-xl" style={{ background: isTransition ? '#ea580c' : theme.base }} />
@@ -1086,7 +1087,7 @@ export default function StepByStepWizard({
                                             <span className={`text-xs font-bold uppercase tracking-wider ${theme.text} dark:${theme.darkText}`}>{section.label}</span>
                                             <span className={`ml-auto text-[10px] ${NEUTRAL_CAPTION}`}>{charCount} {charsLabel}</span>
                                         </div>
-                                        <div className="space-y-2.5 px-5 py-4">
+                                        <div className={`space-y-2.5 ${INNER_FRAME_SIDE[5]} py-4`}>
                                             {sectionChunks.map((c, i) => c.kind === 'transition' ? (
                                                 <p key={i} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm font-bold leading-relaxed text-orange-900 dark:border-orange-900/50 dark:bg-orange-900/20 dark:text-orange-200">
                                                     <span className="inline-flex items-center gap-1 rounded-full bg-orange-200/70 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-orange-700 dark:bg-orange-800/60 dark:text-orange-200"><Sparkles className="h-2.5 w-2.5" />{t('audioExport.transitionBadge', { defaultValue: 'Переход' })}</span>

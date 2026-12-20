@@ -14,6 +14,7 @@ import { useClipboard } from '@/hooks/useClipboard';
 import { useDiscardQuestion } from '@/hooks/useConfirm';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { refusalWords, sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { SpeechCorrectionConflict } from '@/hooks/usePreparedSpeech';
@@ -96,7 +97,7 @@ export default function ChunkEditorModal({
             onClick={requestClose}
         >
             <div
-                className="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-lg mx-4 p-6 max-h-[calc(100dvh-2rem)] overflow-y-auto"
+                className={`bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-lg mx-4 py-6 ${CARD_SIDE[6]} max-h-[calc(100dvh-2rem)] overflow-y-auto`}
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}

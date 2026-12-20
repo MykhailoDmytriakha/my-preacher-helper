@@ -6,6 +6,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Chip } from '@/components/ui/Chip';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { ScriptureReference } from '@/models/models';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { formatScriptureReference } from '@/utils/scriptureReference';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
@@ -118,7 +119,7 @@ export default function AnalysisConfirmationModal({
                 aria-labelledby="analysis-modal-title"
             >
                 {/* Header */}
-                <div className="flex items-center justify-between border-b border-gray-200 px-6 py-4 dark:border-gray-700 shrink-0">
+                <div className={`flex items-center justify-between border-b border-gray-200 ${CARD_SIDE[6]} py-4 dark:border-gray-700 shrink-0`}>
                     <div className="flex items-center gap-2 text-purple-600 dark:text-purple-400">
                         <CheckCircleIcon className="h-6 w-6" />
                         <h2 id="analysis-modal-title" className="text-lg font-semibold text-gray-900 dark:text-gray-50">
@@ -135,7 +136,7 @@ export default function AnalysisConfirmationModal({
                 </div>
 
                 {/* Content */}
-                <div className="px-6 py-5 overflow-y-auto space-y-4">
+                <div className={`${CARD_SIDE[6]} py-5 overflow-y-auto space-y-4`}>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
                         {t('studiesWorkspace.aiAnalyze.resultsDescMerge', { defaultValue: 'New items will be added to your note. Existing items are kept.' })}
                     </p>
@@ -272,7 +273,7 @@ export default function AnalysisConfirmationModal({
                 </div>
 
                 {/* Footer */}
-                <div className="border-t border-gray-200 bg-gray-50/50 px-6 py-4 dark:border-gray-700 dark:bg-gray-800/50 shrink-0 rounded-b-2xl">
+                <div className={`border-t border-gray-200 bg-gray-50/50 ${CARD_SIDE[6]} py-4 dark:border-gray-700 dark:bg-gray-800/50 shrink-0 rounded-b-2xl`}>
                     <div className="flex items-center justify-end gap-3">
                         <button
                             type="button"

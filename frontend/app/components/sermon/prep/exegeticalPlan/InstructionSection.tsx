@@ -3,6 +3,7 @@
 import { Info, ListTree, BookOpen } from 'lucide-react';
 import React from 'react';
 
+import { BOX_IN_CARD } from '@/utils/phoneWidth';
 import { useTranslation } from '@locales/useTranslation';
 
 import '@locales/i18n';
@@ -37,7 +38,7 @@ const InstructionSection: React.FC<InstructionSectionProps> = ({ isVisible, onTo
       </p>
 
       {isVisible && (
-        <div className="mt-3 p-3 rounded-md bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700">
+        <div className={`mt-3 py-3 ${BOX_IN_CARD[3]} rounded-md bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700`}>
           <p className="text-[11px] text-blue-600 dark:text-blue-400 mb-2">
             {t('wizard.steps.exegeticalPlan.simpleStudy.note')}
           </p>

@@ -16,6 +16,7 @@ import { draftKey, findDraftCopies, readDraft, saveDraft } from '@/utils/durable
 import '@testing-library/jest-dom';
 
 import { documentEngineHarness } from '../../test-utils/documentEngineHarness';
+import { PHONE_SIDE_LIMIT, pageSideSpace } from '../../test-utils/phoneWidth';
 
 import type { DocumentData, EngineMetadata } from '@/data-engine/types';
 
@@ -446,6 +447,15 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     // Restore original fetch after each test
     global.fetch = originalFetch;
     jest.clearAllMocks(); // Clear other mocks too
+  });
+
+  it('gives the plan its width on a phone: the page, the section, the point and the cell do not each take a margin', async () => {
+    renderWithQueryClient(<SermonPlanPage />);
+    const text = await screen.findByText('Generated Intro Content');
+
+    expect(pageSideSpace(text)).toBeLessThanOrEqual(PHONE_SIDE_LIMIT);
+    // From 640px: the shell's 24, the page's 16, the section's 12, the point's 16 and the cell's 16, as before.
+    expect(pageSideSpace(text, 'sm')).toBe(84);
   });
 
   it('shows no notice when every thought is sorted', async () => {

@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 
 import '@locales/i18n';
 
+import { BOX_OF_BOXES } from '@/utils/phoneWidth';
 import { UI_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -44,7 +45,7 @@ const HomileticPlanStepContent: React.FC<HomileticPlanStepContentProps> = ({
       </div>
 
       {showInstruction && (
-        <div className={`p-3 rounded-md text-sm border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+        <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md text-sm border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
           {/* Homiletic plan note */}
           <div className="mb-3">
             <div className="flex items-center gap-2 mb-1">
@@ -96,7 +97,7 @@ const HomileticPlanStepContent: React.FC<HomileticPlanStepContentProps> = ({
           </div>
 
           {/* Deep guide sections */}
-          <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+          <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
             {/* Plan definition */}
             <div className="mb-3">
               <h6 className="text-sm font-semibold mb-1">{t('wizard.steps.homileticPlan.guide.planDefinition.title')}</h6>
@@ -215,7 +216,7 @@ const HomileticPlanStepContent: React.FC<HomileticPlanStepContentProps> = ({
       )}
 
       {/* Modern translation field */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder}`}>
         <label className="block text-xs font-medium mb-1" htmlFor="modern-translation-textarea">
           {t('wizard.steps.homileticPlan.fields.modernTranslation.label')}
         </label>

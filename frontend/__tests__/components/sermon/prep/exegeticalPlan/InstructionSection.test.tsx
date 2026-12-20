@@ -171,7 +171,7 @@ describe('InstructionSection', () => {
             name: 'instruction container styling',
             run: () => {
               render(<InstructionSection isVisible={true} onToggle={mockOnToggle} />);
-              const container = screen.getByText('Simple study of the text structure').closest('.p-3');
+              const container = screen.getByText('Simple study of the text structure').closest('.rounded-md');
               expect(container).toHaveClass('bg-gray-50');
             }
           },

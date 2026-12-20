@@ -17,6 +17,9 @@ import { useTranslation } from "@locales/useTranslation";
  * the text saved for it; the hand-written one stores text per NODE, so a point is filled when
  * its own cell or any of its sub-point cells holds something (`pointHasContent`). Baking
  * either notion in here would quietly make the strip lie on the other screen.
+ *
+ * ON A PHONE THE STRIP STANDS IN THE 8px BETWEEN THE EDGE AND THE SECTIONS (`BOARD_EDGE` in `utils/phoneWidth.ts`), half as
+ * wide: there it costs the text nothing and covers nothing.
  */
 interface ProgressSidebarProps {
   outline: {
@@ -44,7 +47,7 @@ export const ProgressSidebar: React.FC<ProgressSidebarProps> = ({
 
   return (
     <div
-      className="page-gesture-follow fixed left-4 top-1/2 z-50 flex flex-col gap-4 transform -translate-y-1/2"
+      className="page-gesture-follow fixed left-px sm:left-4 top-1/2 z-50 flex flex-col gap-4 transform -translate-y-1/2"
       data-testid="plan-progress-map"
     >
       {sections.map((section) => (
@@ -56,7 +59,7 @@ export const ProgressSidebar: React.FC<ProgressSidebarProps> = ({
               <div
                 key={point.id}
                 data-testid="plan-progress-point"
-                className={`w-3 h-3 rounded-sm border transition-all duration-300 ${
+                className={`w-1.5 sm:w-3 h-3 rounded-sm border transition-all duration-300 ${
                   filled
                     ? "border-transparent shadow-sm"
                     : "border-gray-300 bg-gray-200 dark:border-gray-600 dark:bg-gray-700"

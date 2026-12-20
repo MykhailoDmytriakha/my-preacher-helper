@@ -21,6 +21,7 @@ import { getSectionLabel } from "@/lib/sections";
 import { Item, SermonPoint } from "@/models/models";
 import { MoverGap, MoverGripItem, moverContainerProps, useMoverCarried, useMoverGap, useMoverList } from "@/mover/react";
 import { debugLog } from "@/utils/debugMode";
+import { WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { outlineOrEmpty } from '@/utils/scratchPlacement';
 import { structureBodyPaddingClass } from "@/utils/structureBoardLayout";
 import { sortSubPointsByPosition } from "@/utils/subPoints";
@@ -376,7 +377,7 @@ export default function Column({
   const renderUnassignedThoughtsSection = (sectionItems: Item[]) => (
     <div className="mt-8">
       <div className={`border-t ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} pt-6`}>
-        <h4 className={`text-sm font-medium ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText} mb-4`}>
+        <h4 className={`${WORDS_IN_OUTER_FRAME} text-sm font-medium ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText} mb-4`}>
           {t(TRANSLATION_STRUCTURE_UNASSIGNED_THOUGHTS, { defaultValue: DEFAULT_UNASSIGNED_THOUGHTS_TEXT })} ({sectionItems.length})
         </h4>
         <UnassignedThoughtLane items={sectionItems} containerId={id} renderItem={renderThoughtItem} t={t} />

@@ -8,6 +8,7 @@ import remarkGfm from 'remark-gfm';
 
 import { useMarkdownHtmlPlugins } from '@/hooks/useMarkdownHtmlPlugins';
 import { useModalLayer } from '@/hooks/useModalLayer';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { preparePlanMarkdown } from '@/utils/planHierarchy';
 import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
@@ -40,7 +41,7 @@ export default function PlanSectionDialog({ section, markdown, onClose }: PlanSe
       className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4"
       onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId}
-        className="bg-white dark:bg-gray-800 rounded-lg max-w-4xl w-full max-h-[90vh] overflow-auto p-6 shadow-lg">
+        className={`bg-white dark:bg-gray-800 rounded-lg max-w-4xl w-full max-h-[90vh] overflow-auto py-6 ${CARD_SIDE[6]} shadow-lg`}>
         <div className="flex justify-between items-center gap-4 mb-4">
           <h2 id={titleId} className="text-xl font-bold">{t('plan.pageTitle')} - {t(`sections.${section}`)}</h2>
           <button type="button" onClick={onClose}

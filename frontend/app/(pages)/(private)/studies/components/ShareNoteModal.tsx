@@ -19,6 +19,7 @@ import { StudyNote, StudyNoteShareLink } from '@/models/models';
 import { resolveAppLocale } from '@/utils/appLocale';
 import { formatDateForLocale } from '@/utils/dateFormatter';
 import { listReadState, type ListReadSource, type ListReadState } from '@/utils/listReadState';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
 import { getShareNotePath, getShareNoteUrl } from '@/utils/shareNoteUtils';
 import { studyNoteOwnName } from '@/utils/studyNoteUtils';
@@ -35,7 +36,7 @@ interface ShareNoteModalProps extends ListReadSource {
 
 const OVERLAY_CLASS = 'fixed inset-0 z-50 flex items-center justify-center overscroll-contain px-4 py-8';
 const PANEL_CLASS =
-  'relative flex w-full max-w-xl flex-col gap-5 rounded-2xl bg-white p-5 shadow-xl sm:p-6 dark:border dark:border-gray-800 dark:bg-gray-900';
+  `relative flex w-full max-w-xl flex-col gap-5 rounded-2xl bg-white py-5 ${CARD_SIDE[6]} shadow-xl sm:py-6 dark:border dark:border-gray-800 dark:bg-gray-900`;
 const PRIMARY_BUTTON_CLASS =
   'inline-flex h-11 items-center justify-center gap-2 rounded-[10px] bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-300 disabled:cursor-not-allowed disabled:opacity-70 dark:focus:ring-emerald-800';
 

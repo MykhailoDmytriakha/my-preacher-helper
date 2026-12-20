@@ -1,3 +1,5 @@
+import { BOARD_EDGE, OUTER_FRAME_SIDE, PAGE_SIDE } from './phoneWidth';
+
 /**
  * Keep enough room for a thought after nested section/point padding and its action rail.
  * At tablet width a viewport breakpoint can leave only 60px of text. The container chooses
@@ -32,15 +34,13 @@ export const layoutToggleClass = 'hidden xl:inline-flex';
 export const layoutToggleDividerClass = 'hidden xl:block';
 
 /**
- * ON A PHONE THE WIDTH BELONGS TO THE THOUGHT'S TEXT (the owner, 2026-12-19, on a folded phone 368px wide: «very narrow»).
- * A thought stands in three frames, one in another: the section, the point, the card. Every frame stays, for each says
- * where a thought is dropped; what is given back is the empty space around them. Below `sm` the page adds no side margin
- * to the one every private page already has, the board steps half-way into that margin, and the two outer frames keep
- * 4px inside. The card keeps its 8px, so the text never touches a line. From `sm` the established spacing stands.
+ * ON A PHONE THE WIDTH BELONGS TO THE THOUGHT'S TEXT: the rule is `utils/phoneWidth.ts`. A thought stands in three frames,
+ * one in another: the section, the point, the card. Every frame stays, for each says where a thought is dropped. The page
+ * adds no margin, the board steps into the shell's, the section and the point are outer frames, the card is the inner one.
  */
-export const structurePageMarginClass = 'sm:px-4';
-export const structureBoardEdgeClass = '-mx-2 sm:mx-0';
-export const structureBodyPaddingClass = 'px-1 py-2 sm:p-4';
+export const structurePageMarginClass = PAGE_SIDE[4];
+export const structureBoardEdgeClass = BOARD_EDGE;
+export const structureBodyPaddingClass = `${OUTER_FRAME_SIDE[4]} py-2 sm:py-4`;
 /** The same inset for a point's lane, as a variable: the gap a carried point opens inside the lane is drawn from it. */
 export const structurePointLanePaddingClass = 'px-[var(--point-lane-padding)] [--point-lane-padding:0.25rem] sm:[--point-lane-padding:1rem]';
 /** A point's heading starts where the text of its thoughts starts. */
