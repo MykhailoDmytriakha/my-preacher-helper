@@ -4,7 +4,7 @@ import { isPreparationTextField } from '@/utils/preparationFieldValues';
 
 import { shareNoteOpenings } from './checkpointCopy';
 import { checkpointKey, protectedCheckpointReference } from './checkpointKeys';
-import { validateCheckpointReferences } from './checkpointReferences.client';
+import { readAnsweredProjections, validateCheckpointReferences } from './checkpointReferences.client';
 import { orderCommitRequests } from './commits';
 import { equalValues } from './protocol';
 import { isResumableStudyNoteReturn, reconcileRecoveryRecord, recoveryCheckpointEditorId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
@@ -150,21 +150,23 @@ function whenAcceptedCopiesReleased(store: IDBObjectStore, read: StorageRead, ow
 function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record: EditorRecord,
   creating: boolean, version: (record: EditorRecord) => EditorRecord, done: (released: boolean) => void): void {
   const frozen = validateRecoveryRecord(record, record.owner, record.editorId);
-  read(store.get(checkpointKey(record.owner, record.editorId)), current => {
+  const completed = frozen.completedCommits ?? [];
+  const answeredNote = !creating && completed.length > 0 && frozen.checkpoint.confirmed.resource.collection === 'studyNotes';
+  const place = (current: EditorRecord | undefined, projections: readonly string[]) => {
     if (creating && current !== undefined) throw new Error('Recovery target already exists');
     const references = checkpointCommitReferences(frozen);
-    validateCheckpointReferences(store, read, record.owner, references, frozen.completedCommits?.length ?? 0, () => {
+    validateCheckpointReferences(store, read, record.owner, references, completed.length, () => {
       if (frozen.checkpoint.confirmed.resource.collection === 'studyNotes') {
-        const wasTracked = Boolean(current?.checkpoint?.studyNoteContentReturn || current?.checkpoint?.studyNoteContentDraft?.noteReturn);
-        if (wasTracked || frozen.checkpoint.studyNoteContentReturn || frozen.checkpoint.studyNoteContentDraft?.noteReturn) {
+        const refresh = answeredNote || current?.checkpoint?.studyNoteContentReturn || current?.checkpoint?.studyNoteContentDraft?.noteReturn;
+        if (refresh || frozen.checkpoint.studyNoteContentReturn || frozen.checkpoint.studyNoteContentDraft?.noteReturn) {
           const witness = studyNoteReturnKey(frozen.owner, frozen.checkpoint.confirmed.resource.id, frozen.editorId);
           if (isResumableStudyNoteReturn(frozen)) store.put(true, witness);
-          else if (wasTracked) store.delete(witness);
+          else if (refresh) store.delete(witness);
         }
       }
       const keeps = shouldRetainCheckpoint(frozen);
       const retained = new Set(references);
-      const released = Boolean(frozen.completedCommits?.length) || (!keeps && Boolean(frozen.recoveryOrigins?.length))
+      const released = completed.length > 0 || (!keeps && Boolean(frozen.recoveryOrigins?.length))
         || checkpointCommitReferences(current).some(id => !retained.has(id));
       if (keeps) {
         store.put(storeDraftActionTimes(deviceCheckpointRecord(version(frozen)), 'checkpoint'), checkpointKey(record.owner, record.editorId));
@@ -175,7 +177,7 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
           else store.delete(reference);
         }
       } else deleteCheckpointRecord(store, record.owner, record.editorId);
-      for (const id of frozen.completedCommits ?? []) store.delete(commitProjectionKey(record.owner, id));
+      for (const id of projections) store.delete(commitProjectionKey(record.owner, id));
       retireRecoveryVersions(store, read, keeps ? [] : recoveryOrigins(frozen.recoveryOrigins), id => {
         const editorId = recoveryCheckpointEditorId(frozen.owner, id);
         if (editorId === null || editorId === frozen.editorId) return null;
@@ -183,5 +185,9 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
           frozen.owner, editorId, frozen.checkpoint.confirmed.resource)) };
       }, () => done(released));
     });
-  });
+  };
+  // A receipt already forces collection. Refresh this editor's return marker directly
+  // instead of cloning the previous draft and every waiting Save to inspect that flag.
+  if (answeredNote) return readAnsweredProjections(store, read, frozen.owner, completed, ids => place(undefined, ids));
+  read(store.get(checkpointKey(record.owner, record.editorId)), current => place(current, completed));
 }

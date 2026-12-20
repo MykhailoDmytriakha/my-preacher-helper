@@ -1,7 +1,8 @@
 import { record, request, seedRequest } from '@test-utils/checkpointFixtures';
 
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
-import { commitRowKey } from '../retention.client';
+import { studyNoteReturnKey } from '../checkpointStorage.client';
+import { commitProjectionKey, commitRowKey, commitSnapshotKey } from '../retention.client';
 
 import { installStorageHarness } from './storageHarness';
 
@@ -133,4 +134,64 @@ it('does not scan unrelated history on the strength of a long list of old receip
   await checkpoints.put({ ...record('latest words', 'reopened', saves.slice(48)), completedCommits });
   expect(storage.counts.rows).toBeLessThanOrEqual(2 * 512);
   expect((await checkpoints.read('owner', 'reopened'))?.checkpoint.draft?.content).toBe('latest words');
+});
+
+it('releases only existing answered holds, even if an older tab restores one between writes', async () => {
+  const { storage, checkpoints } = setup();
+  const completedCommits = saves.slice(0, 48).map(save => save.id);
+  const copy = { ...record('last words', 'reopened', saves.slice(48)), completedCommits };
+  await checkpoints.put(record('earlier words', 'reopened', saves));
+  const hold = (id: string) => JSON.stringify(commitProjectionKey('owner', id));
+  const protectedKeys = [
+    hold(saves[48].id), JSON.stringify(commitProjectionKey('other', saves[0].id)),
+    JSON.stringify(commitSnapshotKey('owner', saves[0].id)),
+    JSON.stringify(studyNoteReturnKey('owner', 'note', 'other-editor')),
+  ];
+  const witness = JSON.stringify(studyNoteReturnKey('owner', 'note', copy.editorId));
+  for (const key of [...protectedKeys, witness, hold(saves[0].id)]) storage.rows.set(key, true);
+  const removed: string[] = [];
+  let previousCopies = 0;
+  storage.onGet = (key, keyOnly) => {
+    if (!keyOnly && Array.isArray(key) && key[0] === 'checkpoint') previousCopies++;
+  };
+  storage.writeFailureFor = (key, value) => {
+    if (value === undefined && Array.isArray(key) && key[2] === 'projection') removed.push(key[3]);
+    return false;
+  };
+  await checkpoints.put(copy);
+  expect(storage.rows.has(hold(saves[0].id))).toBe(false);
+  storage.rows.set(hold(saves[0].id), true);
+  await checkpoints.put(copy);
+  expect(storage.rows.has(hold(saves[0].id))).toBe(false);
+  expect({ deletes: removed.length, previousCopies, staleWitness: storage.rows.has(witness) })
+    .toEqual({ deletes: 2, previousCopies: 0, staleWitness: false });
+  for (const key of protectedKeys) expect(storage.rows.get(key)).toBe(true);
+  expect(removed).toEqual([saves[0].id, saves[0].id]);
+});
+
+it('still releases a hold beyond the first page without reading the entire account', async () => {
+  const { storage, checkpoints } = setup();
+  const hold = (id: string) => JSON.stringify(commitProjectionKey('owner', id));
+  for (let i = 0; i < 800; i++) storage.rows.set(hold('another-' + i), true);
+  storage.rows.set(hold(saves[0].id), true);
+  const completedCommits = saves.slice(0, 48).map(save => save.id);
+  await checkpoints.put({ ...record('last words', 'reopened', saves.slice(48)), completedCommits });
+  expect(storage.rows.has(hold(saves[0].id))).toBe(false);
+  expect(storage.rows.has(hold('another-0'))).toBe(true);
+  expect(storage.counts.rows).toBeLessThanOrEqual(512 + 3 * saves.length);
+});
+
+it('keeps the previous draft and all holds on duplicate creation or a failed release', async () => {
+  const { storage, checkpoints } = setup();
+  await checkpoints.put(record('unsent words', 'editor', saves));
+  const completedCommits = saves.slice(0, 2).map(save => save.id);
+  const copy = { ...record('last words', 'editor', saves.slice(2)), completedCommits };
+  for (const id of completedCommits) storage.rows.set(JSON.stringify(commitProjectionKey('owner', id)), true);
+  const before = new Map(storage.rows);
+  await expect(checkpoints.create(copy)).rejects.toThrow('already exists');
+  expect(storage.rows).toEqual(before);
+  storage.writeFailureFor = (key, value) => value === undefined && Array.isArray(key)
+    && key[2] === 'projection' && key[3] === completedCommits[1];
+  await expect(checkpoints.put(copy)).rejects.toThrow('disk full');
+  expect(storage.rows).toEqual(before);
 });

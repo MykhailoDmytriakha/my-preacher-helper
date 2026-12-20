@@ -9,6 +9,22 @@ const minimumBatch = 12;
 // beyond one page of keys, even after thousands of edits in the same editor.
 const receiptWindow = 512;
 
+/** A restored editor keeps all its receipts. Read just the live projection keys in
+ * this transaction, since another tab may have reinstated a previously released hold. */
+export function readAnsweredProjections(store: IDBObjectStore, read: StorageRead, owner: string,
+  completed: readonly string[], proceed: (ids: readonly string[]) => void): void {
+  if (completed.length < 2) return proceed(completed);
+  read(store.getAllKeys(engineOwnerRange('reference', owner, 'projection'), receiptWindow), keys => {
+    // A full page can't rule out another matching key. Keep the exact individual deletes.
+    if (keys.length === receiptWindow) return proceed(completed);
+    const remaining = new Set<string>();
+    for (const key of keys) {
+      if (Array.isArray(key) && key.length === 4 && typeof key[3] === 'string') remaining.add(key[3]);
+    }
+    proceed(completed.filter(id => remaining.has(id)));
+  });
+}
+
 function ordinaryGeneration(key: IDBValidKey, owner: string, editorId: string): number | undefined {
   if (!Array.isArray(key) || key.length !== 4 || key[0] !== 'request' || key[1] !== owner || key[2] !== editorId) return;
   const generation = key[3];
