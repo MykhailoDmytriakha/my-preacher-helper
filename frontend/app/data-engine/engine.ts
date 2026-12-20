@@ -64,6 +64,7 @@ import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, 
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, GUARDED_MEMBERSHIP_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
+import { NoteReceiptRefresh } from './noteReceiptRefresh';
 import { continueRefusedNote, reviewRefusedNote, type NoteBodyContinuation } from './noteRefusalContinuation';
 import { isOccasionTopicDeletion, OCCASION_TOPIC_PLACES_CHANGED, occasionTopicDeletionFailed, pendingOccasionTopicOpening } from './occasionTopicDeletion';
 import { OpenEditorJournal, OpenEditorRequests } from './openEditorRequests';
@@ -436,6 +437,7 @@ export class DataEngine {
   private readonly commitRecords = new Map<string, CommitRequest>();
   private readonly editorRequests = new OpenEditorRequests();
   private readonly noteListReplay = new StudyNoteListReplay();
+  private readonly noteReceiptRefresh = new NoteReceiptRefresh();
   private readonly projectedCommitEvents = new Map<string, number>();
   private localRefresh: { generation: number; requested: boolean; operation: Promise<void> } | null = null;
   private settling: { owner: string; generation: number; operation: Promise<void> } | null = null;
@@ -521,6 +523,7 @@ export class DataEngine {
     this.commitRecords.clear();
     this.editorRequests.clear();
     this.noteListReplay.clear();
+    this.noteReceiptRefresh.clear();
     this.projectedCommitEvents.clear();
     this.options.collections?.setOwner(owner);
     this.options.observer.setOwner(owner);
@@ -5430,8 +5433,15 @@ export class DataEngine {
     // Let every runtime subscriber enqueue its accepted projection before checking it.
     await Promise.resolve();
     if (!this.current(owner, generation) || this.refreshedOperations.has(operationId)) return;
-    const affected = [...this.editors.values()].filter(entry => !entry.closed && entry.controller
-      && sameResource(entry.controller.getState().checkpoint.confirmed.resource, snapshot.resource));
+    const note = snapshot.resource.collection === 'studyNotes' && isOrdinaryStudyNote(snapshot.value);
+    let more = false;
+    const affected = [...this.editors.values()].filter(entry => {
+      if (entry.closed || !entry.controller) return false;
+      const { confirmed, pending } = entry.controller.getState().checkpoint;
+      if (!sameResource(confirmed.resource, snapshot.resource)) return false;
+      more ||= note && Object.keys(pending).length > 1;
+      return true;
+    });
     if (!affected.length) return;
     await Promise.all(affected.map(entry => entry.controller!.settled()));
     if (!this.current(owner, generation) || !this.canRead() || this.refreshedOperations.has(operationId)
@@ -5439,6 +5449,10 @@ export class DataEngine {
     this.refreshedOperations.add(operationId);
     // The bounded set prevents duplicate receipt replays from adding another read loop.
     if (this.refreshedOperations.size > 256) this.refreshedOperations.delete(this.refreshedOperations.values().next().value!);
+    if (note) {
+      if (!await this.noteReceiptRefresh.afterBurst(snapshot.resource.id, this.commits.deliveryInProgress, more)) return;
+      if (!this.current(owner, generation) || !this.canRead() || !affected.some(entry => !entry.closed && entry.stopObservation)) return;
+    }
     // A live listener that already proved this revision needs no extra billed read.
     if (affected.every(entry => entry.observation.readiness === 'server' && entry.observation.snapshot
       && canReplaceSnapshot(snapshot, entry.observation.snapshot))) return;
