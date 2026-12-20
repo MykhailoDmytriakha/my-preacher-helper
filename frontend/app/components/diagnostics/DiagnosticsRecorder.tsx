@@ -19,6 +19,7 @@ export function DiagnosticsRecorder({ pathname }: { pathname: string }) {
   useEffect(() => { recordDiagnostic('route', { route: pathname }); }, [pathname]);
   useEffect(() => { recordDiagnostic('auth', { authenticated: Boolean(user), loading }); }, [user, loading]);
   useEffect(() => {
+    window.dispatchEvent(new Event('mph:application-ready'));
     recordDiagnostic('boot', { online: navigator.onLine, visible: document.visibilityState === 'visible' });
     // Chrome keeps ten frames of a stack by default, and React alone takes that many before the code that asked:
     // the report's call chain (`runtimeErrorDetails`) needs the caller. Safari already keeps a hundred.
