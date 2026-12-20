@@ -1270,6 +1270,24 @@ export function uncapturedAutosaveFields(checkpoint: SessionCheckpoint, baseline
   return actions;
 }
 
+/** The first local Save finished between keystrokes. Keep the later field's
+ * time and words, but start it at the words this editor just submitted.
+ * A second Save already captured before this callback uses the same check above. */
+export function continueStudyNoteTyping(checkpoint: SessionCheckpoint, saved: CommitRequest, editorId: string): void {
+  if (checkpoint.confirmed.resource.collection !== 'studyNotes' || checkpoint.remoteCandidate
+    || saved.state !== 'queued' || saved.atomic || saved.editGeneration >= checkpoint.editGeneration) return;
+  for (const target of STUDY_NOTE_DRAFT_FIELDS) {
+    const staged = checkpoint[target.draft];
+    if (!staged?.editGeneration || staged.editGeneration <= saved.editGeneration || staged.noteReturn) continue;
+    const action = autosaveDraftAction(checkpoint, target);
+    if (!action || action.predecessorOperationId) continue;
+    const before = unregisteredNotePredecessor(checkpoint, saved, target, action, editorId);
+    if (before && !equalValues(before, action.after)) {
+      checkpoint[target.draft] = { ...staged, action: { ...action, before } };
+    }
+  }
+}
+
 /** Both captures can belong to the same typing sequence while the first local Save is still being written. */
 function unregisteredNotePredecessor(checkpoint: SessionCheckpoint, predecessor: CommitRequest | undefined,
   target: StudyNoteDraftField, action: AutosaveFieldAction, editorId: string | undefined): FieldValue | undefined {

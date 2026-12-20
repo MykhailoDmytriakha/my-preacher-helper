@@ -14,7 +14,7 @@ import { readCommentPlaceComparison } from './commentPlaceChoice';
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, withCouncilLifecycle } from './councilFieldAction';
 import { projectCouncilTopicOnDocument } from './councilTopicPlacement';
 import { councilTopicConflictCode, rejectCouncilTopicChoice } from './councilTopicTransition';
-import { adoptAcknowledgedStudyNoteFields, registerCreationAutosaveFields, autosaveAcknowledgementAncestor, autosaveFieldTargets, beforeSavedFields, cancelledAutosaveProjection, carryAutosaveFieldDrafts, GROUP_TIMED_FIELDS, hasHeldAutosaveFields, hasUncapturedAutosaveField, matchingHeldAutosaveFields, retireObservedAutosaveFields, stageAutosaveField, submittedCoversAutosaveDraft } from './documentFieldAction';
+import { adoptAcknowledgedStudyNoteFields, continueStudyNoteTyping, registerCreationAutosaveFields, autosaveAcknowledgementAncestor, autosaveFieldTargets, beforeSavedFields, cancelledAutosaveProjection, carryAutosaveFieldDrafts, GROUP_TIMED_FIELDS, hasHeldAutosaveFields, hasUncapturedAutosaveField, matchingHeldAutosaveFields, retireObservedAutosaveFields, stageAutosaveField, submittedCoversAutosaveDraft } from './documentFieldAction';
 import { keepExactLocalDocumentTags } from './documentTagChoice';
 import { rebaseOptionalPrayerTags } from './documentTagMembership';
 import { prepareDomainCommand } from './domainPolicy';
@@ -688,6 +688,10 @@ export class DataSession {
       this.state.remoteCandidate = copy(stored);
       this.state.dirty = true;
     }
+  }
+
+  continueTypingAfterCapture(request: CommitRequest, editorId: string): void {
+    continueStudyNoteTyping(this.state, request, editorId);
   }
 
   /** A durable save request owns its captured value, independently of later typing. */

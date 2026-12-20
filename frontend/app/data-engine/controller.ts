@@ -1076,8 +1076,10 @@ export class EditorController {
         captureComplete();
         if (capture) onCaptured!(capture.receipt);
         if (request && planCellSaveIds) this.session.leaveRestToNextSave(request);
-        if (request) await this.applyCommit(request);
-        else await this.persist();
+        if (request) {
+          this.session.continueTypingAfterCapture(request, this.options.editorId);
+          await this.applyCommit(request);
+        } else await this.persist();
         return;
       }
       if (onCaptured) throw new Error('Write receipts require the commit queue');
