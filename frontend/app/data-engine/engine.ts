@@ -10,6 +10,7 @@ import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 import { acceptedNoteBatch } from './acceptedNoteBatch';
 import { ATOMIC_PROJECTION_KINDS } from './acceptedProjectionIndex';
 import { needsAccountPreferenceReview, readAccountPreferenceComparison, readAccountPreferenceReview, type AccountPreferenceResolution } from './accountPreference';
+import { isNoteDelivery, isNoteProgress } from './actionRecoveryProgress';
 import { analysisCreationScope } from './analysisCreation';
 import { ANALYSIS_CREATION_TRANSFER_PREFIX, analysisCreationReview, captureAnalysisCreation } from './analysisCreationCapture';
 import { captureAnalysisReshape, type StudyAnalysisWrite } from './analysisReshape';
@@ -1437,7 +1438,7 @@ export class DataEngine {
     const owner = this.requireOwner(), generation = this.generation;
     const notify = () => { if (this.current(owner, generation)) listener(); };
     this.membershipListeners.add(notify);
-    const stopSavedWork = this.subscribeSavedWork(notify);
+    const stopSavedWork = this.subscribeSavedWork(notify, { actionRecovery: true });
     return () => { this.membershipListeners.delete(notify); stopSavedWork(); };
   }
 
@@ -3345,17 +3346,15 @@ export class DataEngine {
   }
 
   /** Recovery and whole-action delivery depend on both journal rows and durable request answers. */
-  subscribeSavedWork(listener: () => void, options?: { workspaceNotice: true }): () => void {
+  subscribeSavedWork(listener: () => void, options?: { workspaceNotice?: true; actionRecovery?: true }): () => void {
     if (options?.workspaceNotice) return this.subscribeWorkspaceNotice(listener);
+    if (options?.actionRecovery) return this.subscribeActionRecovery(listener);
     const stopPending = this.subscribePending(listener);
     const stopCommits = this.subscribeCommitViewChanges(listener);
     return () => { stopPending(); stopCommits(); };
   }
 
-  /** The workspace notice reads all recoverable copies. During an ordinary delivery pass,
-   * read them once at the end. Choices and their withdrawal still refresh immediately,
-   * even if a previous read or the next network request hasn't returned yet. */
-  private subscribeWorkspaceNotice(listener: () => void): () => void {
+  private deliveryProgress(listener: () => void) {
     let scheduled: Promise<void> | null = null;
     const progress = () => {
       const pass = this.commits.deliveryInProgress;
@@ -3371,6 +3370,34 @@ export class DataEngine {
       };
       void pass.then(finish, finish);
     };
+    return { progress, cancel: () => { scheduled = null; } };
+  }
+
+  /** The series and passage recovery panels have no work for each individual
+   * note paragraph. Compare the remaining journal so a removal, too, is heard
+   * immediately even if delivery of another document stalls. */
+  private subscribeActionRecovery(refresh: () => void): () => void {
+    const generation = this.generation;
+    const listener = () => { if (!this.disposed && generation === this.generation) refresh(); };
+    const { progress, cancel } = this.deliveryProgress(listener);
+    const relevant = () => this.pending.filter(entry => !isNoteDelivery(entry, this.commitRecords));
+    let previous = relevant();
+    const stopPending = this.subscribePending(() => {
+      const next = relevant();
+      const changed = !equalValues(previous, next);
+      previous = next;
+      if (changed) listener(); else progress();
+    });
+    const stopAction = this.subscribeCommitViewChanges(listener, request => !isNoteProgress(request));
+    const stopProgress = this.subscribeCommitViewChanges(progress, isNoteProgress);
+    return () => { cancel(); stopPending(); stopAction(); stopProgress(); };
+  }
+
+  /** The workspace notice reads all recoverable copies. During an ordinary delivery pass,
+   * read them once at the end. Choices and their withdrawal still refresh immediately,
+   * even if a previous read or the next network request hasn't returned yet. */
+  private subscribeWorkspaceNotice(listener: () => void): () => void {
+    const { progress, cancel } = this.deliveryProgress(listener);
     // Many records can fail or come through in one pass: the first is told at once, the rest together a moment later.
     let quiet: ReturnType<typeof setTimeout> | undefined, missed = false, quietFor = -1;
     const standing = () => {
@@ -3416,7 +3443,7 @@ export class DataEngine {
     const decision = (request: CommitRequest) => ['conflict', 'refused', 'cancelled'].includes(request.state);
     const stopDecision = this.subscribeCommitViewChanges(listener, decision);
     const stopProgress = this.subscribeCommitViewChanges(progress, request => !decision(request));
-    return () => { scheduled = null; if (quiet) clearTimeout(quiet); stopPending(); stopResult(); stopDecision(); stopProgress(); };
+    return () => { cancel(); if (quiet) clearTimeout(quiet); stopPending(); stopResult(); stopDecision(); stopProgress(); };
   }
 
   /** Durable answers and reported delivery problems can change which local copies to show. */

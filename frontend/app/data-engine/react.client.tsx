@@ -1172,7 +1172,7 @@ export function useAnalysisReshapeActions() {
           items: previous?.identity === identity ? previous.items : [], error }));
       });
     };
-    const stop = browser.engine.subscribeSavedWork(refresh); refresh();
+    const stop = browser.engine.subscribeSavedWork(refresh, { actionRecovery: true }); refresh();
     return () => { active = false; stop(); };
   }, [browser, owner, identity, revision]);
   const run = async (operation: () => Promise<void>) => {

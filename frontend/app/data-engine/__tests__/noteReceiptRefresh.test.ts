@@ -48,6 +48,59 @@ async function queueNote(count = 7, withList = false) {
 
 // BUG-20261219-long-note-queue-slow-after-reconnect. Each answer already carries
 // its own accepted version. Only the later check for independent work can be shared.
+it('checks analysis and series recovery once for a full delivery of ordinary note edits', async () => {
+  const { h, next, reopened } = await queueNote(24);
+  const { engine } = next;
+  const analyses = jest.spyOn(engine, 'listAnalysisReshapes');
+  const series = jest.spyOn(engine, 'listMembershipRecoveryChoices');
+  const ordinary = jest.fn();
+  const stopRegular = engine.subscribeSavedWork(ordinary);
+  const stopAnalysis = engine.subscribeSavedWork(() => { void engine.listAnalysisReshapes(); }, { actionRecovery: true });
+  const stopSeries = engine.subscribeMembership(() => { void engine.listMembershipRecoveryChoices(); });
+  try {
+    engine.setOnline(true);
+    await engine.retry();
+    await settleEngine();
+    expect(h.transport.send).toHaveBeenCalledTimes(24);
+    expect(h.server.value?.content).toBe('Paragraph 24');
+    expect(reopened.getState().checkpoint.pending).toEqual({});
+    expect(ordinary.mock.calls.length).toBeGreaterThanOrEqual(24);
+    expect([analyses.mock.calls.length, series.mock.calls.length]).toEqual([1, 1]);
+  } finally { stopRegular(); stopAnalysis(); stopSeries(); next.dispose(); }
+});
+
+it.each(['unsubscribe', 'switch owner'])('retires delayed recovery signals on %s', async action => {
+  const { h, next } = await queueNote(3);
+  const { engine } = next;
+  const stopped = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const send = h.transport.send;
+  let sent = 0;
+  h.transport.send = async command => {
+    if (++sent === 2) { stopped.resolve(); await release.promise; }
+    return send(command);
+  };
+  const notify = jest.fn();
+  const stopAnalysis = engine.subscribeSavedWork(notify, { actionRecovery: true });
+  const stopSeries = engine.subscribeMembership(notify);
+  engine.setOnline(true);
+  const delivery = engine.retry().catch(() => undefined);
+  try {
+    await stopped.promise;
+    await settleEngine();
+    expect(notify).not.toHaveBeenCalled();
+    if (action === 'unsubscribe') { stopAnalysis(); stopSeries(); }
+    else engine.setOwner('another');
+    release.resolve();
+    await delivery;
+    await settleEngine();
+    expect(notify).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
+    await delivery;
+    stopAnalysis(); stopSeries(); next.dispose();
+  }
+});
+
 it('checks the open list once after a burst and keeps the latest words through a phone rename', async () => {
   const { h, next, reopened, heads, changes } = await queueNote(24, true);
   const send = h.transport.send;
