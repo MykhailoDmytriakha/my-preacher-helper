@@ -7,7 +7,9 @@ jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 
 const resource = { collection: 'studyNotes', id: 'offline-note' };
 
-async function reopenWaitingNote(renameAt?: number) {
+async function reopenWaitingNote({ renameAt = [], stampFields = false, addTag = false }: {
+  renameAt?: number[]; stampFields?: boolean; addTag?: boolean;
+} = {}) {
   const h = documentEngineHarness({ resource,
     value: { userId: 'owner', title: 'Opening', content: 'First', tags: [], scriptureRefs: [] },
     metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false } });
@@ -19,15 +21,18 @@ async function reopenWaitingNote(renameAt?: number) {
     for (let n = 1; n <= 24; n++) {
       // Several keystrokes share a Save. Reopening numbers the submitted
       // versions consecutively, unlike the original editor's edit counter.
-      if (n !== renameAt) {
+      const rename = renameAt.includes(n);
+      if (!rename) {
         const typing = editor.getState().checkpoint;
-        await editor.edit({ ...typing.draft!, content: 'Typ' + n }, typing);
+        await editor.edit({ ...typing.draft!, content: 'Typ' + n }, typing, stampFields ? { field: 'content', time: null } : undefined);
       }
       const shown = editor.getState().checkpoint;
       const draft = { ...shown.draft! };
-      if (n === renameAt) draft.title = 'Changed title';
-      else draft.content = 'Paragraph ' + n;
-      await editor.edit(draft, shown);
+      if (rename) {
+        draft.title = 'Changed title ' + n;
+        if (addTag) draft.tags = ['study'];
+      } else draft.content = 'Paragraph ' + n;
+      await editor.edit(draft, shown, stampFields ? { field: rename ? 'title' : 'content', time: null } : undefined);
       await editor.save();
       await settleEngine();
     }
@@ -57,15 +62,34 @@ it('keeps each Save but checkpoints a reopened note at bounded intervals and on 
   } finally { tab.dispose(); }
 });
 
-it('checkpoints a title change separately from the surrounding text', async () => {
-  const { h, tab } = await reopenWaitingNote(4);
+it.each([false, true])('checkpoints a rename separately without rewriting each surrounding Save (field stamps %s)', async stamps => {
+  const { h, tab, editor } = await reopenWaitingNote({ renameAt: [4, 12, 20], stampFields: stamps });
+  try {
+    const opening = editor.getState().checkpoint;
+    const title = Object.values(opening.pending)[3];
+    expect(Boolean(title.studyNoteTitleAction)).toBe(stamps);
+    const writes = jest.spyOn(h.checkpoints, 'put');
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await settleEngine();
+    expect(h.transport.send).toHaveBeenCalledTimes(24);
+    expect(h.server.value).toMatchObject({ title: 'Changed title 20', content: 'Paragraph 24' });
+    expect(editor.getState().checkpoint.pending).toEqual({});
+    const written = writes.mock.calls.map(([record]) => record.completedCommits?.length);
+    expect(written).toEqual(expect.arrayContaining([4, 12, 20, 24]));
+    expect(written.length).toBeLessThanOrEqual(7);
+  } finally { tab.dispose(); }
+});
+
+it('does not assume that a rename with new tags is a title-only step', async () => {
+  const { h, tab } = await reopenWaitingNote({ renameAt: [4], stampFields: true, addTag: true });
   try {
     const writes = jest.spyOn(h.checkpoints, 'put');
     tab.engine.setOnline(true);
     await tab.engine.retry();
     await settleEngine();
-    expect(h.server.value).toMatchObject({ title: 'Changed title', content: 'Paragraph 24' });
-    expect(writes.mock.calls.map(([record]) => record.completedCommits?.length)).toContain(4);
+    expect(h.server.value).toMatchObject({ tags: ['study'], title: 'Changed title 4', content: 'Paragraph 24' });
+    expect(writes.mock.calls.slice(0, 4).map(([record]) => record.completedCommits?.length)).toEqual([1, 2, 3, 4]);
   } finally { tab.dispose(); }
 });
 
@@ -86,14 +110,19 @@ it('immediately checkpoints separate typing and never submits it with the earlie
   } finally { tab.dispose(); }
 });
 
-it.each([7, 14])('replays the answered prefix after a lost reply to Save %i', async cut => {
-  const { h, tab, editorId, editor } = await reopenWaitingNote();
+it.each([
+  { cut: 7, renameAt: [], checkpoint: 0 },
+  { cut: 14, renameAt: [], checkpoint: 8 },
+  { cut: 15, renameAt: [4, 12, 20], checkpoint: 12 },
+])('replays the answered prefix after a lost reply to Save $cut', async ({ cut, renameAt, checkpoint }) => {
+  const { h, tab, editorId, editor } = await reopenWaitingNote({ renameAt, stampFields: renameAt.length > 0 });
   const send = jest.mocked(h.transport.send);
   const deliver = send.getMockImplementation()!;
   const applied = deferred(), lost = deferred();
   let next: ReturnType<typeof h.createBrowser> | undefined;
   try {
-    h.silentRemote({ title: 'From phone' });
+    const title = renameAt.length ? 'Changed title 20' : 'From phone';
+    if (!renameAt.length) h.silentRemote({ title });
     send.mockImplementation(async command => {
       const answer = await deliver(command);
       if (send.mock.calls.length === cut) {
@@ -126,17 +155,17 @@ it.each([7, 14])('replays the answered prefix after a lost reply to Save %i', as
     const restored = cut === 14
       ? await next.engine.recoverEditor(resource, recoveryEditorIdentity(id, 'unsent'), choice!.id)
       : await next.engine.openEditor(resource, id);
-    expect(restored.getState().checkpoint.draft).toMatchObject({ content: expected, title: 'From phone' });
+    expect(restored.getState().checkpoint.draft).toMatchObject({ content: expected, title });
     next.engine.setOnline(true);
     await next.engine.retry();
     await settleEngine();
     expect(restored.getState().checkpoint.pending).toEqual({});
     expect(restored.getState().checkpoint.draft?.content).toBe(expected);
-    expect(h.server.value).toMatchObject({ content: 'Paragraph 24', title: 'From phone' });
+    expect(h.server.value).toMatchObject({ content: 'Paragraph 24', title });
     const sent = send.mock.calls.map(([command]) => command.operationId);
     expect(sent).toHaveLength(25);
     expect(new Set(sent).size).toBe(24);
     expect(sent[cut]).toBe(sent[cut - 1]);
-    expect(stored?.completedCommits?.length ?? 0).toBe(cut === 7 ? 0 : 8);
+    expect(stored?.completedCommits?.length ?? 0).toBe(checkpoint);
   } finally { lost.resolve(); tab.dispose(); next?.dispose(); }
 });
