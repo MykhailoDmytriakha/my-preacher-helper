@@ -185,7 +185,7 @@ export interface RecoveryCheckpoint {
 }
 
 export interface CheckpointRecoveryStore extends CheckpointStore {
-  listRecoverable(owner: string, resource?: ResourceRef): Promise<RecoveryCheckpoint[]>;
+  listRecoverable(owner: string, resource?: ResourceRef, omitEditors?: ReadonlySet<string>): Promise<RecoveryCheckpoint[]>;
   listResumableStudyNoteReturns?(owner: string, resource: ResourceRef): Promise<EditorRecord[]>;
   /** Move an unchanged note return to a fresh editor without creating another copy. */
   resumeStudyNoteReturn?(expected: EditorRecord, editorId: string): Promise<void>;

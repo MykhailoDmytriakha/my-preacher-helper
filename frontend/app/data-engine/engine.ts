@@ -1858,8 +1858,21 @@ export class DataEngine {
     if (repairing) await repairing;
     this.assertCurrent(owner, generation);
     await this.importCheckpointReserves(owner, generation, resource, this.recoveryStore());
-    const stored = await this.recoveryStore().listRecoverable(owner, resource && copy(resource));
+    // A live note's checkpoint contains the entire offline queue. Exclude it by
+    // its exact editor key, never by note ID: another tab can have its own draft.
+    const open = new Set([...this.editors.keys()].filter(id => {
+      const about = editorResourceFromIdentity(id);
+      return about?.collection === 'studyNotes' && (!resource || sameResource(resource, about));
+    }));
+    const store = this.recoveryStore();
+    let stored = await store.listRecoverable(owner, resource && copy(resource), open);
     this.assertCurrent(owner, generation);
+    // The user may have left the editor while the read was in flight. In
+    // that case take an unrestricted snapshot before checking current owners.
+    if ([...open].some(id => !this.editors.has(id))) {
+      stored = await store.listRecoverable(owner, resource && copy(resource));
+      this.assertCurrent(owner, generation);
+    }
     return stored.filter(({ record }) => !this.editors.has(record.editorId) && (!matches || matches(record)));
   }
 
