@@ -270,7 +270,7 @@ const blockListPrefix = (
 
 const wordTableElements = (table: MarkdownTableRange, bodyIndent?: number): (Paragraph | Table)[] => {
   const elements: (Paragraph | Table)[] = [];
-  const indent = (bodyIndent ?? 0) + table.listDepth * LEVEL + table.quoteDepth * 2 * LEVEL;
+  const indent = blockContentLeft(bodyIndent, table.listDepth, table.quoteDepth);
   if (table.caption) elements.push(new Paragraph({
     children: [new TextRun({ text: table.caption, bold: true })], indent: { left: indent },
   }));
@@ -282,6 +282,15 @@ function indentedBlockLeft(bodyIndent: number | undefined, listDepth: number, qu
   // Where an item of this depth stands: the first at the body's edge, as `parseMarkdownText` puts it.
   const left = listDepth ? (bodyIndent ?? LEVEL) + (listDepth - 1) * LEVEL : bodyIndent ?? 0;
   return quoteDepth ? Math.max(left, bodyIndent ?? LEVEL) + (quoteDepth - 1) * LEVEL : left;
+}
+
+/**
+ * Where the content of a block stands: inside a list item, one level right of the item's marker, as a step's verse
+ * stands (`parseMarkdownText`); outside any item, at the edge of its body or quote. Tables, HTML prose, code and rules
+ * all stand here, so a block inside an item never lines up with the same block outside it.
+ */
+function blockContentLeft(bodyIndent: number | undefined, listDepth: number, quoteDepth: number): number {
+  return indentedBlockLeft(bodyIndent, listDepth, quoteDepth) + (listDepth ? LEVEL : 0);
 }
 
 function exportMarkdownBlock(block: MarkdownExportBlock, bodyIndent: number | undefined, items: ListItemStack): Paragraph[] {
@@ -308,16 +317,19 @@ function exportMarkdownBlock(block: MarkdownExportBlock, bodyIndent: number | un
   }
   if (block.kind === 'thematicBreak') {
     const indent = items.at(-1)?.indent;
-    const rule = parseHorizontalRule(indent === undefined ? left || undefined : indent + LEVEL, block.quoteDepth > 0);
+    const content = blockContentLeft(bodyIndent, block.listDepth, block.quoteDepth);
+    const rule = parseHorizontalRule(indent === undefined ? content || undefined : indent + LEVEL, block.quoteDepth > 0);
     return prefix ? [new Paragraph({ children: [new TextRun({ text: prefix })], indent: { left } }), rule] : [rule];
   }
 
+  // The line that opens an item carries its marker at the marker's place; the rest stand where the item's text does.
+  const content = blockContentLeft(bodyIndent, block.listDepth, block.quoteDepth);
   return block.value.split(/\r\n|\r|\n/).map((line, index) => new Paragraph({
     children: [
       ...(index === 0 && prefix ? [new TextRun({ text: prefix + ' ' })] : []),
       new TextRun({ text: line, font: WORD_CODE_FONT }),
     ],
-    spacing: { after: 0 }, alignment: AlignmentType.LEFT, indent: { left },
+    spacing: { after: 0 }, alignment: AlignmentType.LEFT, indent: { left: index === 0 && prefix ? left : content },
     ...(block.quoteDepth ? { border: quoteBorder } : {}),
   }));
 }
@@ -355,15 +367,17 @@ const parseMarkdownBody = (
       cursor = block.range.end;
     } else if (block.kind === 'table') {
       const prefix = blockListPrefix(content, block.table);
-      if (prefix) elements.push(new Paragraph({ children: [new TextRun({ text: prefix.trimEnd() })] }));
+      if (prefix) elements.push(new Paragraph({
+        children: [new TextRun({ text: prefix.trimEnd() })],
+        indent: { left: indentedBlockLeft(bodyIndent, block.table.listDepth, block.table.quoteDepth) },
+      }));
       drawTable(block.table);
       cursor = block.table.end;
     } else {
       for (const piece of block.pieces) {
         if (piece.kind === 'table') drawTable(piece.table);
         else {
-          const indent = (bodyIndent ?? 0) + piece.listDepth * LEVEL + piece.quoteDepth * 2 * LEVEL;
-          elements.push(...htmlProseParagraphs(piece.lines, indent));
+          elements.push(...htmlProseParagraphs(piece.lines, blockContentLeft(bodyIndent, piece.listDepth, piece.quoteDepth)));
         }
       }
       cursor = block.end;

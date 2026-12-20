@@ -299,3 +299,42 @@ describe('Word lists inside blockquotes', () => {
     expect(paragraphIndent(xml, '> Literal')).toBe(400);
   });
 });
+
+// Owner, 2026-12-20: the booklet's indents are small, so what belongs to an item must still stand inside it, one level
+// right of its marker, as a step's verse does; what does not belong to it stays at the body's edge.
+describe('Word blocks keep their owner at a compact indent', () => {
+  const tableIndent = (xml: string): number[] =>
+    Array.from(xml.matchAll(/<w:tblInd w:type="dxa" w:w="(\d+)"\/>/g), ([, left]) => Number(left));
+
+  it('draws a table inside a quote where the quote text stands', async () => {
+    const xml = await markdownXml(['> Before', '>', '> | A |', '> | --- |', '> | B |', '>', '> After'].join('\n'));
+    expect(tableIndent(xml)).toEqual([paragraphIndent(xml, 'Before')]);
+    expect(paragraphIndent(xml, 'After')).toBe(paragraphIndent(xml, 'Before'));
+  });
+
+  it('keeps a rule inside an item that opened with a table one level right of a rule outside it', async () => {
+    const xml = await markdownXml([
+      '## Section', '', '1. | A |', '   | --- |', '   | B |', '', '   - - -', '', '- - -',
+    ].join('\n'));
+    const rules = Array.from(new DOMParser().parseFromString(xml, 'application/xml').getElementsByTagName('w:p'))
+      .filter(node => /^━+$/.test(node.textContent ?? ''))
+      .map(node => Number(node.getElementsByTagName('w:ind')[0]?.getAttribute('w:left') ?? 0));
+    expect(rules).toHaveLength(2);
+    expect(rules[0]).toBeGreaterThan(rules[1]);
+    expect(tableIndent(xml)).toEqual([rules[0]]);
+  });
+
+  it('keeps code inside a step where the step text stands, right of code outside the list', async () => {
+    const xml = await markdownXml([
+      '## Section', '', '1. Step', '', '   > Verse', '', '   ~~~', '   Inside', '   ~~~', '', '~~~', 'Outside', '~~~',
+    ].join('\n'));
+    expect(paragraphIndent(xml, 'Inside')).toBe(paragraphIndent(xml, 'Verse'));
+    expect(paragraphIndent(xml, 'Inside')!).toBeGreaterThan(paragraphIndent(xml, 'Outside')!);
+  });
+
+  it('puts the second line of a step that opens with code under the first one', async () => {
+    const xml = await markdownXml(['1) ~~~', '   first', '   second', '   ~~~', '', '   > Quote'].join('\n'));
+    expect(paragraphIndent(xml, 'second')).toBe(paragraphIndent(xml, 'Quote'));
+    expect(paragraphIndent(xml, 'second')!).toBeGreaterThan(paragraphIndent(xml, '1) first')!);
+  });
+});
