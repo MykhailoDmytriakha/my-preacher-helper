@@ -350,6 +350,7 @@ const hasFormWork = (owner: string, resource: ResourceRef, requests: readonly Co
 const reviewedFormSaves = (roots: readonly CommitRequest[], requests: readonly CommitRequest[], sources?: ManualChoiceSources) =>
   new Set(roots.flatMap(root => ordinaryAnswerChoice(root, requests, sources)?.manual.map(request => request.id) ?? []));
 const SERVER_SNAPSHOT_IDENTITY_MISMATCH = 'Server snapshot identity mismatch';
+const STUDY_NOTE_SLOT = 'study-note';
 /** How long the press «Оставить как на сервере» waits for its proof before it answers no. */
 const KEEP_SERVER_PROOF_MS = 15_000;
 
@@ -2201,11 +2202,22 @@ export class DataEngine {
   }
 
   /** Discovery and routing for one workspace notice share its owner, journal and queue view. */
-  async readWorkspaceRecovery() {
+  async readWorkspaceRecovery(scope: 'all' | 'notice' = 'all') {
     const owner = this.requireOwner(), generation = this.generation;
     const [stored, journal] = await Promise.all([this.readRecoveryRecords(owner, generation), this.listPending()]);
     this.assertCurrent(owner, generation);
-    const requests = stored.length ? await this.commits.list() : undefined;
+    // A note screen appears in the banner only for a conflict or refusal. Never
+    // narrow ordinary recovery, one-shot choices or retained comment text.
+    const answered = (entry: JournalEntry) => entry.state === 'conflict' || entry.state === 'refused';
+    const silent = scope === 'notice' && stored.length > 0 && !journal.some(answered)
+      && stored.every(({ record }) => {
+        const resource = record.checkpoint.confirmed.resource;
+        return resource.collection === 'studyNotes' && isDocumentEditorSlot(record.editorId, resource, STUDY_NOTE_SLOT)
+          && !record.retainedManualChoice;
+      })
+      && await this.options.commits.mayHaveDocumentAnswers?.(owner) === false && !this.pending.some(answered);
+    this.assertCurrent(owner, generation);
+    const requests = stored.length && !silent ? await this.commits.list() : undefined;
     this.assertCurrent(owner, generation);
     const projected = requests ? this.projectRecoverable(owner, stored, requests) : [];
     const open = await Promise.all(projected.map(source => this.recoveryPresence.held(owner, 'checkpoint', source.id)));
@@ -3655,12 +3667,12 @@ export class DataEngine {
         await admit(fresh ? undefined : options?.shownRecovery);
       }
       const reservedNote = creating && frozen.collection === 'studyNotes'
-        && (editorSlot(editorId) === 'study-note' || (recovering && isNewCommentEditor(editorId)));
+        && (editorSlot(editorId) === STUDY_NOTE_SLOT || (recovering && isNewCommentEditor(editorId)));
       let requests: CommitRequest[] = [];
       let scopedOpening = false;
       if (!creating || reservedNote) {
         if (!creating && !recovering && !options?.shownRecovery && frozen.collection === 'studyNotes'
-          && isDocumentEditorSlot(editorId, frozen, 'study-note')) {
+          && isDocumentEditorSlot(editorId, frozen, STUDY_NOTE_SLOT)) {
           requests = await this.commits.listForCollection(frozen.collection);
           assertOpening();
           // Choosing an unfinished chain can require its complete cancellation and atomic scope.
@@ -3697,7 +3709,7 @@ export class DataEngine {
         : await this.openingSnapshot(owner, generation, frozen, editorId));
       assertOpening();
       const recovery = this.options.checkpoints as Partial<CheckpointRecoveryStore>;
-      if (!creating && !recovering && frozen.collection === 'studyNotes' && editorSlot(editorId) === 'study-note'
+      if (!creating && !recovering && frozen.collection === 'studyNotes' && editorSlot(editorId) === STUDY_NOTE_SLOT
         && recovery.listResumableStudyNoteReturns && recovery.resumeStudyNoteReturn) {
         const candidates = await recovery.listResumableStudyNoteReturns(owner, frozen);
         assertOpening();

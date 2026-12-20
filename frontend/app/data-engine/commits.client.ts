@@ -1,7 +1,7 @@
 'use client';
 
 import { acceptedNoteBatch } from './acceptedNoteBatch';
-import { hasAcceptedProjectionCandidates } from './acceptedProjectionIndex';
+import { hasAcceptedProjectionCandidates, hasDocumentAnswerCandidates } from './acceptedProjectionIndex';
 import { cancellationScope } from './atomicCommits';
 import { PendingStartupAutosave } from './automaticDraftResume';
 import { readWaitingNoteRoot } from './blockedNoteQueue.client';
@@ -396,6 +396,8 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
         else readCommitRows(store, read, owner, done);
       }, 'capture');
     })),
+    mayHaveDocumentAnswers: owner => transaction('readonly', (store, read, done) =>
+      hasDocumentAnswerCandidates(store, read, owner, done)),
     listForAcceptedProjections: owner => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
       hasAcceptedProjectionCandidates(store, read, owner, possible => {
         if (possible) readCommitRows(store, read, owner, done);

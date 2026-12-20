@@ -320,6 +320,8 @@ export interface CommitStore {
   listForNoteCapture?(owner: string, candidate: WaitingNoteCapture): Promise<CommitRequest[]>;
   /** Return no rows only when the store can prove that there is no accepted projection work. */
   listForAcceptedProjections?(owner: string): Promise<CommitRequest[]>;
+  /** False only when a fresh read rules out both conflicts and refusals. */
+  mayHaveDocumentAnswers?(owner: string): Promise<boolean>;
   /** Screen editors use fresh IDs. A one-shot tag creation can resume the exact stored draft. */
   activateOrdinaryEditor?(owner: string, editorId: string, shown?: EditorRecord): Promise<void>;
   /** Revoke future captures after the last admitted local write completes. */

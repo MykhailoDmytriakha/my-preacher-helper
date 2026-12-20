@@ -21,12 +21,22 @@ export function initializeAcceptedProjectionIndexes(store: IDBObjectStore): void
 /** Only a proven empty result skips the full queue. Existing databases keep their scan. */
 export function hasAcceptedProjectionCandidates(store: IDBObjectStore, read: StorageRead, owner: string,
   done: (possible: boolean) => void): void {
-  if (!store.indexNames?.contains(REQUEST_STATE_INDEX) || !store.indexNames.contains(REQUEST_ATOMIC_KIND_INDEX)) {
+  hasIndexedCandidates(store, read, owner, ['acknowledged', 'cancelled'], ATOMIC_PROJECTION_KINDS, done);
+}
+
+/** The workspace banner needs the queue if even one request could require a decision. */
+export function hasDocumentAnswerCandidates(store: IDBObjectStore, read: StorageRead, owner: string,
+  done: (possible: boolean) => void): void {
+  hasIndexedCandidates(store, read, owner, ['conflict', 'refused'], [], done);
+}
+
+function hasIndexedCandidates(store: IDBObjectStore, read: StorageRead, owner: string,
+  states: readonly string[], kinds: readonly string[], done: (possible: boolean) => void): void {
+  if (!store.indexNames?.contains(REQUEST_STATE_INDEX) || (kinds.length && !store.indexNames.contains(REQUEST_ATOMIC_KIND_INDEX))) {
     done(true);
     return;
   }
-  const states = ['acknowledged', 'cancelled'];
-  let remaining = states.length + ATOMIC_PROJECTION_KINDS.length;
+  let remaining = states.length + kinds.length;
   let possible = false;
   const check = (index: IDBIndex, value: string) => {
     const key = [owner, value];
@@ -36,7 +46,9 @@ export function hasAcceptedProjectionCandidates(store: IDBObjectStore, read: Sto
     });
   };
   const byState = store.index(REQUEST_STATE_INDEX);
-  const byAtomicKind = store.index(REQUEST_ATOMIC_KIND_INDEX);
   states.forEach(state => check(byState, state));
-  ATOMIC_PROJECTION_KINDS.forEach(kind => check(byAtomicKind, kind));
+  if (kinds.length) {
+    const byAtomicKind = store.index(REQUEST_ATOMIC_KIND_INDEX);
+    kinds.forEach(kind => check(byAtomicKind, kind));
+  }
 }
