@@ -131,6 +131,40 @@ it('applies each accepted edit once across list refreshes and the next receipts'
   } finally { apply.mockRestore(); browser.dispose(); }
 });
 
+// BUG-20261219-long-note-queue-slow-after-reconnect. Queue delivery writes each
+// answer and later retires its journal entry in another request revision.
+it('does not replay the accepted prefix to retire each journal entry', async () => {
+  const { accept, read, browser, rows, change } = setup();
+  const apply = jest.spyOn(DataSession.prototype, 'applyCommit');
+  try {
+    for (let i = 0; i < 16; i++) {
+      accept(i);
+      change(i, { unfinalized: [rows[i].id] });
+      const before = await read();
+      change(i, { unfinalized: [] });
+      expect(await read()).toEqual(before);
+    }
+    expect(apply.mock.calls.filter(([row]) => row.state === 'acknowledged')).toHaveLength(16);
+    expect(await read()).toEqual(collectionDocumentViews('owner', 'studyNotes', [opening], rows));
+  } finally { apply.mockRestore(); browser.dispose(); }
+});
+
+it('rebuilds the note if finalization also brings a newer confirmed title', async () => {
+  const { accept, read, browser, rows, change } = setup();
+  try {
+    accept(0);
+    change(0, { unfinalized: [rows[0].id] });
+    expect((await read())[0].value?.title).toBe('From phone');
+    const saved = rows[0].result!;
+    if (saved.kind !== 'acknowledged') throw new Error('Missing note receipt');
+    const snapshot = advanceResourceSnapshot(saved.snapshot, { ...saved.snapshot.value, title: 'Changed later' }, 'phone', ['title']);
+    change(0, { unfinalized: [], result: { ...saved, snapshot } });
+    const listed = await read();
+    expect(listed[0].value).toMatchObject({ title: 'Changed later', content: 'words 23' });
+    expect(listed).toEqual(collectionDocumentViews('owner', 'studyNotes', [opening], rows));
+  } finally { browser.dispose(); }
+});
+
 it('tracks the exact pending rename through later typing and preparation, then retires it on receipt', async () => {
   const { rows, accept, read, change, browser } = setup();
   try {

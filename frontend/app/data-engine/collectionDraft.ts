@@ -31,6 +31,14 @@ interface NoteReplay {
   visible: SessionCheckpoint;
 }
 
+// Retiring a journal entry changes the request revision after its answer
+// reached the list. Any other difference still requires a fresh projection.
+function finalizedSameReply(previous: CommitRequest, current: CommitRequest): boolean {
+  return previous.state === 'acknowledged' && current.revision === previous.revision + 1
+    && previous.unfinalized.length > 0 && current.unfinalized.length === 0
+    && sameRecoveryCopy({ ...previous, revision: current.revision, unfinalized: current.unfinalized }, current);
+}
+
 // On a single predecessor chain the opening of each Save comes from that Save
 // alone. A changed receipt, different order or changed opening requires a fresh replay.
 function canContinue(previous: NoteReplay, opening: SessionCheckpoint, ordered: readonly CommitRequest[]): boolean {
@@ -40,7 +48,8 @@ function canContinue(previous: NoteReplay, opening: SessionCheckpoint, ordered: 
   return ordered.every((request, i) => {
     const prior = previous.ordered[i];
     if (prior === request) return true;
-    return i >= previous.count && request.id === prior.id
+    if (i < previous.count) return finalizedSameReply(prior, request);
+    return request.id === prior.id
       && sameRecoveryCopy(previous.opening.pending[prior.id], opening.pending[request.id]);
   });
 }
