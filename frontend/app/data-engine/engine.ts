@@ -1861,19 +1861,24 @@ export class DataEngine {
     if (repairing) await repairing;
     this.assertCurrent(owner, generation);
     await this.importCheckpointReserves(owner, generation, resource, this.recoveryStore());
+    const store = this.recoveryStore();
+    return this.listClosedCheckpoints(owner, generation, store.listRecoverable.bind(store), resource, matches);
+  }
+
+  private async listClosedCheckpoints(owner: string, generation: number, list: CheckpointRecoveryStore['listRecoverable'],
+    resource?: ResourceRef, matches?: (record: EditorRecord) => boolean) {
     // A live note's checkpoint contains the entire offline queue. Exclude it by
     // its exact editor key, never by note ID: another tab can have its own draft.
     const open = new Set([...this.editors.keys()].filter(id => {
       const about = editorResourceFromIdentity(id);
       return about?.collection === 'studyNotes' && (!resource || sameResource(resource, about));
     }));
-    const store = this.recoveryStore();
-    let stored = await store.listRecoverable(owner, resource && copy(resource), open);
+    let stored = await list(owner, resource && copy(resource), open);
     this.assertCurrent(owner, generation);
     // The user may have left the editor while the read was in flight. In
     // that case take an unrestricted snapshot before checking current owners.
     if ([...open].some(id => !this.editors.has(id))) {
-      stored = await store.listRecoverable(owner, resource && copy(resource));
+      stored = await list(owner, resource && copy(resource));
       this.assertCurrent(owner, generation);
     }
     return stored.filter(({ record }) => !this.editors.has(record.editorId) && (!matches || matches(record)));
@@ -2736,8 +2741,9 @@ export class DataEngine {
     if (this.settling?.owner === owner && this.settling.generation === generation) return this.settling.operation;
     const store = this.options.checkpoints as Partial<CheckpointRecoveryStore>;
     if (typeof store.settleClosed !== 'function' || typeof store.listRecoverable !== 'function') return Promise.resolve();
+    const list = store.listRecoverable.bind(store);
     const operation: Promise<void> = (async () => {
-      const stored = (await store.listRecoverable!(owner)).filter(({ record }) => !this.editors.has(record.editorId));
+      const stored = await this.listClosedCheckpoints(owner, generation, list);
       this.assertCurrent(owner, generation);
       if (!stored.length) return;
       // Reconciliation only applies requests belonging to the copy's document.

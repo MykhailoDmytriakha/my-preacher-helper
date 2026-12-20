@@ -53,7 +53,30 @@ it('reads a closed draft but skips the body and queue of the open note', async (
       expect(visible.map(source => source.record.checkpoint.draft?.content)).toEqual(['Closed words']);
       expect(reads).toEqual([otherId]);
     }
+    reads.length = 0;
+    await engine.retry();
+    expect(reads).toContain(otherId);
+    expect(reads.every(id => id === otherId)).toBe(true);
+    expect((await h.checkpoints.read('owner', otherId))?.checkpoint.draft?.content).toBe('Closed words');
     expect(Object.keys(editor.getState().checkpoint.pending)).toHaveLength(5);
+  } finally { tab.dispose(); }
+});
+
+it('does not read back the active draft to settle closed editors on each offline pause', async () => {
+  const { h, edit, editor, tab } = await setup();
+  try {
+    const scans: number[] = [];
+    h.storage.onFullRead = (kind, mode, count) => {
+      if (kind === 'checkpoint' && mode === 'readonly' && count) scans.push(count);
+    };
+    for (let i = 1; i <= 14; i++) {
+      await edit('Paragraph ' + i);
+      await editor.save();
+      await settleEngine();
+    }
+    expect(Object.keys(editor.getState().checkpoint.pending)).toHaveLength(14);
+    expect(h.transport.send).not.toHaveBeenCalled();
+    expect(scans).toEqual([]);
   } finally { tab.dispose(); }
 });
 
