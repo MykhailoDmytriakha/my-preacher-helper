@@ -188,7 +188,7 @@ function joinSteps(drafts: Draft[], named: readonly Named[], uses: ReadonlyMap<s
 
 /** Where each place of the step stands, by what the answer says of it and what its sentence is. */
 function placesOf(
-  draft: Draft, named: readonly Named[], answer: PlanPointParts, { section, closes, verses }: Sayings, spoken: ReadonlySet<number>, elsewhere: ReadonlySet<string>,
+  draft: Draft, named: readonly Named[], answer: PlanPointParts, { section, closes }: Sayings, spoken: ReadonlySet<number>, elsewhere: ReadonlySet<string>,
 ): Place[] {
   const given = new Map(answer.places.map((place) => [place.place, place]));
   const own = named.filter(({ thought }) => draft.thoughts.has(thought));
@@ -204,8 +204,7 @@ function placesOf(
     // An introduction has no argument of its own: what is read there is the hook. A conclusion has a text only where it closes.
     const leads = section === 'introduction' ? !story : label === draft.text && (section === 'main' || closes);
     const part = leads ? 'text' : story ? 'example' : 'argument';
-    // The text a sermon closes on is read out whole: «так говорит Господь».
-    const words = part === 'text' && section === 'conclusion' && verses.readWhole(label) ? null : answered?.words ?? null;
+    const words = answered?.words ?? null;
     return [
       ...(beside.length ? [{ label, part: 'named' as const, words: null, sentences: orders(beside) }] : []),
       ...(opened.length ? [{ label, part, words, sentences: orders(opened) } satisfies Place] : []),
@@ -393,15 +392,15 @@ const withListedPlaces = (answer: PlanPointParts, verses: PlanVerseWriter): Plan
   steps: answer.steps.map((step) => ({ ...step, text: step.text && (verses.place(step.text) ?? step.text) })),
 });
 
-/** The words printed of a place are the ones he quotes there: what stands in the plan of his quotation need not be said twice. */
+/**
+ * A place the answer gave no key phrases is printed by the words he quotes of it. Where it did, its phrases are printed,
+ * and his line keeps the quotation they leave out (owner, 2026-12-20: key phrases, not the whole verse).
+ */
 function withHisQuotations(answer: PlanPointParts, sentences: readonly PlanSaying[], { language, verses }: PlanStepsInput): PlanPointParts {
   const words = new Map(answer.places.map((place) => [place.place, place.words]));
-  const quoted = new Set<string>();
   for (const { text } of sentences) for (const [, leads, quotation] of text.matchAll(QUOTATION)) for (const label of placeLabelsIn(text, language)) {
-    if (!words.has(label) || !isQuotation(leads, quotation)) continue;
-    const part = verses.partWith(label, words.get(label) ?? null, quotation, quoted.has(label));
-    if (verses.reads(label, part, quotation)) quoted.add(label);
-    words.set(label, part);
+    if (!words.has(label) || words.get(label) || !isQuotation(leads, quotation)) continue;
+    words.set(label, verses.quotedPart(label, quotation));
   }
   return { ...answer, places: answer.places.map((place) => ({ ...place, words: words.get(place.place) ?? null })) };
 }

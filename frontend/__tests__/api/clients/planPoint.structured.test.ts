@@ -32,7 +32,7 @@ describe('a plan point from the preacher\'s thoughts', () => {
     await expect(generatePlanPointContent(input(), 'user-1')).resolves.toEqual({ content: finished, success: true });
     expect(model.mock.calls[0][3]).toEqual(expect.objectContaining({
       userId: 'user-1', formatName: 'plan_point_main',
-      promptBlueprint: expect.objectContaining({ promptName: 'sermon.conspect.point', promptVersion: 'v14', expectedLanguage: 'ru' }),
+      promptBlueprint: expect.objectContaining({ promptName: 'sermon.conspect.point', promptVersion: 'v15', expectedLanguage: 'ru' }),
     }));
   });
 

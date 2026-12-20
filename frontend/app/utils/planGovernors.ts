@@ -75,6 +75,8 @@ const HIS_WORD = /(?<!\p{L})(?:я|господь|бог|иисус|христо�
 const anothersWord = (text: string): boolean => (text.match(REPORT)?.length ?? 0) > (text.match(HIS_WORD)?.length ?? 0);
 const CONDITION = /(?<!\p{L})(?:если|ежели|якщо|коли б|if|unless|except)(?!\p{L})/u;
 /** What follows and limits or sets against: «все мне позволительно, но не все полезно». */
+/** A part that opens on the other side of a contrast: «а о другом нерадеть» answers the clause before it. */
+const OTHER_SIDE = /^[\s«"„“]*(?:но|а|однако|зато|але|проте|but|yet)(?!\p{L})/u;
 const LIMITS = /^[\s,;:—–-]*(?:но|а|однако|если|только|кроме|разве|пока|доколе|але|та не|проте|якщо|тільки|крім|хіба|but|if|unless|except|only|until)(?!\p{L})/u;
 
 /** Where a sentence of a verse ends: after its mark, before a capital — «Господи! пошли другого» goes on. */
@@ -86,8 +88,10 @@ type Span = [start: number, end: number];
  * semicolon or full stop, a denial, a condition or another's word that governs it; to the right — what limits it; and a
  * question goes on to its answer, as far as the place goes. An answer takes the question before it in its verse, which
  * begins at `verse`: «станем есть и пить» answers «если мертвые не воскресают?» — unless its own sentence says who speaks.
+ * What governs it may stand in another part shown beside it (`shown`): «Никакой слуга не может служить двум господам, … а о
+ * другом нерадеть» needs no more.
  */
-export function wholeSense(text: string, [from, to]: Span, verse = from): Span {
+export function wholeSense(text: string, [from, to]: Span, verse = from, shown: readonly Span[] = []): Span {
   const sentences: Span[] = [];
   let opened = 0;
   for (const match of text.matchAll(SENTENCE_END)) {
@@ -100,8 +104,16 @@ export function wholeSense(text: string, [from, to]: Span, verse = from): Span {
   const edge = (place: number) => Math.max(sentences[at(place)][0], text.lastIndexOf(';', place - 1) + 1);
   const trimmed = (place: number) => place + (/^\s*/u.exec(text.slice(place))?.[0].length ?? 0);
 
-  const left = wordKey(text.slice(edge(from), from));
+  const unseen = (begin: number, end: number) => Array.from(text.slice(begin, end), (letter, at) => (shown.some(([a, b]) => begin + at >= a && begin + at < b) ? ' ' : letter)).join('');
+  const left = wordKey(unseen(edge(from), from));
   let start = DENIES.test(left) || JUDGES.test(left) || CONDITION.test(left) || anothersWord(left) ? trimmed(edge(from)) : from;
+  // «а о другом нерадеть» goes back to the clause it is set against.
+  if (start === from && OTHER_SIDE.test(wordKey(text.slice(from, to)))) {
+    const before = text.slice(edge(from), from).replace(/[\s,;:—–-]+$/u, '');
+    const opened = Math.max(...[',', ';', ':', '—', '–'].map((mark) => before.lastIndexOf(mark)));
+    start = trimmed(edge(from) + opened + 1);
+    if (!unseen(start, from).trim()) start = from;
+  }
 
   let last = at(Math.max(from, to - 1));
   let end = to;

@@ -25,12 +25,9 @@ describe('the verses of a plan are the words of the app\'s Bible', () => {
       .toBe('1Пар 29:9: "И радовался народ усердию их, потому что они от всего сердца жертвовали Господу…"');
   });
 
-  it('never shows words that do not stand there: the whole place stands instead', async () => {
+  it('never shows words that do not stand there: the shortest piece of the verse around them stands instead', async () => {
     const verses = await writer(['он обещал прийти, когда ему самому будет удобно (1 Кор. 16:12)']);
-    const quote = verses.quote('1Кор 16:12', 'обещал прийти, когда ему самому будет удобно');
-    expect(quote).not.toContain('обещал');
-    expect(quote).toContain('а придет, когда ему будет удобно.');
-    expect(quote).toMatch(/^1Кор 16:12: "А что до брата Аполлоса/);
+    expect(verses.quote('1Кор 16:12', 'обещал прийти, когда ему самому будет удобно')).toBe('1Кор 16:12: "…но он никак не хотел идти ныне, а придет, когда ему будет удобно."');
   });
 
   it('writes a long place by its part, under the name of the verses shown, and by its name alone when no part of it was found', async () => {
@@ -52,7 +49,8 @@ describe('the verses of a plan are the words of the app\'s Bible', () => {
   });
 
   it('takes his quotation for said only when its words are the ones printed', async () => {
-    const verses = await writer(['(1 Кор. 13:4-7)']);
+    const verses = await writer(['(1 Кор. 13:4-7)', '(Лк. 16:13)']);
+    expect(verses.reads('Лк 16:13', 'Никакой слуга не может служить двум господам … Не можете служить Богу и маммоне', 'Никакой слуга не может служить двум господам, ибо или одного будет ненавидеть, а другого любить, или одному станет усердствовать, а о другом нерадеть')).toBe(false);
     expect(verses.reads('1Кор 13:4–7', 'все переносит', 'любовь не завидует')).toBe(false);
     expect(verses.reads('1Кор 13:4–7', 'любовь не завидует', 'любовь не завидует')).toBe(true);
   });
@@ -63,6 +61,24 @@ describe('the verses of a plan are the words of the app\'s Bible', () => {
     expect(verses.quote('1Кор 6:12', 'Все мне позволительно')).toContain('но не все полезно');
     expect(verses.quote('1Ин 1:8', 'не имеем греха')).toContain('Если говорим, что не имеем греха');
     expect(verses.phrase('Мф 5:17', 'Я пришел нарушить закон')).toBeNull();
+  });
+
+  it('prints the key phrases of a verse, not all of it: «для конспекта этого должно быть достаточно» (the owner, 2026-12-20)', async () => {
+    const verses = await writer(['(Евр. 12:1-2)', '(Лк. 16:13)', '(Рим. 12:11)', '(Откр. 3:19)']);
+    expect(verses.quote('Евр 12:1–2', 'с терпением будем проходить предлежащее нам поприще, взирая на начальника и совершителя веры'))
+      .toBe('Евр 12:1–2: "…с терпением будем проходить предлежащее нам поприще, взирая на начальника и совершителя веры Иисуса…"');
+    const contrast = 'Лк 16:13: "Никакой слуга не может служить двум господам, … или одному станет усердствовать, а о другом нерадеть. Не можете служить Богу и маммоне."';
+    expect(verses.quote('Лк 16:13', 'Никакой слуга не может служить двум господам … или одному станет усердствовать, а о другом нерадеть. Не можете служить Богу и маммоне')).toBe(contrast);
+    // Each phrase keeps what governs it: «нерадеть» is said under «Никакой … не может», «а о другом» with its «одному».
+    expect(verses.quote('Лк 16:13', 'Никакой слуга не может служить двум господам … а о другом нерадеть … Не можете служить Богу и маммоне')).toBe(contrast);
+    expect(verses.quote('Лк 16:13', 'или одному станет усердствовать, а о другом нерадеть')).toBe('Лк 16:13: "Никакой слуга не может служить двум господам, ибо или одного будет ненавидеть, а другого любить, или одному станет усердствовать, а о другом нерадеть…"');
+    // Phrases of verses side by side keep the «…» between them, wherever the words were left out.
+    const more = await writer(['(Чис. 25:12-13)', '(Флп. 2:19-21)']);
+    expect(more.quote('Чис 25:12–13', 'Я даю ему Мой завет мира … за то, что он показал ревность по Боге своем')).toBe('Чис 25:12–13: "…Я даю ему Мой завет мира, … за то, что он показал ревность по Боге своем и заступил сынов Израилевых."');
+    expect(more.quote('Флп 2:19–21', 'вскоре послать к вам Тимофея … Ибо я не имею никого равно усердного')).toMatch(/Тимофея, … Ибо я не имею никого равно усердного/u);
+    // A verse of one printed line stands whole; a longer one by its phrase.
+    expect(verses.quote('Рим 12:11', 'духом пламенейте')).toBe('Рим 12:11: "…в усердии не ослабевайте; духом пламенейте; Господу служите…"');
+    expect(verses.quote('Откр 3:19', 'будь ревностен и покайся')).toBe('Откр 3:19: "…Итак будь ревностен и покайся."');
   });
 
   it('gives the model no page after page of a long reading, only its name', async () => {
@@ -92,9 +108,9 @@ describe('the verses of a plan are the words of the app\'s Bible', () => {
   });
 
   it('reads the Bible of the language the thoughts are written in', async () => {
-    const ukrainian = await writer(['Очі їхні були стримані (Лк. 24:16)'], 'uk');
+    const ukrainian = await writer(['Зостаньтеся в місті (Лк. 24:49)'], 'uk');
     // The printed stress marks of the Ukrainian text are no obstacle to finding the part.
-    expect(ukrainian.quote('Лк 24:16', 'щоб Його не пізнали')).toBe('Лк 24:16: "…щоб Його не пізнали."');
+    expect(ukrainian.quote('Лк 24:49', 'а ви позостаньтеся в місті, аж поки зодягнетесь силою з висоти')).toMatch(/^Лк 24:49: "…а ви позоста́ньтеся в місті, аж поки зодя́гнетесь силою з висоти/u);
     const english = await writer(['an anchor of the soul (Heb. 6:19)'], 'en');
     expect(english.quote('Heb 6:19', 'an anchor of the soul')).toContain('Which hope we have as an anchor of the soul');
   });

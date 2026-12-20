@@ -96,7 +96,7 @@ export async function generatePlanPointContent(
       keyFragmentsCount: keyFragments.length, sentencesCount: sentences.length, placesCount: places.length, language,
     };
     const promptBlueprint = buildSimplePromptBlueprint({
-      promptName: 'sermon.conspect.point', promptVersion: 'v14', expectedLanguage: language, systemPrompt: system, userMessage: user, context: inputInfo,
+      promptName: 'sermon.conspect.point', promptVersion: 'v15', expectedLanguage: language, systemPrompt: system, userMessage: user, context: inputInfo,
     });
     // An empty plan is never kept: offered later, it would clear his cell.
     const written = (kept: PlanPointReceipt): PlanPointReceipt => { if (!kept.markdown) throw new Error('The answer holds no plan'); return kept; };

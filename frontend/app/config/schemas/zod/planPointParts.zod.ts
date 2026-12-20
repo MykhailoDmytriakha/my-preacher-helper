@@ -1,5 +1,5 @@
 /**
- * Zod schemas of a plan point built from the preacher's thoughts (v14): one shape, with the parts of the law
+ * Zod schemas of a plan point built from the preacher's thoughts (v15): one shape, with the parts of the law
  * (`utils/planLaw.ts`) that its section has. The model SORTS: it says what each place and each sentence is and cuts the
  * sentence to a line. The words of a verse are laid in from the app's Bible (`utils/planVerses.ts`); the order, the form,
  * the length and the check that nothing was passed by are the code's (`assemblePlanPoint`, `utils/planPointMarkdown.ts`).
@@ -16,8 +16,9 @@ type Names = [string, ...string[]];
 const places = <T extends Names>(uses: T, meaning: string) => z.array(z.object({
   place: z.string().describe('The place exactly as PLACES lists it, e.g. «Ион 1:3».'),
   use: z.enum(uses).describe(meaning),
-  words: z.string().nullable().describe('Which words of that place to show: the clause that SAYS what he quotes or draws from it, copied letter by '
-    + 'letter from its words in PLACES, whole and with its verb, enough to be read aloud. Null to show the whole place. Never his retelling.'),
+  words: z.string().nullable().describe('The KEY PHRASES of that place to print: one or several pieces of its words in PLACES, copied letter by letter, '
+    + 'in their order, joined by « … » where words are left out: one to three pieces, together at most about 20 words. Each piece whole, with its verb and every «не», «если», «но», «а» of it. Not the whole '
+    + 'place: what he leans on. Null only for a place he merely names. Never his retelling.'),
 })).describe('EVERY place of PLACES, each once, in their order.');
 
 const steps = (purpose: string) => z.array(z.object({

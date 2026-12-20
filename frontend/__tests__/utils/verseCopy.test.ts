@@ -64,6 +64,8 @@ describe('verseCopy — a verse taken out of the Bible', () => {
       ['Рим 8:28, 30:', `28 ${ROMANS_8[28]}`, '…', `30 ${ROMANS_8[30]}`].join('\n')
     );
     expect(verseCopyText([verse(28), verse(30)], 'quote', ru)).toBe(`Рим 8:28, 30: "${ROMANS_8[28]} … ${ROMANS_8[30]}"`);
+    // A run cut short already says it with its own «…»: one is enough.
+    expect(verseCopyText([{ ...verse(28), words: 'Притом знаем,', cutEnd: true }, verse(30)], 'quote', ru)).toBe(`Рим 8:28, 30: "Притом знаем… ${ROMANS_8[30]}"`);
   });
 
   it('verses of two chapters carry their chapter in the numbers; the seam is no gap where the chapter ends', () => {

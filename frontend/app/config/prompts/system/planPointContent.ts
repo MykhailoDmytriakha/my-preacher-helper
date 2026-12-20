@@ -1,7 +1,7 @@
 import { STEP_PARTS, stepLawForPrompt, type PlanSection } from '@/utils/planLaw';
 
 /**
- * System prompt of one plan point built from the preacher's thoughts (v14, owner 2026-12-20): Scripture leads, then the
+ * System prompt of one plan point built from the preacher's thoughts (v15, owner 2026-12-20): Scripture leads, then the
  * explanation, the example, the argument, the application — the law is `utils/planLaw.ts`. The model SORTS: what each
  * place and each sentence is; the code writes the plan (`utils/planPointMarkdown.ts`) with the Bible's own words. What
  * the cue card learnt in June stays above everything: the preacher recalls by HIS living word, so it is cut, not reworded.
@@ -17,7 +17,7 @@ ${stepLawForPrompt(STEP_PARTS)}
 - explained — the thought TURNS around it: he tells what it says, or draws the thought from it.
 - story — he retells it to light up a thought he has already said ("вспомним историю…", "remember how…").
 - beside — he names it together with another one: to confirm, to compare, to continue, to set against it ("это напоминает", "также пишет", "в противовес").
-- words: the clause that SAYS what he quotes or draws from this place, copied letter by letter from PLACES. Not its first or last words by habit, not his retelling: find in the verse the clause his sentence is about. A place of several verses has one such clause too.
+- words: the KEY PHRASES of this place — the words his sentences lean on, enough for a glance, never the whole place: one piece, or two or three, together at most about 20 words. Copied letter by letter from PLACES, in their order, joined by " … " where words are left out: "Не собирайте себе сокровищ на земле … но собирайте себе сокровища на небе". Each piece is whole: its verb, and every "не", "если", "но", "а" that belongs to it. Not its first or last words by habit, not one piece from every verse, not his retelling: find the words his sentences are about. A place of several verses has one or two such phrases too.
 
 // 3. WHAT A SENTENCE IS (field lines — every sentence, in turn, none passed by)
 - explanation — the sense of the text or of its word ("под … подразумевается", "here … means"), who speaks to whom, what happens in it.

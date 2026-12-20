@@ -337,11 +337,11 @@ describe('what the third review proved (2026-12-20)', () => {
 });
 
 describe('what the fourth review proved (2026-12-20)', () => {
-  it('prints the words he quotes, not another part of the place the answer chose', async () => {
+  it('prints the key phrases the answer chose, and his line keeps the quotation they leave out (the owner, 2026-12-20)', async () => {
     const text = await plan(['Павел учит нас любви: «любовь не завидует» (1 Кор. 13:4–7).'], {
       places: [place('1Кор 13:4–7', 'explained', 'все переносит')], steps: [step('', [1], '1Кор 13:4–7')], lines: [['1.1', 'explanation', 'любовь не завидует']],
     });
-    expect(text).toBe('*1Кор 13:4: "…любовь не завидует…" (1Кор 13:4–7)*');
+    expect(text).toBe('*1Кор 13:7: "…все переносит." (1Кор 13:4–7)*\n\n**Объяснение:** «Любовь не завидует»');
   });
 
   it('keeps in his line a second quotation that the printed words do not hold, and what brings it in', async () => {
@@ -351,11 +351,11 @@ describe('what the fourth review proved (2026-12-20)', () => {
     for (const words of ['любовь не завидует', 'все переносит']) expect(text.toLowerCase()).toContain(words);
   });
 
-  it('widens the printed part to the whole of his quotation', async () => {
+  it('prints a short verse whole, whatever part of it the answer named', async () => {
     const text = await plan(['Евангелие предупреждает: «по причине умножения беззакония, во многих охладеет любовь» (Мф. 24:12).'], {
       places: [place('Мф 24:12', 'explained', 'во многих охладеет любовь')], steps: [step('', [1], 'Мф 24:12')], lines: [],
     });
-    expect(text).toBe('*Мф 24:12: "…по причине умножения беззакония, во многих охладеет любовь…"*');
+    expect(text).toBe('*Мф 24:12: "…и, по причине умножения беззакония, во многих охладеет любовь…"*');
   });
 
   const subPoints = [{ id: 'a', text: 'Прощение', position: 1 }, { id: 'b', text: 'Прощение', position: 2 }];
@@ -435,7 +435,7 @@ describe('a sentence that brings a verse in (read by eye in the proof runs, 2026
   });
 
   it('never joins the words that bring the verse in with the words of the verse: «Евангелие охлаждает любовь»', async () => {
-    expect(await run('Евангелие охлаждает любовь')).toBe('*Мф 24:12: "…по причине умножения беззакония, во многих охладеет любовь…"*\n\n**Объяснение:** Любовь остывает незаметно для нас самих');
+    expect(await run('Евангелие охлаждает любовь')).toBe('*Мф 24:12: "…и, по причине умножения беззакония, во многих охладеет любовь…"*\n\n**Объяснение:** Любовь остывает незаметно для нас самих');
   });
 
   it('gives no line to a long way in when the answer took its line from the verse', async () => {
@@ -579,10 +579,28 @@ describe('a conclusion: say it again, do it, close on the text', () => {
     lines: [['1.1', 'explanation', 'Бог не забывает наш труд'], ['1.3', 'explanation', 'ревность — способность идти, не останавливаясь']],
   };
 
-  it('closes the sermon on the last text, read out whole, with the phrase his thoughts share with it', async () => {
+  it('closes the sermon on the key phrases of the last text, with the phrase his thoughts share with it', async () => {
     const text = await plan(last, answer, { section: 'conclusion', closes: true });
-    expect(text).toMatch(/^\*Евр 6:10–12: "Ибо не неправеден Бог[^*]+наследуют обетования\."\*\n\n\*\*Объяснение:\*\*/);
+    expect(text).toMatch(/^\*Евр 6:10: "Ибо не неправеден Бог…" \(Евр 6:10–12\)\*\n\n\*\*Объяснение:\*\*/);
     expect(text).toMatch(/\*\*Аргументация:\*\* \*Мал 3:16:[^*]+\*\n\n\*\*Ключевая фраза:\*\* верою и долготерпением$/);
+  });
+
+  it('closes on the key phrases of the last text, not on all of it, when the answer names them (the owner, 2026-12-20)', async () => {
+    const text = await plan(['Когда эта глава завершается, Писание указывает на главный пример — Иисуса Христа (Евр. 12:1-2).'], {
+      places: [place('Евр 12:1–2', 'explained', 'с терпением будем проходить предлежащее нам поприще, взирая на начальника и совершителя веры')], steps: [step('Пример', [1], 'Евр 12:1–2')],
+      lines: [['1.1', 'explanation', 'Писание указывает на главный пример — Иисуса Христа']],
+    }, { section: 'conclusion', closes: true });
+    expect(text).toMatch(/^\*Евр 12:1–2: "…с терпением будем проходить предлежащее нам поприще, взирая на начальника и совершителя веры Иисуса…"\*/);
+  });
+
+  it('prints the verse he quotes by its key phrases, and keeps his quotation in his line where they leave it out', async () => {
+    const thought = ['Ответ в словах Христа: «Никакой слуга не может служить двум господам, ибо или одного будет ненавидеть, а другого любить» (Лк. 16:13).'];
+    const text = await plan(thought, {
+      places: [place('Лк 16:13', 'explained', 'Не можете служить Богу и маммоне')], steps: [step('Два господина', [1], 'Лк 16:13')],
+      lines: [['1.1', 'explanation', 'ответ в словах Христа: «Никакой слуга не может служить двум господам, ибо или одного будет ненавидеть, а другого любить»']],
+    });
+    expect(text).toContain('*Лк 16:13: "…Не можете служить Богу и маммоне."*');
+    expect(text).toContain('«Никакой слуга не может служить двум господам, ибо или одного будет ненавидеть, а другого любить»');
   });
 
   it('has no last text in a point after which the sermon goes on', async () => {
