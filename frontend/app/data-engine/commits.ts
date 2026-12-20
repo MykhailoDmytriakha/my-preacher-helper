@@ -13,6 +13,7 @@ import { advanceAtomicCommit, atomicParticipants, cancellationScope, cancelActio
 import { isFirstBookMarksDraft } from './bibleMarksCreation';
 import { captureBibleMarkStroke, restoreBibleMarkAncestor, withBibleMarkStroke, type CapturedBibleMarkStroke } from './bibleMarkStroke';
 import { waitingNoteQueue, type WaitingNoteQueue } from './blockedNoteQueue';
+import { copyCheckpoint } from './checkpointCopy';
 import { prepareCommandActionTimes } from './commandActionTimes';
 import { MAX_COMMAND_BYTES } from './commandSize';
 import { matchesCommentKindRequest, type CommentKindObservation } from './commentKindAction';
@@ -955,7 +956,7 @@ export class CommitQueue {
   admitSave(editorId: string, captured: SessionCheckpoint): (options?: CommitSaveOptions) => Promise<CommitRequest | null> {
     const owner = this.owner, generation = this.generation;
     if (!owner) throw new Error(AUTHENTICATION_REQUIRED);
-    const frozen = clone(captured);
+    const frozen = copyCheckpoint(captured);
     return options => this.captureSaved(owner, editorId, frozen, options, () => undefined, saved => {
       if (this.current(owner, generation)) { this.emit(saved); this.requested = true; }
     });
@@ -964,7 +965,7 @@ export class CommitQueue {
   private async captureSaved(owner: string, editorId: string, captured: SessionCheckpoint, options: CommitSaveOptions | undefined,
     check: (stored?: CommitRequest) => void, publish: (request: CommitRequest) => void): Promise<CommitRequest | null> {
     const generation = this.generation;
-    let intent = clone(captured);
+    let intent = copyCheckpoint(captured);
     let frozenOptions = freezeSaveOptions(options);
     if (frozenOptions?.transfer && (!this.options.store.createWithTransfer || !frozenOptions.checkpoint)) {
       throw new Error('Atomic capture transfer storage is required');

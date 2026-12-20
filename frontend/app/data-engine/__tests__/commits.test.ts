@@ -171,6 +171,49 @@ describe('Durable commit requests', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
 
+  // BUG-20261213-long-offline-queue-reread-on-every-write. Capture must own the
+  // current words immediately without encoding the entire queue of frozen texts.
+  it.each(['save', 'admitSave'] as const)('isolates a note at %s without serializing every earlier version', async mode => {
+    const opening: ResourceSnapshot = { resource: { collection: 'studyNotes', id: 'note' }, metadata: initial().metadata,
+      value: { userId: 'owner', content: 'Opening', title: 'Note', tags: [], scriptureRefs: [], isDraft: false } };
+    const s = setup({ opening });
+    const { queue } = s.makeQueue();
+    const editor = new DataSession(opening);
+    for (let i = 0; i < 12; i++) {
+      editor.edit({ ...opening.value, content: 'Earlier words ' + i });
+      editor.applyCommit((await queue.save('note-editor', editor.checkpoint()))!);
+    }
+    editor.edit({ ...opening.value, content: 'Saved words' });
+    const shown = editor.checkpoint();
+    expect(Object.keys(shown.pending)).toHaveLength(12);
+    const stringify = JSON.stringify;
+    let copies = 0;
+    const encoded = jest.spyOn(JSON, 'stringify').mockImplementation(((...args: Parameters<typeof stringify>) => {
+      const [row] = args;
+      if (row?.confirmed && Object.keys(row.pending ?? {}).length >= 12) copies++;
+      return stringify(...args);
+    }) as typeof stringify);
+    try {
+      const admitted = mode === 'admitSave' ? queue.admitSave('note-editor', shown) : undefined;
+      const immediate = admitted ? undefined : queue.save('note-editor', shown);
+      shown.draft!.content = 'Later words';
+      shown.pending = {};
+      const saved = await (admitted ? admitted() : immediate);
+      expect(saved?.value?.content).toBe('Saved words');
+    } finally { encoded.mockRestore(); }
+    const send = jest.mocked(s.transport.send).getMockImplementation()!;
+    const received: unknown[] = [];
+    jest.mocked(s.transport.send).mockImplementation(async command => {
+      const result = await send(command);
+      if (result.kind === 'acknowledged') received.push(result.snapshot.value?.content);
+      return result;
+    });
+    await queue.drain(true);
+    expect(received).toEqual([...Array.from({ length: 12 }, (_, i) => 'Earlier words ' + i), 'Saved words']);
+    expect(s.transport.send).toHaveBeenCalledTimes(13);
+    expect(copies).toBe(0);
+  });
+
   it.each(['edit', 'remove', 'write words'] as const)('keeps later offline work after equivalent references coalesce: %s', async action => {
     const opening: ResourceSnapshot = { resource: { collection: 'studyNotes', id: 'note' }, metadata: initial().metadata,
       value: { userId: 'owner', type: 'note', content: 'Keep these words', tags: [], scriptureRefs: [], isDraft: false,
