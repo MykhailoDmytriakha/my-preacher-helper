@@ -16,6 +16,42 @@ function setup() {
   return { records, journal, transport, runtime };
 }
 describe('DataEngineRuntime', () => {
+  // BUG-20261219-long-note-queue-slow-after-reconnect
+  it.each([1, 24])('reads the journal only at the boundaries of a pass with %i independent commands', async count => {
+    const { runtime, journal, transport, records } = setup();
+    const commands = Array.from({ length: count }, (_, i) => command('save-' + i));
+    for (const item of commands) await runtime.submit(item);
+    jest.mocked(journal.list).mockClear();
+
+    await runtime.drain();
+
+    expect(jest.mocked(transport.send).mock.calls.map(([item]) => item.operationId)).toEqual(commands.map(item => item.operationId));
+    expect([...records.values()].every(entry => entry.state === 'acknowledged')).toBe(true);
+    expect(journal.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks a real dependency again if another tab added it during delivery', async () => {
+    const { runtime, journal, transport, records } = setup();
+    const first = command('first');
+    const earlier = command('from-another-tab', 'two');
+    const dependent = { ...command('dependent'), dependsOn: [earlier.operationId] };
+    await runtime.submit(first);
+    await runtime.submit(dependent);
+    jest.mocked(transport.send).mockImplementationOnce(async item => {
+      await journal.put({ command: earlier, state: 'unknown', createdAt: 1, attempts: 1 });
+      return ack(item);
+    });
+
+    await runtime.drain();
+
+    expect(transport.send).toHaveBeenCalledTimes(1);
+    expect(records.get(dependent.operationId)).toMatchObject({ state: 'blocked', result: { dependencies: [earlier.operationId] } });
+    await journal.put({ command: earlier, state: 'acknowledged', createdAt: 1, attempts: 1, result: ack(earlier) });
+    await runtime.drain();
+    expect(transport.send).toHaveBeenCalledTimes(2);
+    expect(records.get(dependent.operationId)?.state).toBe('acknowledged');
+  });
+
   it('drains newly committed commands during an active drain without retrying unknown outcomes', async () => {
     const { runtime, transport, records } = setup();
     await runtime.submit(command());

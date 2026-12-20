@@ -147,7 +147,8 @@ export class DataEngineRuntime {
           if (entry.result) this.emit({ kind: 'result', owner, result: entry.result }, generation);
           continue;
         }
-        const remaining = await this.options.journal.list(owner);
+        // A prerequisite may have changed since the pass began, even in another tab.
+        const remaining = entry.command.dependsOn.length ? await this.options.journal.list(owner) : [];
         const dependencies = entry.command.dependsOn.filter((id) => remaining.some((item) => item.command.operationId === id && item.state !== 'acknowledged'));
         if (dependencies.length) {
           await this.options.journal.put({ ...entry, state: 'blocked', result: { kind: 'blocked', operationId: entry.command.operationId, dependencies } });
