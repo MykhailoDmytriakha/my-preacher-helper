@@ -459,11 +459,13 @@ export class DataSession {
    * deletion arrived, and waits the way such typing does (`observe`): over the copy it was typed on,
    * with the deletion as the newer version the person decides on.
    */
-  edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp, generation = this.reserveEditGeneration()): void {
-    this.applyEdit(value, generation, shown, autosaveStamp);
+  edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp, generation = this.reserveEditGeneration(),
+    submitting?: SessionCheckpoint): void {
+    this.applyEdit(value, generation, shown, autosaveStamp, submitting);
   }
 
-  private applyEdit(value: DocumentData | null, generation: number, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp): void {
+  private applyEdit(value: DocumentData | null, generation: number, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp,
+    submitting?: SessionCheckpoint): void {
     if (hasSermonOutlineReview(this.state) && !equalValues(value?.outline, this.state.draft?.outline)) {
       throw Object.assign(new Error('Finish comparing the structure before editing it'), { code: 'other-changes-first' });
     }
@@ -502,7 +504,7 @@ export class DataSession {
     for (const target of autosaveFieldTargets(this.state.confirmed.resource.collection)) {
       if (canceledBody !== undefined && target.field === 'content') continue;
       const previous = this.state[target.draft];
-      const draft = stageAutosaveField(this.state, value, shown, target, autosaveStamp);
+      const draft = stageAutosaveField(this.state, value, shown, target, autosaveStamp, submitting);
       if (draft) this.state[target.draft] = draft === previous ? draft : { ...draft, editGeneration: generation,
         ...(target.action === 'studyNoteContentAction' && noteDeletion && { noteDeletion }) };
       else delete this.state[target.draft];

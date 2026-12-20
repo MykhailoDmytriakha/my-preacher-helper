@@ -382,7 +382,7 @@ export class EditorController {
   private preparations = 0;
   private choices = 0;
   /** Submitted generations must reach the request store before a future RAM draft reaches a checkpoint. */
-  private pendingCaptures = new CaptureContinuations();
+  private pendingCaptures = new CaptureContinuations<SessionCheckpoint>();
   private disposed = false;
   private queue: Promise<unknown> = Promise.resolve();
   private noteEcho?: ReturnType<typeof noteFeedEcho>;
@@ -509,7 +509,7 @@ export class EditorController {
   /** `shown` — the copy the screen showed while typing (`DataSession.edit`). */
   edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp): Promise<void> {
     this.assertCurrent();
-    this.session.edit(value, shown, autosaveStamp);
+    this.session.edit(value, shown, autosaveStamp, undefined, this.pendingCaptures.latestOpening);
     if (autosaveStamp?.field === 'service-order-input') {
       this.options.serviceOrderInputReserve?.admit(this.session.checkpoint(), autosaveStamp.input);
     }
@@ -1096,7 +1096,7 @@ export class EditorController {
       await this.persist();
       await this.options.runtime.submit(this.prepared);
     };
-    const attempt = this.options.commits ? this.pendingCaptures.register(capture) : () => capture(() => undefined);
+    const attempt = this.options.commits ? this.pendingCaptures.register(capture, frozen) : () => capture(() => undefined);
     this.emit();
     return this.enqueue(attempt).finally(() => { this.preparations -= 1; this.emit(); });
   }

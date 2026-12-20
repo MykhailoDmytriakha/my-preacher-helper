@@ -994,9 +994,22 @@ export function registerCreationAutosaveFields(checkpoint: SessionCheckpoint, pe
   }
 }
 
+/** A Save may own the words on screen before IndexedDB reports its request id.
+ * A return to the earlier value is then a new action, even if it takes one key. */
+function submittedNoteField(checkpoint: SessionCheckpoint, submitting: SessionCheckpoint,
+  target: AutosaveFieldTarget, staged: AutosaveFieldDraft | undefined): boolean {
+  if (!staged || !isStudyNoteDraftField(target) || checkpoint.conflicts.length || checkpoint.remoteCandidate
+    || !equalValues(checkpoint.confirmed.resource, submitting.confirmed.resource)
+    || checkpoint.confirmed.metadata?.generation !== submitting.confirmed.metadata?.generation) return false;
+  const submitted = submitting[target.draft];
+  return staged.editGeneration !== undefined && staged.editGeneration === submitted?.editGeneration
+    && sameAutosaveCapture(staged.action, submitted.action)
+    && equalValues(staged.action.after, autosaveFieldValue(submitting.draft, target));
+}
+
 /** An autosaved field retains the displayed ancestor across keystrokes and unrelated edits. */
 export function stageAutosaveField(checkpoint: SessionCheckpoint, value: DocumentData | null, shown: ShownCopy | undefined,
-  target: AutosaveFieldTarget, stamp: AutosaveFieldStamp | undefined): AutosaveFieldDraft | undefined {
+  target: AutosaveFieldTarget, stamp: AutosaveFieldStamp | undefined, submitting?: SessionCheckpoint): AutosaveFieldDraft | undefined {
   const oldValue = autosaveFieldValue(checkpoint.draft, target), nextValue = autosaveFieldValue(value, target);
   if (equalValues(oldValue, nextValue)) return checkpoint[target.draft];
   const metadata = checkpoint.confirmed.metadata;
@@ -1017,7 +1030,9 @@ export function stageAutosaveField(checkpoint: SessionCheckpoint, value: Documen
   // A pending save can carry phone text the editor is still holding out of view.
   const pending = tip && equalValues(autosaveFieldValue(shownAfter(tip), target), oldValue)
     && (target.field !== 'content' || equalValues(displayed, oldValue)) ? tip : undefined;
-  const before = prior && !pending ? prior.before : pending ? oldValue : displayed;
+  const submitted = submitting && prior && !pending && equalValues(displayed, oldValue)
+    && submittedNoteField(checkpoint, submitting, target, staged);
+  const before = pending || submitted ? oldValue : prior ? prior.before : displayed;
   if (!acceptsAutosaveField(before, target) || equalValues(before, nextValue)) return undefined;
   const observedRevision = prior?.observedRevision ?? pending?.[target.action]?.observedRevision ?? visible.confirmed.metadata!.revision;
   const reference = target.field === 'paragraph'
