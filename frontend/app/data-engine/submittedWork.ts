@@ -34,6 +34,12 @@ function readChain(related: readonly CommitRequest[], unfinished: readonly Commi
  * Competing branches remain separate recovery choices instead of a guessed winner.
  */
 export function submittedWorkCheckpoint(owner: string, resource: ResourceRef, requests: readonly CommitRequest[]): SessionCheckpoint | null {
+  return submittedWorkBasis(owner, resource, requests)?.checkpoint() ?? null;
+}
+
+/** Inspect the chain before copying all of its document bodies. The basis borrows
+ * the request values for this read only. Editors always receive an owned copy. */
+export function submittedWorkBasis(owner: string, resource: ResourceRef, requests: readonly CommitRequest[]) {
   const related = requests.filter(request => request.owner === owner && equalValues(request.baseline.resource, resource));
   const unfinished = related.filter(request => !['acknowledged', 'cancelled'].includes(request.state));
   if (!unfinished.length) return null;
@@ -43,18 +49,20 @@ export function submittedWorkCheckpoint(owner: string, resource: ResourceRef, re
   const first = chain[0].request, draft = chain[chain.length - 1].screen;
   // A compacted ancestor is already represented by the initialized working copy.
   const confirmed = first.initialized ? first.working : first.baseline;
-  return JSON.parse(JSON.stringify({ confirmed, draft, dirty: !equalValues(confirmed.value, draft),
-    editGeneration: chain.length, remoteCandidate: null, conflicts: [],
-    pending: Object.fromEntries(chain.map(({ request, screen }, index) => {
-      const operationId = request.atomic?.id ?? request.command?.operationId;
-      return [request.id, { generation: index + 1, value: request.value,
-        ...(ownLine && !equalValues(screen, request.value) && { screen }),
-        ...(request.outlinePointPlacement && { outlinePointPlacement: request.outlinePointPlacement }),
-        ...(request.groupFlowStepPlacement && { groupFlowStepPlacement: request.groupFlowStepPlacement }),
-        ...(request.councilTopicPlacement && { councilTopicPlacement: request.councilTopicPlacement }),
-        ...(request.commentPlaceAction && { commentPlaceAction: request.commentPlaceAction }),
-        ...(operationId && operationId !== request.id ? { operations: [operationId] } : {}),
-      }];
-    })),
+  const pending = Object.fromEntries(chain.map(({ request, screen }, index) => {
+    const operationId = request.atomic?.id ?? request.command?.operationId;
+    return [request.id, { generation: index + 1, value: request.value,
+      ...(ownLine && !equalValues(screen, request.value) && { screen }),
+      ...(request.outlinePointPlacement && { outlinePointPlacement: request.outlinePointPlacement }),
+      ...(request.groupFlowStepPlacement && { groupFlowStepPlacement: request.groupFlowStepPlacement }),
+      ...(request.councilTopicPlacement && { councilTopicPlacement: request.councilTopicPlacement }),
+      ...(request.commentPlaceAction && { commentPlaceAction: request.commentPlaceAction }),
+      ...(operationId && operationId !== request.id ? { operations: [operationId] } : {}),
+    }];
   }));
+  const checkpoint = (): SessionCheckpoint => JSON.parse(JSON.stringify({
+    confirmed, draft, dirty: !equalValues(confirmed.value, draft),
+    editGeneration: chain.length, remoteCandidate: null, conflicts: [], pending,
+  }));
+  return { confirmed, draft, pending, checkpoint };
 }

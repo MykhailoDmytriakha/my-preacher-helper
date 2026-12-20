@@ -45,7 +45,7 @@ function setup() {
 // BUG-20261219-long-note-queue-slow-after-reconnect. The list refreshes for the
 // collection feed as well as for each local Save and its receipt.
 it('applies each accepted edit once across list refreshes and the next receipts', async () => {
-  const { accept, read, browser } = setup();
+  const { accept, read, browser, rows } = setup();
   const apply = jest.spyOn(DataSession.prototype, 'applyCommit');
   try {
     for (let i = 0; i < 16; i++) {
@@ -59,7 +59,34 @@ it('applies each accepted edit once across list refreshes and the next receipts'
       expect(next.documents![0].value?.content).toBe('words 23');
     }
     expect(apply.mock.calls.filter(([item]) => item.state === 'acknowledged')).toHaveLength(16);
+    // New replies must not replay the whole waiting suffix on every refresh.
+    expect(apply.mock.calls.filter(([item]) => item.state === 'queued')).toHaveLength(0);
+    expect(await read()).toEqual(collectionDocumentViews('owner', 'studyNotes', [opening], rows));
   } finally { apply.mockRestore(); browser.dispose(); }
+});
+
+it('tracks the exact pending rename through later typing and preparation, then retires it on receipt', async () => {
+  const { rows, accept, read, change, browser } = setup();
+  try {
+    for (let i = 1; i < rows.length; i++) {
+      const value = { ...rows[i].value, title: 'New title' };
+      change(i, { value, intended: value });
+    }
+    const rename = { before: { exists: true as const, value: 'Opening' },
+      after: { exists: true as const, value: 'New title' }, observedRevision: 1, time: null };
+    change(1, { studyNoteTitleAction: rename });
+    expect((await read())[0].submittedTitle).toEqual({ title: 'New title', generation: 'g', requestId: 'edit-1', revision: 1 });
+    accept(0, 'Opening');
+    await read();
+    change(1, { state: 'prepared', studyNoteTitleAction: { ...rename, observedRevision: 2 } });
+    const listed = await read();
+    expect(listed).toEqual(collectionDocumentViews('owner', 'studyNotes', [opening], rows));
+    expect(listed[0].submittedTitle).toMatchObject({ requestId: 'edit-1', revision: 2 });
+    accept(1, 'New title');
+    const [saved] = await read();
+    expect(saved.submittedTitle).toBeUndefined();
+    expect(saved.value).toMatchObject({ title: 'New title', content: 'words 23' });
+  } finally { browser.dispose(); }
 });
 
 it('agrees with a fresh replay when an earlier receipt, later words or an answer changes', async () => {

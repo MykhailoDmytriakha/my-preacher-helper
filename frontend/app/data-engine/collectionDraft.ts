@@ -1,6 +1,8 @@
+import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
+
 import { copyCheckpoint } from './checkpointCopy';
 import { DataSession, type SessionCheckpoint } from './session';
-import { submittedWorkCheckpoint } from './submittedWork';
+import { submittedWorkBasis, submittedWorkCheckpoint } from './submittedWork';
 
 import type { CommitRequest } from './commits';
 import type { ResourceRef } from './types';
@@ -24,14 +26,14 @@ interface NoteReplay {
   requests: readonly CommitRequest[];
   ordered: readonly CommitRequest[];
   opening: Readonly<SessionCheckpoint>;
-  accepted?: DataSession;
+  accepted: DataSession;
   count: number;
   visible: SessionCheckpoint;
 }
 
 // On a single predecessor chain the opening of each Save comes from that Save
 // alone. A changed receipt, different order or changed opening requires a fresh replay.
-function canContinue(previous: NoteReplay, opening: Readonly<SessionCheckpoint>, ordered: readonly CommitRequest[]): boolean {
+function canContinue(previous: NoteReplay, opening: NonNullable<ReturnType<typeof submittedWorkBasis>>, ordered: readonly CommitRequest[]): boolean {
   if (previous.ordered.length !== ordered.length
     || JSON.stringify(previous.opening.confirmed) !== JSON.stringify(opening.confirmed)
     || JSON.stringify(previous.opening.draft) !== JSON.stringify(opening.draft)) return false;
@@ -68,21 +70,26 @@ export class StudyNoteListReplay {
       return copyCheckpoint(previous.visible);
     }
 
-    const opening = submittedWorkCheckpoint(owner, resource, requests);
-    if (!opening) return null;
+    const basis = submittedWorkBasis(owner, resource, requests);
+    if (!basis) return null;
     const byId = new Map(requests.map(request => [request.id, request]));
-    const ordered = Object.keys(opening.pending).map(id => byId.get(id)!);
+    const ordered = Object.keys(basis.pending).map(id => byId.get(id)!);
     const firstWaiting = ordered.findIndex(row => row.state !== 'acknowledged');
     if (firstWaiting < 0 || ordered.slice(firstWaiting).some(row => row.state === 'acknowledged')) {
-      return project(opening, ordered);
+      return project(basis.checkpoint(), ordered);
     }
-    const prior = previous?.owner === owner && canContinue(previous, opening, ordered) ? previous : undefined;
-    const accepted = firstWaiting ? prior?.accepted ?? DataSession.restore(opening) : undefined;
-    if (accepted) for (let i = prior?.count ?? 0; i < firstWaiting; i++) accepted.applyCommit(ordered[i]);
+    const prior = previous?.owner === owner && canContinue(previous, basis, ordered) ? previous : undefined;
+    const opening = prior?.opening ?? basis.checkpoint();
+    const accepted = prior?.accepted ?? DataSession.restore(opening);
+    for (let i = prior?.count ?? 0; i < firstWaiting; i++) accepted.applyCommit(ordered[i]);
 
-    // A waiting Save can register action evidence. Keep that evidence out of the
-    // earlier receipts' session until the corresponding answer actually arrives.
-    const visible = project(accepted?.checkpoint() ?? opening, ordered, firstWaiting);
+    // For existing notes, waiting edits are already represented by the last
+    // draft and the ordered pending IDs. The list reads field actions from the
+    // requests themselves. Only a receipt can change the displayed document.
+    const current = accepted.checkpoint();
+    const visible = isOrdinaryStudyNote(current.confirmed.value) && ordered.every(row =>
+      isOrdinaryStudyNote(row.baseline.value) && isOrdinaryStudyNote(row.value))
+      ? current : project(current, ordered, firstWaiting);
     this.previous = { owner, requests, ordered, opening, accepted, count: firstWaiting, visible };
     return copyCheckpoint(visible);
   }
