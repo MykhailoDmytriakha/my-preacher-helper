@@ -9,7 +9,7 @@ import { TRANSLATION_STRUCTURE_UNASSIGNED_THOUGHTS } from "@/components/column/c
 import { getPlaceholderColors, getSectionBorderColor, getSectionHeaderBgStyle } from "@/components/column/utils";
 import { NodeSketches } from "@/components/sermon/scratch/PlacedSketches";
 import { getCardClassName } from "@/components/SortableItem";
-import { structureBodyPaddingClass, structureSubPointInsetClass } from "@/utils/structureBoardLayout";
+import { structureBodyPaddingClass, structurePointHeaderPaddingClass, structureSubPointInsetClass } from "@/utils/structureBoardLayout";
 import { buildSubPointRenderableEntries } from "@/utils/subPoints";
 import { UI_COLORS } from "@/utils/themeColors";
 import { useTranslation } from "@locales/useTranslation";
@@ -51,7 +51,7 @@ function PointCard({ point, items, sectionId, headerColor }: {
   return (
     <div className={`${colors.border} ${colors.bg} rounded-lg shadow-sm`} style={headerColor ? { borderColor: headerColor } : {}}>
       <div
-        className={`rounded-t-lg border-b border-opacity-20 px-4 py-2 dark:border-opacity-30 ${headerColor ? "" : colors.header}`}
+        className={`rounded-t-lg border-b border-opacity-20 ${structurePointHeaderPaddingClass} py-2 dark:border-opacity-30 ${headerColor ? "" : colors.header}`}
         style={headerColor ? { backgroundColor: `${headerColor}20` } : {}}
       >
         <h4 className={`text-sm font-medium ${headerColor ? "text-gray-800 dark:text-gray-200" : colors.headerText}`}><ScriptureText text={point.text} /></h4>

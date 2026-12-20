@@ -11,7 +11,7 @@ import { NodeSketches } from '@/components/sermon/scratch/PlacedSketches';
 import { useStructureWriter } from '@/components/sermon/structureWriter';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { MoverGap, moverContainerProps, moverEntryProps, useMoverItem } from '@/mover/react';
-import { structureBodyPaddingClass, structureSubPointInsetClass } from '@/utils/structureBoardLayout';
+import { structureBodyPaddingClass, structurePointLanePaddingClass, structureSubPointInsetClass } from '@/utils/structureBoardLayout';
 import { buildSubPointRenderableEntries } from '@/utils/subPoints';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 
@@ -247,7 +247,7 @@ export const PointThoughtLane: React.FC<{
     <div
       {...moverContainerProps(laneId, handOutline ? `${THOUGHT_KIND} ${OUTLINE_ACCEPTS}` : THOUGHT_KIND, 'list',
         handOutline ? OUTLINE_RIGHT_BAND : undefined)}
-      className={`min-h-[80px] py-2 sm:py-4 px-[var(--point-lane-padding)] [--point-lane-padding:0.5rem] sm:[--point-lane-padding:1rem] transition-all ${gap ? 'ring-1 ring-blue-300/40 dark:ring-blue-500/30' : ''}`}
+      className={`min-h-[80px] py-2 sm:py-4 ${structurePointLanePaddingClass} transition-all ${gap ? 'ring-1 ring-blue-300/40 dark:ring-blue-500/30' : ''}`}
     >
       {(entries.length > 0 || visibleGap) && (
         <div className="space-y-3">

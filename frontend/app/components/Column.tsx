@@ -739,7 +739,7 @@ export default function Column({
   const renderFocusContent = () => (
       <div
         {...sectionLaneProps}
-        className={`flex-grow w-full min-w-0 md:min-w-[500px] lg:min-w-[700px] xl:min-w-[900px] min-h-[600px] overflow-y-auto px-2 sm:px-6 pb-6 pt-20 md:p-6 ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-lg border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${sectionLaneHeld ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""} relative`}
+        className={`flex-grow w-full min-w-0 md:min-w-[500px] lg:min-w-[700px] xl:min-w-[900px] min-h-[600px] overflow-y-auto px-1 sm:px-6 pb-6 pt-20 md:p-6 ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-lg border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${sectionLaneHeld ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""} relative`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
         {renderRecordingRecovery()}

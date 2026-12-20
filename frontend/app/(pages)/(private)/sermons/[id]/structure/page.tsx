@@ -67,7 +67,7 @@ import { OUTLINE_KINDS, isOutlineKind } from "./outlineMover";
 import { SKETCH_KIND, carriedSketchId, sketchGapFromMover } from "./sketchMover";
 import { ThoughtLockHistory, ThoughtPlacementHistory, useThoughtPlacementComparison } from "./ThoughtLockHistory";
 import { useEngineStructureWriter, type ShownThoughtIdentity } from "./useEngineStructureWriter";
-import { boardLayoutClass, layoutToggleClass, layoutToggleDividerClass, showLayoutToggle } from "./utils/sectionLayout";
+import { boardLayoutClass, layoutToggleClass, layoutToggleDividerClass, showLayoutToggle, structureBoardEdgeClass, structurePageMarginClass } from "./utils/sectionLayout";
 import { findOutlinePoint } from "./utils/structure";
 
 
@@ -1011,7 +1011,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     {/* The notes filed on the «Наброски» board show under their points. */}
     <PlacedSketchesProvider notes={sermon.scratch} outline={sermon.outline} holdWhileEditing={holdBoardForSketch}
       onMoveSketch={showMoveCommands ? setMovingSketchId : undefined}>
-    <div className="px-4 pb-4">
+    <div className={`${structurePageMarginClass} pb-4`}>
       {/* `empty:hidden`: a silent status leaves no margin behind. */}
       <div className="mb-4 empty:hidden">{syncStatus}</div>
       <div className={`w-full`}>
@@ -1081,6 +1081,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
         </div>
 
         {thoughtHistory}
+        <div className={structureBoardEdgeClass}>
         <StructureEditorPause paused={readOnly || awaitingChoice} reading={<StructureReadOnlyBoard
           containers={containers}
           outlinePoints={outlinePoints}
@@ -1249,6 +1250,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
           </div>
         </MoverBoard>}
         </StructureEditorPause>
+        </div>
         {editingItem && !readOnly && (
           <EngineThoughtModal key={editingItem.id} sermonId={sermonId} away={awaitingChoice}
             thoughtId={addingThoughtToSection ? undefined : editingItem.id}

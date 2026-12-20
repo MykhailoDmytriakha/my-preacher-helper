@@ -18,6 +18,7 @@ import { useRecordingOwner } from '@/hooks/useRecordingOwner';
 import { moverContainerProps, useMoverCarried, useMoverGap, type MoverGripProps } from '@/mover/react';
 import { getOutlinePointAiSortState } from '@/utils/aiSorting';
 import { debugLog } from '@/utils/debugMode';
+import { structurePointHeaderPaddingClass } from '@/utils/structureBoardLayout';
 import { capitalizeFirstLetter, changedCapitalizedTitle } from '@/utils/textNormalization';
 
 import { recordAudioThought } from './audio';
@@ -447,7 +448,7 @@ export const OutlinePointCard: React.FC<{
           hideList
           renderHeader={(addSubPointButton) => (
             <div
-              className={`px-4 py-2 rounded-t-lg border-b border-opacity-20 dark:border-opacity-30 ${headerColor ? BG_GRAY_LIGHTER_DARK : colors.header}`}
+              className={`${structurePointHeaderPaddingClass} py-2 rounded-t-lg border-b border-opacity-20 dark:border-opacity-30 ${headerColor ? BG_GRAY_LIGHTER_DARK : colors.header}`}
               style={headerColor ? { backgroundColor: `${headerColor}20` } : {}}
             >
               {/* The title group starts at its full width (grow, not flex-1), so when a narrow column

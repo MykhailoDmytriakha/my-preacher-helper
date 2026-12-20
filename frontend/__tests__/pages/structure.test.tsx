@@ -251,6 +251,54 @@ describe('Structure Page', () => {
     });
   });
 
+  describe('The width a thought gets', () => {
+    /**
+     * Side space the board takes on ONE side of a thought's text, read from the classes between the text and the page's
+     * root (jsdom lays nothing out). `sm` adds the classes a window from 640px up obeys.
+     */
+    const sideSpace = (text: HTMLElement, width: 'phone' | 'sm') => {
+      const space = { px: 0, border: 0 };
+      for (let node: HTMLElement | null = text; node && node.id !== 'shell'; node = node.parentElement) {
+        const classes = Array.from(node.classList);
+        // The first pattern that a class answers; a class behind `sm:` wins over any class without it.
+        const value = (...names: string[]) => (width === 'sm' ? ['sm:', ''] : ['']).flatMap(prefix => names.map(name => prefix + name))
+          .map(name => classes.find(item => item.startsWith(name) && /^[\d.]+(rem\])?$/.test(item.slice(name.length)))?.slice(name.length))
+          .find(found => found !== undefined);
+        // A side class this reader does not know would take width unseen: name it instead.
+        const unread = classes.filter(item => /^(sm:)?-?[pm][xlrse]?-/.test(item)
+          && !/^(sm:)?(-?mx|px|p)-[\d.]+$/.test(item) && item !== 'px-[var(--point-lane-padding)]');
+        if (unread.length) throw new Error(`side space not read: ${unread.join(' ')}`);
+        const lane = value('[--point-lane-padding:');
+        space.px += lane ? parseFloat(lane) * 16 : Number(value('px-', 'p-') ?? 0) * 4;
+        const outward = classes.some(item => item.startsWith('-mx-')) && !(width === 'sm' && classes.includes('sm:mx-0'));
+        if (outward) space.px -= Number(value('-mx-') ?? 0) * 4;
+        space.border += classes.includes('border-2') ? 2 : classes.includes('border') ? 1 : 0;
+      }
+      return space;
+    };
+
+    it('gives a phone the empty space around the frames, keeps every frame, and leaves wider windows as they were', async () => {
+      const sermon = createMockSermon({
+        thoughts: [createMockThought({ id: 't1', text: 'Thought 1', tags: ['intro'], outlinePointId: 'op1' })],
+        structure: { introduction: ['t1'], main: [], conclusion: [], ambiguous: [] },
+        outline: { introduction: [createMockSermonPoint({ id: 'op1', text: 'Point 1' })], main: [], conclusion: [] },
+      });
+      mockedUseSermonStructureData.mockReturnValue(createMockHookReturn(sermon, {
+        introduction: [createMockItem({ id: 't1', content: 'Thought 1', requiredTags: ['intro'], outlinePointId: 'op1' })],
+        main: [], conclusion: [], ambiguous: [],
+      }, sermon.outline));
+      render(<div id="shell"><StructureOnEngine /></div>);
+      const text = await screen.findByText('Thought 1');
+
+      // The three frames a thought is dropped by: the section and the point (2px each), the card (1px).
+      expect(sideSpace(text, 'phone').border).toBe(5);
+      // 4 (section) + 4 (point) + 8 (card), with the board standing 8px into the shell's own 16px margin.
+      expect(sideSpace(text, 'phone').px).toBe(8);
+      // From 640px: the page's 16, the section's 16, the point's 16 and the card's 20.
+      expect(sideSpace(text, 'sm')).toEqual({ px: 68, border: 5 });
+    });
+  });
+
   describe('Drop Zones', () => {
     it('should display drop zones', async () => {
       const mockSermon = createMockSermon({

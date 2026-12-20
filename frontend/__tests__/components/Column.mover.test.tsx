@@ -169,7 +169,7 @@ describe('the points of a section in the ordinary view', () => {
     };
     const laneOf = (id: string) => container(thoughtLaneId({ section: 'main', pointId: id, subPointId: null }))!;
 
-    it.each([8, 16])('starts the dashed gap at the band boundary with %spx of lane padding', padding => {
+    it.each([4, 16])('starts the dashed gap at the band boundary with %spx of lane padding', padding => {
       const { onPlace } = board({ items: [thought('after', { outlinePointId: 'p2', position: 1200 })] });
       lay();
       const target = laneOf('p2');

@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { boardLayoutClass } from '@/utils/structureBoardLayout';
+import { boardLayoutClass, structureBoardEdgeClass, structurePageMarginClass } from '@/utils/structureBoardLayout';
 
 interface StructurePageSkeletonProps {
     isFocusMode?: boolean;
@@ -8,7 +8,7 @@ interface StructurePageSkeletonProps {
 
 export const StructurePageSkeleton = ({ isFocusMode = false }: StructurePageSkeletonProps) => {
     return (
-        <div className="p-4 animate-pulse" data-testid="structure-skeleton">
+        <div className={`py-4 ${structurePageMarginClass} animate-pulse`} data-testid="structure-skeleton">
             <div className="w-full">
                 {/* Header Skeleton */}
                 <div className="mb-4 space-y-4">
@@ -22,6 +22,7 @@ export const StructurePageSkeleton = ({ isFocusMode = false }: StructurePageSkel
                     </div>
                 </div>
 
+                <div className={structureBoardEdgeClass}>
                 {/* Ambiguous Section Skeleton */}
                 <div className="mb-4">
                     <div className="h-12 bg-gray-100 dark:bg-gray-900 rounded-xl border border-dotted border-gray-300 dark:border-gray-700 w-full flex items-center px-4">
@@ -66,6 +67,7 @@ export const StructurePageSkeleton = ({ isFocusMode = false }: StructurePageSkel
                             </div>
                         </div>
                     )}
+                </div>
                 </div>
             </div>
         </div>
