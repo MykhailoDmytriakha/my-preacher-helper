@@ -68,6 +68,7 @@ export default function PlanImmersiveView({
         <main className="flex-1 overflow-y-auto">
           <div ref={immersiveContentRef} className={`max-w-5xl mx-auto ${CARD_SIDE[6]} py-8`}>
             <FullPlanContent
+              ownerId={sermon.userId}
               sermonWrittenIn={sermonLanguage(sermon)}
               sermonTitle={sermon.title}
               sermonVerse={sermon.verse}

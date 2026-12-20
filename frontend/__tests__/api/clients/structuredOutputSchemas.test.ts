@@ -24,8 +24,7 @@ import { CutNoteResponseSchema } from '@/config/schemas/zod/cutNote.zod';
 import { InsightsResponseSchema } from '@/config/schemas/zod/insights.zod';
 import { NotePlanResponseSchema } from '@/config/schemas/zod/notePlan.zod';
 import { OccasionMeaningResponseSchema } from '@/config/schemas/zod/occasionMeaning.zod';
-import { WordSenseResponseSchema } from '@/config/schemas/zod/wordSense.zod';
-import { PlanPointContentResponseSchema } from '@/config/schemas/zod/planPointContent.zod';
+import { PlanPointConclusionSchema, PlanPointIntroductionSchema, PlanPointMainSchema } from '@/config/schemas/zod/planPointParts.zod';
 import { PolishTranscriptionSchema } from '@/config/schemas/zod/polishTranscription.zod';
 import { SectionHintsResponseSchema } from '@/config/schemas/zod/sectionHints.zod';
 import { SermonPointsResponseSchema } from '@/config/schemas/zod/sermonPoints.zod';
@@ -35,6 +34,7 @@ import { StudyNoteAnalysisSchema } from '@/config/schemas/zod/studyNote.zod';
 import { ThoughtResponseSchema } from '@/config/schemas/zod/thought.zod';
 import { TopicsResponseSchema } from '@/config/schemas/zod/topics.zod';
 import { VersesResponseSchema } from '@/config/schemas/zod/verses.zod';
+import { WordSenseResponseSchema } from '@/config/schemas/zod/wordSense.zod';
 
 import type { z } from 'zod';
 
@@ -54,10 +54,10 @@ const STRUCTURED_OUTPUT_SCHEMAS: Array<[string, z.ZodType]> = [
   ['speech_optimization', SpeechOptimizationResponseSchema],
   ['studyNoteAnalysis', StudyNoteAnalysisSchema],
   ['cutNote', CutNoteResponseSchema],
-  // Both reach a provider and were missing from this list. They matter more than most: their
-  // cue-group object is REUSED (notePlan picks fields off it), which is the exact precondition
-  // the cycle needs.
-  ['plan_point_content', PlanPointContentResponseSchema],
+  // Built by shared factories: a reused object is the exact precondition the cycle needs.
+  ['plan_point_introduction', PlanPointIntroductionSchema],
+  ['plan_point_main', PlanPointMainSchema],
+  ['plan_point_conclusion', PlanPointConclusionSchema],
   ['note_plan', NotePlanResponseSchema],
 ];
 

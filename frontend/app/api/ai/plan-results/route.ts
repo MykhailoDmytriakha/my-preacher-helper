@@ -6,7 +6,7 @@ import { closePlanAiResult, listPlanAiResults, readClosedPlanAiResults, settlePl
 import { aiResultRecoveryRefusal } from '@/services/recoverableAiResult.server';
 import { StoreUnavailableError, storeUnavailableResponse, withStore } from '@/services/storeAvailability.server';
 import { storedNotePlanProposal } from '@/utils/notePlan';
-import { storedPlanPointContent } from '@/utils/planPointMarkdown';
+import { storedPlanPoint } from '@/utils/planPointMarkdown';
 import { planInboxItem, planResultMode } from '@/utils/planResultOrigin';
 
 export const dynamic = 'force-dynamic';
@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
       if (record.state !== 'settled' || !record.result) return [{ ...base, state: 'pending', value: plan }];
       const stored: unknown = JSON.parse(record.result.json);
       const value = plan.mode === 'note' ? { ...plan, proposal: storedNotePlanProposal(stored) }
-        : { ...plan, content: storedPlanPointContent(stored) };
+        : { ...plan, ...storedPlanPoint(stored) };
       return [planInboxItem.parse({ ...base, state: 'ready', value })];
     }) });
   } catch (error) {

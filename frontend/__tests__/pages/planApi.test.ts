@@ -80,6 +80,12 @@ describe("planApi", () => {
     }));
   });
 
+  it("brings the groups of an answer, by the ids of their sub-points", async () => {
+    const groups = [{ subPointId: "s2", title: "Forgiveness", text: "Words" }];
+    mockedApiClient.mockResolvedValueOnce({ ok: true, json: async () => ({ content: "### Forgiveness", own: "Let us pray", groups }) } as Response);
+    await expect(generatePlanPointContent({ sermonId: "sermon-1", outlinePointId: "point-1", style: "memory" }, { ...attempt, recoverOnly: true })).resolves.toEqual({ content: "### Forgiveness", own: "Let us pray", groups });
+  });
+
   it("throws when generate request returns non-ok status", async () => {
     mockedApiClient.mockResolvedValue({
       ok: false,

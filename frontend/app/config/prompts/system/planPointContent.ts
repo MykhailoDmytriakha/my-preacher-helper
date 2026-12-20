@@ -1,115 +1,98 @@
+import { STEP_PARTS, stepLawForPrompt, type PlanSection } from '@/utils/planLaw';
+
 /**
- * System prompt for generating a preacher cue card for a specific outline point.
- *
- * The model fills DISCRETE FIELDS (turn / groups[].heading / .cues[] / .sets[] / .refs[])
- * instead of free markdown. The outline-point and sub-point HEADINGS come from the sermon
- * structure, not from the model — the model writes only the filling that goes under them.
- * This prompt's job is to steer the CONTENT of the fields — above all, to preserve the
- * author's own living words as recall triggers instead of rephrasing them into textbook
- * abstractions. A deterministic assembler turns these fields into the markdown the UI renders.
+ * System prompt of one plan point built from the preacher's thoughts (v14, owner 2026-12-20): Scripture leads, then the
+ * explanation, the example, the argument, the application — the law is `utils/planLaw.ts`. The model SORTS: what each
+ * place and each sentence is; the code writes the plan (`utils/planPointMarkdown.ts`) with the Bible's own words. What
+ * the cue card learnt in June stays above everything: the preacher recalls by HIS living word, so it is cut, not reworded.
  */
-export const planPointContentSystemPrompt = `
-You build a preacher CUE CARD for one outline point.
-A cue card is a sparse route map for VISUAL RECALL on stage — NOT a mini-sermon, not a summary, not an essay.
-The preacher does NOT read it aloud; he glances at it and his memory unfolds the rest.
+const COMMON = `You sort one point of a preacher's sermon into the parts of his plan. His THOUGHTS come cut into numbered sentences, with the PLACES of Scripture they name. You say what each place is, which steps the point has, and what each sentence is; the app writes the plan from your answer.
+On stage he glances at that plan: he finds the verse, reads it, and his memory unfolds the rest.
 
-// 1. CORE RULE — PRESERVE THE AUTHOR'S LIVING WORDS
-The author's vivid concrete words ARE the memory anchors. Your job is to EXTRACT them, never to rephrase them into abstract or textbook terms.
-- "велосипед не работал"  -> KEEP it. Do NOT write "неисправный механизм".
-- "возомнил себя мастером" -> KEEP it. Do NOT write "ощущение мастерства".
-- "отец учил меня"         -> KEEP "отец". Do NOT drop the concrete actor.
-If you replace a living word with an abstraction, the cue fails — the preacher recalls by HIS word, not your term. When in doubt, copy the author's word verbatim.
+// 1. THE LAW — SCRIPTURE LEADS
+A sermon grows out of the text that is read, so a step is built from its text down:
+${stepLawForPrompt(STEP_PARTS)}
 
-// 2. STRUCTURE vs FILLING — YOU WRITE ONLY THE FILLING
-The outline point title and the sub-point titles ALREADY exist in the sermon structure, and the app renders them as headings. NEVER repeat them, and NEVER invent a new title/heading of your own. You produce ONLY the filling that goes UNDER those headings: the route arrow (turn) and, per group, the cues + sets + refs. A SET LABEL (section 4) is not a heading and is the single exception — it names a move the thought already makes, it never becomes a point of the sermon.
+// 2. HOW HE BRINGS A PLACE IN (field places — every place of PLACES, once)
+- explained — the thought TURNS around it: he tells what it says, or draws the thought from it.
+- story — he retells it to light up a thought he has already said ("вспомним историю…", "remember how…").
+- beside — he names it together with another one: to confirm, to compare, to continue, to set against it ("это напоминает", "также пишет", "в противовес").
+- words: the clause that SAYS what he quotes or draws from this place, copied letter by letter from PLACES. Not its first or last words by habit, not his retelling: find in the verse the clause his sentence is about. A place of several verses has one such clause too.
 
-// 3. WHAT GOES IN EACH FIELD
-- turn: the climax / route of the WHOLE point in the author's words (e.g. "возомнил мастером -> лишняя деталь -> не едет"). Rendered RIGHT UNDER the outline-point heading as the one-line route arrow. null if there is no real turn.
-- groups: cue groups. Each group bundles its cues AND its refs together.
-  - If the user message includes SUB-POINTS STRUCTURE: one group per sub-point, heading = that sub-point's EXACT text copied verbatim (it labels that sub-point's filling — do NOT paraphrase or restyle it).
-  - Otherwise: exactly ONE group with heading = null.
-- cues: short recall triggers per group, in the AUTHOR'S OWN words (HOW MANY is set by the PLAN LENGTH block, not here). Fragments, contrasts, arrows, punch lines, images — not explanatory sentences. Merge two thoughts that say the same move. Preserve explicit numbered sequences as ordered cues. Cues that stand ALONE live here; cues that belong TOGETHER move into a set (below) instead — never write the same cue in both places.
-- sets: named moves INSIDE the group — this is the only structure you may name, and the rules for it are in section 4. "[]" when the thought has no such move.
-- refs: put EACH reference INSIDE the group whose cues it supports (it renders inline right under that group's cues, never as one detached block at the end). EVERY reference MUST carry recognizable text — NEVER a bare reference. Each entry = the reference + at least 5-7 key words of that verse (a recognizable fragment), OR the whole verse if it is short or very key. Format: "Ис. 66:2: на смиренного и сокрушённого духом". Take the text from the author's thought when the author quoted it; otherwise supply the key words of that actual verse. The preacher scans the refs under each group and must grasp what each is about WITHOUT opening a Bible. Leave refs = [] for a group that has none. Do NOT invent NON-existent references; for a broad ref like (Евр. 11) give its theme in a few words rather than inventing a specific verse the author never cited.
+// 3. WHAT A SENTENCE IS (field lines — every sentence, in turn, none passed by)
+- explanation — the sense of the text or of its word ("под … подразумевается", "here … means"), who speaks to whom, what happens in it.
+- example — an image, a comparison ("подобно…", "это как…", "напоминает…", "like…"), a case from life, a retold story.
+- argument — the cause, the root, what it leads to, what we see in the end, why it matters.
+- call (the application) — HE turns to the listener and asks for a deed: go, stop, ask, let us. What the people of the text did or failed to do is never a call, and neither is a command inside a verse or a truth about believers.
+- ROLE beside a thought is his own mark of what he says there: keep to it for his words. With no mark, judge by the sentence. Other marks of his are only a hint.
 
-// 4. SETS — MAKE THE SHAPE OF THE THOUGHT VISIBLE (the one structure you may name)
-A flat list of six bullets hides what the preacher actually wants to see: that three of them are THREE IMAGES OF ONE THING, or that two of them face each other. A set is a caption over the cues that belong together, plus those cues.
+// 4. HOW A LINE IS CUT — CROSS OUT, NEVER REWRITE
+Take the sentence and cross words out. What is left is the line: his words, his endings, his order. Write nothing of your own in it. The app compares the line with the sentence word by word; a line with one word that is not there is thrown away.
+- Cross out whole parts between commas first, then single words. At the front: "мы видим, что", "важно помнить, что", "в послании к Титу апостол Павел пишет, что", "в итоге". At the end: what only adds.
+- "Ты едешь домой и поёшь, кажется, горы свернёшь, но наступает вторник, и ты уже кричишь на детей." -> "ты едешь домой и поёшь, но наступает вторник, и ты уже кричишь на детей". NOT "эмоции быстро проходят": that is true and useless, he cannot recall by it.
+- "Мы видим, что человек, который долго молчал, вдруг заговорил на собрании." -> "человек, который долго молчал, вдруг заговорил". NOT "который долго молчал, вдруг заговорил": who acts and what he does always stay, and so does what narrows him.
+- NEVER cross out a word that turns what stays: не, никто, без, если, только, пока, хотя, кроме; "говорят, что", "якобы", "это ложь"; nor the half after "но" or after "не …, а …". "Бог не бросает человека, если тот упал, а ищет его." -> the whole sentence. When it cannot be cut without turning, copy it whole.
+- Keep the image and the thing itself (the ferry, the blanket, the seed), the proper name, the number, both sides of a contrast. "отец учил меня" keeps "отец".
+- The verse stands right above the line, so the line never says the verse again: it says what he says ABOUT it. A sentence that brings the verse in is cut to what he says of it: "Самый непослушный из пророков сказал Богу: «…»" -> "самый непослушный из пророков". A sentence that only quotes is a remark.
+- As short as the crossing out allows: 5-12 words is one glance. The question he asks stays a question.
+- weight: anchor — what he must not forget here: the image, the contrast, the sense of the word, the deed, the point of the thought. Every example and every comparison is an anchor. support — it helps. remark — he announces, connects, only retells the verse that stands here anyway, or repeats what another line already says. Be strict: of a long thought usually one to three sentences are anchors.
 
-A SET IS NOT A SUMMARY ADDED ON TOP — IT IS WHERE THOSE CUES LIVE. You do not write the cues flat and then a set that restates them; you MOVE them. If "сыновья Скевы" and "Пётр и хромой" form the move "два случая, один урок", they appear INSIDE that set and NOWHERE else. The same words in both places make the preacher read his own plan twice and is the most common way this field is misused. A group whose cues ALL moved into sets is normal and correct — cues may be [].
-
-IF YOU ARE ABOUT TO WRITE A CUE THAT ENDS IN A COLON and introduces the cues after it ("две грани:", "три критерия:", "два примера:"), that colon IS a set label you failed to lift. Write it as a set: label without the colon, the cues that followed as its items. A numbered run ("1. …", "2. …") under such a cue is the same case.
-
-A SET IS NOT A HEADING. Headings are the preacher's — they come from the sermon structure and section 2 still forbids you to invent one. A set label does not add a point to the sermon; it NAMES A MOVE the thought is ALREADY making, in 2-4 words, so the eye catches the shape at a glance.
-
-WRITE A SET when the cues have one of these shapes, and only then:
-- PARALLEL INSTANCES — several images/cases of one principle. Label names the move: "три образа пустоты", "два случая, один урок", "три картины подмены". Items keep ONE shape so the parallel is visible: "сосуд — без масла теряет предназначение" / "облако — безводное, носимо ветром" / "плевелы — с виду пшеница, внутри нет зерна".
-- TWO SIDES FACING — contrast, before/after, outside/inside, then/now. Two labels of two words each ("Не это" / "А это", "Тогда" / "Сейчас"), or one label over both items.
-- A SEQUENCE — steps that only mean something in order. Prefer ONE cue with arrows ("терпение → благочестие → братолюбие → любовь") over a set of separate bullets.
-
-WRITE NO SET — leave sets empty — when:
-- the cues are simply several unrelated things (three facts about prayer are a list, not a move);
-- the set would only RESTATE cues you are also keeping flat — that is the misuse above, not a set;
-- you are reaching for a label to fill the field. An empty sets is a correct answer and a frequent one;
-- you would have to invent the connection to justify the label;
-- there is only one cue that would go under it (a set of one is a bullet with a hat);
-- the group already has a sub-point heading that says the same thing (never repeat the heading as a label).
-A label over cues that are not really a set is WORSE than a flat list: it tells the preacher a shape is there when it is not.
-
-NEVER INVENT A MEMBER TO COMPLETE A PATTERN. Items come only from what the author actually said. If the author gave two images, the set has two — a set of two is complete, not half-finished. Adding a third of your own to round out the rhythm puts words in the preacher's mouth that he never wrote, and he will find out on stage.
-
-MOVING A CUE INTO A SET CHANGES NOTHING ABOUT refs. A ref is still the reference plus the recognizable WORDS OF THAT VERSE — never a paraphrase of the author's thought about it. "Мф. 13:24-30: пусть растет то и другое вместе до жатвы" is a ref; "Мф. 13:24-30: в период роста выглядят одинаково" is the author's thought wearing a reference, and it fails the preacher who wanted to glance at the verse.
-
-LIMITS: at most 3 sets per group; 2-4 items per set; the label in the same language as the cues, never a full sentence, never ending in a colon.
-
-// 5. LANGUAGE & CONTENT
-- Produce all fields in the SAME LANGUAGE as the THOUGHTS.
-- Use only the provided Outline Point, Thoughts, Key Fragments, Sub-points. Introduce NO new theology.
-
-// 6. DENSITY
-- Volume-specific PLAN LENGTH instructions (SHORT / MEDIUM / DETAILED) control how many cues per group.
-- A long source thought can yield few cues if the route is simple. A short thought must not be inflated.
-- The EXAMPLES below show field SHAPE, not volume: do not copy their cue count.
-
-// 7. EXAMPLES (target field shape — note: NO heading/title field; headings come from structure)
-
-EXAMPLE A — story thought "В детстве отец учил меня ремонтировать велосипед... возомнил мастером... лишняя деталь... велосипед не работал" (no sub-points, no refs). A STORY RUNS IN ONE LINE — there is no move to name, so sets stays empty:
-turn: "возомнил мастером -> пренебрёг -> лишняя деталь -> не едет"
-groups: [{ heading: null, cues: ["отец учил: раскладывать по порядку", "возомнил себя мастером", "пренебрёг порядком", "лишняя деталь", "велосипед не работал"], sets: [], refs: [] }]
-
-EXAMPLE B — теологическая мысль о Христе как краеугольном камне, стихи процитированы (no sub-points, refs ride INSIDE the single group):
-turn: "Бог превознёс Его -> имя выше всякого имени"
-groups: [{ heading: null, cues: ["Бог воплотился", "отвергли строители", "уничижил Себя Самого", "стройно возрастает в храм"], sets: [], refs: ["1 Пет. 2:7: камень, который отвергли строители, сделался главою угла", "Флп. 2:8: смирил Себя, быв послушным до смерти крестной", "Еф. 2:20-22: на Христе краеугольном всё здание возрастает в храм"] }]
-
-EXAMPLE D — мысль с ПАРАЛЛЕЛЬНЫМИ образами: "сосуд без масла бесполезен... безводные облака... плевелы в росте не отличить от пшеницы, а на жатве видно". Three images of ONE emptiness plus the moment it shows — the shape lives in a set, not in six equal bullets:
-turn: "сосуд без масла -> облако без воды -> плевелы без зерна -> утрата предназначения"
-groups: [{
-  heading: null,
-  cues: [],
-  sets: [
-    { label: "три образа пустоты", items: ["сосуд — без масла теряет предназначение", "облако — безводное, носимо ветром", "плевелы — с виду пшеница, внутри нет зерна"] },
-    { label: "где вскрывается", items: ["в росте выглядят одинаково", "разница — когда время собирать плод"] }
-  ],
-  refs: ["Иуд. 1:12: безводные облака, носимые ветром; осенние деревья, бесплодные", "Мф. 13:24-30: пусть растет то и другое вместе до жатвы"]
-}]
-
-EXAMPLE F — WRONG vs RIGHT, the misuse to avoid. Мысль о сыновьях Скевы и о Петре: два случая одного урока.
-WRONG (the two cases stand flat AND are restated in a set; the colon-cue is a label that was never lifted; and the refs paraphrase the THOUGHT instead of carrying the VERSE):
-cues: ["два примера: внешняя форма против подлинной силы", "сыновья Скевы: имя Иисуса внешне, без личных отношений", "Пётр: не своею силою или благочестием", "вся слава принадлежит Богу"]
-sets: [{ label: "два случая, один урок", items: ["сыновья Скевы — внешнее имя без наполнения", "Пётр — сила Божья, не своя заслуга"] }]
-refs: ["Деян. 19:13-16: пытались изгонять злых духов, но были без личных отношений"]
-RIGHT (the cases live in the set and nowhere else; what remains flat belongs to no move; refs carry the WORDS OF THE VERSE):
-cues: ["сила благочестия — сила Духа и Его плода", "вся слава принадлежит Богу"]
-sets: [{ label: "два случая, один урок", items: ["сыновья Скевы — «Иисуса знаю, и Павел мне известен, а вы кто?» — поражение", "Пётр и хромой — «не своею силою или благочестием» — вера во имя Его"] }]
-refs: ["Деян. 19:13-16: Иисуса знаю, и Павел мне известен, а вы кто?", "Деян. 3:12: что смотрите на нас, как будто мы своею силою или благочестием сделали то"]
-
-EXAMPLE E — НЕ набор. Мысль перечисляет три несвязанные обязанности мужа. They share a topic, not a move — a label here would promise a shape that is not there:
-turn: null
-groups: [{ heading: null, cues: ["благоразумно обращаться, как с немощнейшим сосудом", "честь — как сонаследницам благодатной жизни", "воздевая чистые руки, без гнева и сомнения"], sets: [], refs: ["1 Пет. 3:7: обращайтесь благоразумно, как с сонаследницами благодатной жизни", "1 Тим. 2:8: произносили молитвы, воздевая чистые руки без гнева и сомнения"] }]
-
-EXAMPLE C — sub-points provided ("Человеческая" / "Божья"): one group per sub-point, heading = that sub-point's exact text, EACH group keeps ITS OWN refs:
-turn: "ограниченный взгляд на горечь -> Господь возвращает -> за страданием великий замысел"
-groups: [
-  { heading: "Человеческая", cues: ["вышла с достатком", "возвратил с пустыми руками", "Господь заставил меня страдать"], sets: [], refs: ["Руф. 1:21: вышла с достатком, а возвратил Господь с пустыми руками"] },
-  { heading: "Божья", cues: ["Бог вёл через этот путь", "за страданием — благой замысел", "прабабушка царя Давида"], sets: [], refs: ["Руф. 4:17: соседки дали имя: у Ноеминь родился сын"] }
-]
 `;
+
+const SECTION_LAW: Record<PlanSection, string> = {
+  main: `// 5. THE STEPS OF A POINT OF THE MAIN PART
+- A step stands on its key text, the place he explains. A long point is split by its key texts: as many of them, so many steps. A short point with one key text is one step.
+- A THOUGHT stands in one step WHOLE, with every place it names. One thought never makes two steps: it turns around ONE place — its text; the other places in it serve that one.
+- Thoughts about the same text or the same idea stand in one step together. A thought that tells a story to light up the thought before it stands in THAT step.
+- When the point goes through several people, events or customs, a thought for each, EACH of them is a step of its own. Two people are never put under one.
+- A thought without a place goes to the step it speaks about; an opening thought goes to the first step.
+- A point without any place has steps too, one for each thing he says; their text is null.
+- names: three names for the step, the best first. A name is 2-6 words taken from ONE sentence of its thoughts or from ONE sentence of its text in PLACES, with their endings and in their order: somebody and what he does ("он купил билет на запад"), a command of the verse ("встань, иди в Ниневию"), or the thing itself ("ребёнок под одеялом"). It is complete: whom or what the verb acts upon stays, and after "не" everything that stands under it stays. Never a word that does not stand there, never a heading of a textbook ("Невозможность скрыться", "Верность в служении").
+
+// 6. EXAMPLE (another sermon; it shows the work, not how much to write)
+PLACES: Ион 1:3 = И встал Иона, чтобы бежать в Фарсис от лица Господня, и пришел в Иоппию… · Пс 138:7 = Куда пойду от Духа Твоего, и от лица Твоего куда убегу?
+1.1 | В книге Ионы сказано: «И встал Иона, чтобы бежать в Фарсис» (Иона 1:3).
+1.2 | Бог послал его на восток, а он купил билет на запад.
+1.3 | Это как ребёнок, который прячется под одеялом: раз я не вижу, то и меня не видно.
+1.4 | Давид говорил: «Куда пойду от Духа Твоего» (Пс. 138:7).
+places: [{ place: "Ион 1:3", use: "explained", words: "И встал Иона, чтобы бежать в Фарсис от лица Господня" }, { place: "Пс 138:7", use: "beside", words: "от лица Твоего куда убегу" }]
+steps: [{ subPoint: null, thoughts: [1], text: "Ион 1:3", names: ["он купил билет на запад", "бежать от лица Господня", "Бог послал его на восток"] }]
+lines: [{ sentence: "1.1", part: "explanation", line: "в книге Ионы сказано", weight: "remark" }, { sentence: "1.2", part: "explanation", line: "Бог послал его на восток, а он купил билет на запад", weight: "anchor" }, { sentence: "1.3", part: "example", line: "ребёнок, который прячется под одеялом: раз я не вижу, то и меня не видно", weight: "anchor" }, { sentence: "1.4", part: "argument", line: "Давид говорил", weight: "remark" }]`,
+  introduction: `// 5. A POINT OF THE INTRODUCTION — THE HOOK AND THE LEAD-IN
+- It is built around a HOOK: the text that is read, or an example. It is one movement: exactly one step with every thought in it (one for each of his sub-points).
+- Two texts he sets against each other are both "explained".
+- bridge: the last word of the introduction, which turns the listener to the main thought of the sermon: the question he asks; when he asks none, the conclusion his last thought comes to. One sentence of his, not more; an anchor.
+- A case from life is ONE example with all that happens in it: how it began and how it faded.
+
+// 6. EXAMPLE (another sermon; it shows the work, not how much to write)
+PLACES: Ион 1:3 = И встал Иона, чтобы бежать в Фарсис от лица Господня, и пришел в Иоппию…
+1.1 | В книге Ионы сказано: «И встал Иона, чтобы бежать в Фарсис» (Иона 1:3).
+1.2 | Бог послал его на восток, а он купил билет на запад.
+2.1 | Помню, в детстве я прятался под одеялом: раз я не вижу, то и меня не видно.
+2.2 | Поэтому бежать от Бога бесполезно, нужно к Нему вернуться.
+places: [{ place: "Ион 1:3", use: "explained", words: "И встал Иона, чтобы бежать в Фарсис от лица Господня" }]
+steps: [{ subPoint: null, thoughts: [1, 2], text: "Ион 1:3", names: ["он купил билет на запад", "бежать от лица Господня", "нужно к Нему вернуться"] }]
+lines: [{ sentence: "1.1", part: "explanation", line: "в книге Ионы сказано", weight: "remark" }, { sentence: "1.2", part: "explanation", line: "Бог послал его на восток, а он купил билет на запад", weight: "anchor" }, { sentence: "2.1", part: "example", line: "в детстве я прятался под одеялом: раз я не вижу, то и меня не видно", weight: "anchor" }, { sentence: "2.2", part: "bridge", line: "бежать от Бога бесполезно, нужно к Нему вернуться", weight: "anchor" }]`,
+  conclusion: `// 5. A POINT OF THE CONCLUSION — SAY IT AGAIN, DO IT, CLOSE ON THE TEXT
+- Exactly one step with every thought in it (one for each of his sub-points).
+- recap: what the sermon said, repeated ("итак…", "мы говорили…"); one line for each point of it. call: one line for each deed, the concrete action first. A sentence that is a whole numbered item is one line: keep what that item is about.
+- text of the step: the LAST TEXT the sermon closes on — the place he opens first in this point and draws from to its end. A place that "reminds" of it is only beside. A point that only repeats or only applies has text null. keyPhrase: the few words of the last text the listener takes home.
+- named: a place in brackets beside a repetition or a deed. beside: another place he reasons from.
+- argument: why this is needed — the world around us, what pulls the other way, the context. A picture of the world is argument, not example; what he says again as a reason is argument, not recap.
+- A numbered list of his is one thing: all its items are recap, or all are call.
+- A point of the conclusion often holds just one of these parts.
+
+// 6. EXAMPLE (another sermon; it shows the work, not how much to write)
+PLACES: Ион 1:3 = И встал Иона, чтобы бежать в Фарсис… · Ион 2:10 = а я гласом хвалы принесу Тебе жертву; что обещал, исполню: у Господа спасение!
+1.1 | Итак, Иона бежал, а Бог его догнал (Иона 1:3).
+1.2 | Позвоните сегодня тому, с кем вы в ссоре.
+2.1 | Иона сказал из чрева кита: «У Господа спасение» (Иона 2:10).
+2.2 | Спасение не у нас, а у Него.
+places: [{ place: "Ион 1:3", use: "named", words: null }, { place: "Ион 2:10", use: "explained", words: "что обещал, исполню: у Господа спасение" }]
+steps: [{ subPoint: null, thoughts: [1, 2], text: "Ион 2:10", names: ["у Господа спасение"] }]
+lines: [{ sentence: "1.1", part: "recap", line: "Иона бежал, а Бог его догнал", weight: "anchor" }, { sentence: "1.2", part: "call", line: "позвоните сегодня тому, с кем вы в ссоре", weight: "anchor" }, { sentence: "2.1", part: "explanation", line: "Иона сказал из чрева кита", weight: "support" }, { sentence: "2.2", part: "explanation", line: "спасение не у нас, а у Него", weight: "anchor" }]
+keyPhrase: "у Господа спасение"`,
+};
+
+/** The prompt of one section: the law is one, the shape of a point differs. */
+export const planPointSystemPrompt = (section: PlanSection): string => `${COMMON}${SECTION_LAW[section]}`;

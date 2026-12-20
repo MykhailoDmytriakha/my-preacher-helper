@@ -174,7 +174,7 @@ export default function usePlanActions({
     const key = planPointResultKey(sermon.userId, sermon.id, outlinePointId);
     const priorOffer = (items = inboxItems.current) => items?.some(item => item.value.pointId === outlinePointId
       && (item.state === 'pending' || item.value.mode === 'thoughts' && !answerOnScreen(generatedContentRef.current, outlinePointId,
-        getPointFromLookup(currentGeneration.current.outlineLookup, outlinePointId), item.value.content,
+        getPointFromLookup(currentGeneration.current.outlineLookup, outlinePointId), item.value,
         appliedCells(stagedOffers.current.get(outlinePointId), scope, item.id))));
     if (readPlanPointResult(key) || priorOffer()) return;
     // The opening is what the screen showed when the person asked: words typed while the saved answers load are
@@ -206,7 +206,7 @@ export default function usePlanActions({
        * the screen where a plan gets written by hand. Answered before the request goes
        * out: no AI call spent, and the message names the reason and the way forward.
        */
-      if (getVisualOrderedThoughtsForOutlinePoint(sermon, outlinePointId).length === 0) {
+      if (!getVisualOrderedThoughtsForOutlinePoint(sermon, outlinePointId).some(({ text }) => /[\p{L}\p{N}]/u.test(text))) {
         toast.info(t("plan.noThoughtsToGenerate"));
         return;
       }
@@ -228,12 +228,12 @@ export default function usePlanActions({
         }
       }
       const openingKey = attempt.openingKey;
-      const { content } = await generatePlanPointContent({
+      const answer = await generatePlanPointContent({
         sermonId: sermon.id,
         outlinePointId,
         style: planStyle,
       }, { ownerId: sermon.userId, operationId: attempt.id, ...(openingKey && { openingKey }) });
-      const result = { ...attempt, kind: 'ready' as const, content };
+      const result = { ...attempt, kind: 'ready' as const, ...answer };
       const retainedAttempt = readPlanPointResult(key);
       if (retainedAttempt?.id !== attempt.id || retainedAttempt.kind === 'ready') return;
       // A completed generation is available offline even before the editor accepts it.
@@ -243,7 +243,7 @@ export default function usePlanActions({
       const current = currentGeneration.current;
       const currentSection = getPointSectionFromLookup(current.outlineLookup, outlinePointId);
       // Laid out by the structure the model was shown: a sub-point renamed or moved meanwhile keeps its id.
-      const cells = planPointContentCells(content, opening.point);
+      const cells = planPointContentCells(answer, opening.point);
       if (!mounted.current || current.scope !== scope || !currentSection || !untouchedSince(opening, cells,
         getPointFromLookup(current.outlineLookup, outlinePointId), generatedContentRef.current, current.cellAuthoringVersion)) {
         if (!mounted.current || current.scope !== scope) return;
@@ -263,7 +263,7 @@ export default function usePlanActions({
         currentGeneration.current.onGenerated({ outlinePointId, cells, section: currentSection });
       }
       if (openingKey && currentGeneration.current.scope === scope) {
-        stagedOffers.current.set(outlinePointId, { id: result.id, content, cells, scope });
+        stagedOffers.current.set(outlinePointId, { id: result.id, answer, cells, scope });
       }
       dismissPlanPointResult(key, result);
       await onAiSuccess?.();
@@ -319,13 +319,13 @@ export default function usePlanActions({
     requests.current.set(pointId, scope);
     setGeneratingIds(previous => ({ ...previous, [pointId]: true }));
     try {
-      const { content } = await generatePlanPointContent({
+      const answer = await generatePlanPointContent({
         sermonId, outlinePointId: pointId, style: attempt.style,
       }, {
         ownerId, operationId: attempt.id, recoverOnly: !resume,
         ...(resume && attempt.openingKey && { openingKey: attempt.openingKey }),
       });
-      retainPlanPointResult(key, { ...attempt, kind: 'ready', content }, attempt);
+      retainPlanPointResult(key, { ...attempt, kind: 'ready', ...answer }, attempt);
       if (mounted.current && currentGeneration.current.scope === scope) await onAiSuccess?.();
     } catch (error) {
       if ((error as { code?: string } | null)?.code === AI_RESULT_NOT_STARTED) {
@@ -354,7 +354,7 @@ export default function usePlanActions({
     const local = readPlanPointResult(key);
     if (!origin && local?.id !== result.id) return;
     const opening = takeOpening(point, generatedContentRef.current, currentGeneration.current.cellAuthoringVersion);
-    const cells = planPointContentCells(result.content, point);
+    const cells = planPointContentCells(result, point);
     const current = currentGeneration.current;
     const context = current.sermon && notePlanContextKey(current.sermon, pointId);
     const stillOffered = () => mounted.current && currentGeneration.current.scope === scope && !closedItems.current?.has(result.id)
@@ -389,7 +389,7 @@ export default function usePlanActions({
       currentGeneration.current.onGenerated({ outlinePointId: pointId, cells, section });
     }
     if ((origin || result.openingKey) && currentGeneration.current.scope === scope) {
-      stagedOffers.current.set(pointId, { id: result.id, content: result.content, cells, scope });
+      stagedOffers.current.set(pointId, { id: result.id, answer: result, cells, scope });
     }
     if (local?.id === result.id) dismissPlanPointResult(key, result);
   };

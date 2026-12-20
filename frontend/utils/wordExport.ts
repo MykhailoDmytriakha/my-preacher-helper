@@ -8,6 +8,7 @@ import { splitMarkdownSections, type MarkdownSection } from '@/utils/markdownSec
 import { emptyHtmlTableRows, markdownTableBlocks, markdownTableRanges, type CellSpan, type MarkdownTableRange, type MarkdownTableCell } from '@/utils/markdownTables';
 import { decodeBasicHtmlEntities } from '@/utils/markdownUtils';
 import { planBodyIndent, planHeadingIndent, preparePlanMarkdown } from '@/utils/planHierarchy';
+import { planPartOfName } from '@/utils/planLaw';
 import { getSectionBaseColor } from '@lib/sections';
 import i18n from '@locales/i18n';
 
@@ -87,7 +88,7 @@ const parseBulletPoint = (trimmedLine: string, indent: number): Paragraph => {
 };
 
 // Helper function to parse numbered lists
-const parseNumberedList = (trimmedLine: string, indent: number): Paragraph => {
+const parseNumberedList = (trimmedLine: string, indent: number, before = 0): Paragraph => {
   const number = trimmedLine.match(/^(\d+)\. (.*)$/);
   if (!number) throw new Error('Invalid numbered list format');
 
@@ -98,7 +99,7 @@ const parseNumberedList = (trimmedLine: string, indent: number): Paragraph => {
       new TextRun({ text: `${number[1]}. ` }),
       ...listChildren,
     ],
-    spacing: { after: 0 },
+    spacing: { ...(before ? { before } : {}), after: 0 },
     indent: { left: indent },
   });
 };
@@ -179,6 +180,18 @@ const wordProseLines = (
  */
 type ListItemStack = { indent: number; content: number }[];
 
+/** A line and a half of text, in twips: where a step of a plan ends (the screen's own measure, `PlanMarkdown.module.css`). */
+const STEP_SPACE = 360;
+/** Whether a numbered line opens a later step that holds parts of the law: «2. **…**» with «**Пример:** …» under it. */
+const opensNextStep = (lines: readonly { text: string }[], at: number): boolean => {
+  if (!/^(?!1\.)\d+\. /.test(lines[at].text)) return false;
+  const next = lines.findIndex(({ text }, index) => index > at && /^\S/.test(text));
+  return lines.slice(at + 1, next < 0 ? undefined : next).some(({ text }) => {
+    const name = /^\s+\*\*([^*]+)\*\*/.exec(text);
+    return Boolean(name && planPartOfName(name[1]));
+  });
+};
+
 const parseMarkdownText = (content: string, bodyIndent?: number, items: ListItemStack = []): (Paragraph | Table)[] => {
   if (!content || content.trim() === '') {
     const placeholderText = t('export.planEmptyContent', 'Content will be added later...');
@@ -199,7 +212,7 @@ const parseMarkdownText = (content: string, bodyIndent?: number, items: ListItem
   const lines = wordProseLines(content);
   const elements: (Paragraph | Table)[] = [];
 
-  for (const { text: line } of lines) {
+  for (const [at, { text: line }] of lines.entries()) {
     const trimmedLine = line.trim();
 
     const leading = markdownColumn(line.match(/^[ \t]*/)?.[0] ?? '');
@@ -221,7 +234,7 @@ const parseMarkdownText = (content: string, bodyIndent?: number, items: ListItem
       if (trimmedLine.startsWith('- ') || trimmedLine.startsWith('* ')) {
         elements.push(parseBulletPoint(trimmedLine, listIndent));
       } else if (trimmedLine.match(/^\d+\. /)) {
-        elements.push(parseNumberedList(trimmedLine, listIndent));
+        elements.push(parseNumberedList(trimmedLine, listIndent, opensNextStep(lines, at) ? STEP_SPACE : 0));
       } else if (trimmedLine.startsWith('> ')) {
         elements.push(quoteParagraph(trimmedLine.slice(2), nested ? listIndent : bodyIndent ?? 720));
       } else {

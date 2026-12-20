@@ -6,7 +6,7 @@ export { topicsSystemPrompt } from './system/topics';
 export { versesSystemPrompt } from './system/verses';
 export { directionsSystemPrompt } from './system/directions';
 export { planSystemPrompt } from './system/plan';
-export { planPointContentSystemPrompt } from './system/planPointContent';
+export { planPointSystemPrompt } from './system/planPointContent';
 export { brainstormSystemPrompt } from './system/brainstorm';
 
 // Export all user templates

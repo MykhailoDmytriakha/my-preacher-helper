@@ -2,3 +2,30 @@
 .content > [data-plan-body-level] > * {
   margin-left: 0;
 }
+
+/*
+ * SPACE SAYS WHERE A STEP ENDS (owner, 2026-12-20: «между подпунктами чуть больше пространства… глазу тяжело найти»).
+ * A step that holds parts stands about a line and a half from the one above; inside it every gap is a fraction of that,
+ * around bullets too, so the eye finds the border without a line or a frame. The name lies nearer to its verse than to
+ * the step above. In em, so the proportion holds at every width and text size. A plan made from a note has no such mark.
+ */
+.content li[data-plan-step] {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.content li[data-plan-step] + li[data-plan-step] {
+  margin-top: 2.4em;
+}
+.content li[data-plan-step] > p + p,
+.content li[data-plan-step] > ul + p {
+  margin-top: 0.45em;
+}
+.content li[data-plan-step] > ul {
+  margin-top: 0.2em;
+  margin-bottom: 0;
+  padding-left: 1.1em;
+}
+.content li[data-plan-step] > ul > li {
+  margin-top: 0.15em;
+  margin-bottom: 0.15em;
+}

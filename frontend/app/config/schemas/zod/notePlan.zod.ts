@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { SAID_IN_ORDER } from '@/utils/planLaw';
+
 /**
  * A plan cell built from a note (v5, owner 2026-11-21): the model fills the parts of a point — entry, the point's
  * own verses, numbered steps each standing on its place of Scripture, an optional comparison table, conclusion —
@@ -41,8 +43,8 @@ export const NotePlanResponseSchema = z.object({
       gist: z.string().nullable().describe('What this step is about in a few words — the problem, the turn or the core; null if the title says it.'),
       refs: verseLines('The place(s) this step stands on, read before its thoughts.'),
       thoughts: z.array(z.string()).describe(
-        'What the preacher says about this place, in the author\'s own living words: explanation first, an example or '
-        + 'illustration last. HOW MANY is set by the PLAN LENGTH block — the steps and their verses never change with it.',
+        `What the preacher says about this place, in the author's own living words, in this order: ${SAID_IN_ORDER}. `
+        + 'HOW MANY is set by the PLAN LENGTH block — the steps and their verses never change with it.',
       ),
     })).describe('Numbered steps of the point in the order they are preached — exactly the target\'s sketchSteps, in order, '
       + 'when it has them. Empty when the point has no steps.'),

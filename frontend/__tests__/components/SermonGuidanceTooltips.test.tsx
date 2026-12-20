@@ -6,11 +6,16 @@ const mockT = (key: string) => {
   const translations: Record<string, string> = {
     'structure.outlineHelp.ariaLabel': 'Quick help for outline point',
     'structure.outlineHelp.title': 'Outline Point Help',
-    'structure.outlineHelp.verse': 'Verse: Reference text',
-    'structure.outlineHelp.explanation': 'Explanation: What the text says',
-    'structure.outlineHelp.illustration': 'Illustration: Example showing truth',
-    'structure.outlineHelp.argumentation': 'Argumentation: Logical reasoning',
-    'structure.outlineHelp.application': 'Application: How to apply',
+    'plan.law.text.name': 'Verse',
+    'plan.law.text.meaning': 'Reference text',
+    'plan.law.explanation.name': 'Explanation',
+    'plan.law.explanation.meaning': 'What the text says',
+    'plan.law.example.name': 'Illustration',
+    'plan.law.example.meaning': 'Example showing truth',
+    'plan.law.argument.name': 'Argumentation',
+    'plan.law.argument.meaning': 'Logical reasoning',
+    'plan.law.application.name': 'Application',
+    'plan.law.application.meaning': 'How to apply',
   };
   return translations[key] || key;
 };

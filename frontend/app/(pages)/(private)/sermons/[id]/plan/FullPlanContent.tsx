@@ -4,6 +4,7 @@ import { ScriptureLinks } from "@/components/bible/ScriptureLinks";
 import { VerseSheet, type SheetReference } from "@/components/bible/VerseSheet";
 import ScriptureOpening from "@/components/common/ScriptureOpening";
 import PlanMarkdown from "@/components/plan/PlanMarkdown";
+import { PlanPartColors } from "@/components/plan/PlanPartNames";
 import { useAppLocale } from "@/hooks/useAppLocale";
 import { TimerPhase } from "@/types/TimerState";
 import { textLanguage, type AppLocale } from "@/utils/appLocale";
@@ -37,6 +38,8 @@ const MarkdownRenderer = ({
 };
 
 export interface FullPlanContentProps {
+  /** Whose plan it is: the names of its parts wear the colours of that person's tags. */
+  ownerId?: string;
   sermonTitle?: string;
   sermonVerse?: string;
   combinedPlan: CombinedPlan;
@@ -53,6 +56,7 @@ export interface FullPlanContentProps {
 }
 
 export default function FullPlanContent({
+  ownerId,
   sermonTitle,
   sermonVerse,
   combinedPlan,
@@ -198,6 +202,7 @@ export default function FullPlanContent({
 
   // Every reference in the plan opens over it, as the sermon's verse does: "Быт. 6:13" mid-sentence too.
   return (
+    <PlanPartColors ownerId={ownerId}>
     <ScriptureLinks onOpen={setVerse} writtenIn={written}>
       {sermonTitle && isPreachingMode && (
         <div className="mb-4">
@@ -276,5 +281,6 @@ export default function FullPlanContent({
 
       <VerseSheet reference={verse} onClose={() => setVerse(null)} keepVisible={keepVisibleTop ? { top: keepVisibleTop } : undefined} />
     </ScriptureLinks>
+    </PlanPartColors>
   );
 }

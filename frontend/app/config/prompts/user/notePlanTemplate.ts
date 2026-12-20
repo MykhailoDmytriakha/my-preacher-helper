@@ -1,4 +1,5 @@
 import { notePlanReminder, notePlanSketchSteps, notePlanTargetNodes, type NotePlanRevision } from '@/utils/notePlan';
+import { SAID_IN_ORDER } from '@/utils/planLaw';
 
 import type { PlanStyle } from '@/api/clients/planTypes';
 import type { SermonPoint } from '@/models/models';
@@ -48,7 +49,7 @@ WHAT A POINT IS
 THE PARTS OF A POINT (the app gives them their form; you fill them)
 - entry: the way into the point, said first — a question the point answers, or one or two sentences that turn the listener to the theme and sum up where it goes. It prepares for what follows; it does not repeat the title.
 - refs (point level): the point's own main verse, read after the entry — ONLY when the whole point stands on one place. Usually empty: verses belong to steps.
-- steps: each has a short title (the person, pair, event or word of the text), a gist (the problem, turn or core in a few words, or null), refs (the place(s) the step stands on — read FIRST), thoughts (what is said about that place: explanation first, an example or illustration last).
+- steps: each has a short title (the person, pair, event or word of the text), a gist (the problem, turn or core in a few words, or null), refs (the place(s) the step stands on — read FIRST), thoughts (what is said about that place, in the order of the law and without naming the parts: ${SAID_IN_ORDER}).
 - SKETCH STEPS: a target node with sketchSteps has EXACTLY those steps, in that order, none added or left out, and table null: title = the line's title; refs = every place in its places, each a Scripture line with its words, a place after «=» included; a remark in brackets = a thought.
 - REMINDER LINES ARE STEPS: when the reminders list items one per line — usually «name: places» («Одежда правды: Ис.61:10») — each line is ONE step, in that order and none left out. Its name is the step's title; each place it names is a Scripture line of that step (with the words of the place), including a place after «=» (a parallel: «Исх.28:2,40 = Пс.8:6» gives the step the lines for Исх. 28:2, Исх. 28:40 and Пс. 8:6); a remark in brackets («(Скиния — образ Эдемского сада)») is a thought of that step.
 - A thought is a short recall line — at most about 12 words, a phrase or one short sentence — never a paragraph. Retelling the story is the Scripture line's job; a thought says what the preacher draws from it.
@@ -113,7 +114,7 @@ export function notePlanLengthInstructions(style: PlanStyle): string {
     case 'narrative':
       return `PLAN LENGTH: MEDIUM\n- ${same}\n- ${count}: the main explanation and what supports it. ${order}`;
     case 'exegetical':
-      return `PLAN LENGTH: DETAILED\n- ${same}\n- ${count}: explanation, its supporting details, and — last — an example or illustration when the material has one. ${order}\n- Detail comes from thoughts, never from extra Scripture lines: do not add verses a shorter plan would not have.`;
+      return `PLAN LENGTH: DETAILED\n- ${same}\n- ${count}: explanation with its supporting details, and an example, an argument, an application when the material has them. ${order}\n- Detail comes from thoughts, never from extra Scripture lines: do not add verses a shorter plan would not have.`;
     case 'memory':
     default:
       return `PLAN LENGTH: SHORT\n- ${same}\n- ${count}: only the single anchor the preacher must not forget; the verse often says enough. ${order}\n- Keep every Scripture line a step stands on: shortness comes from thoughts only.`;

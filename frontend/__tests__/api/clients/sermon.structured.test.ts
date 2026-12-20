@@ -1,6 +1,5 @@
 import {
   generateBrainstormSuggestionStructured,
-  generatePlanPointContentStructured,
   composePlanFromScratchStructured,
   generateSectionHintsStructured,
   generateSermonInsightsStructured,
@@ -262,18 +261,6 @@ describe('sermon.structured', () => {
     for (const call of mockStructuredCall.mock.calls) {
       expect(call[3]).toEqual(expect.objectContaining({ userId: baseSermon.userId }));
     }
-  });
-
-  it('keeps plan point structured function as explicit fallback stub', async () => {
-    const result = await generatePlanPointContentStructured(
-      'Title',
-      'John 3:16',
-      'Point',
-      ['Thought'],
-      'main'
-    );
-
-    expect(result).toEqual({ content: '', success: false });
   });
 
   it('pins manually placed scratch notes to their selected sections when composing hybrid plans', async () => {

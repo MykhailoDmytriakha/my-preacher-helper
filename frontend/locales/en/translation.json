@@ -2541,12 +2541,7 @@
     "thoughtDeletedSuccess": "Thought Deleted Successfully",
     "outlineHelp": {
       "title": "Quick guide for point",
-      "ariaLabel": "Quick help for structure point",
-      "verse": "Verse: anchoring scripture text",
-      "explanation": "Explanation: what the text says and what the author intended — briefly and clearly.",
-      "illustration": "Illustration: an image/story that sheds light; restate the truth after it.",
-      "argumentation": "Argumentation: why to believe this — context, cross‑references, sound reasoning.",
-      "application": "Application: what to do and how — a concrete step tied to the author’s intent."
+      "ariaLabel": "Quick help for structure point"
     },
     "navigation": {
       "previousSection": "← Previous Section",
@@ -3018,6 +3013,48 @@
         "shorter": "Shorten the text while preserving the main idea, key images, uncertainty and Scripture references.",
         "rewrite": "Rewrite this content from scratch using the study and scratch material."
       }
+    },
+    "law": {
+      "text": {
+        "name": "Verse",
+        "meaning": "anchoring scripture text"
+      },
+      "explanation": {
+        "name": "Explanation",
+        "meaning": "what the text says and what the author intended — briefly and clearly."
+      },
+      "example": {
+        "name": "Illustration",
+        "meaning": "an image/story that sheds light; restate the truth after it."
+      },
+      "argument": {
+        "name": "Argumentation",
+        "meaning": "why to believe this — context, cross‑references, sound reasoning."
+      },
+      "application": {
+        "name": "Application",
+        "meaning": "what to do and how — a concrete step tied to the author’s intent."
+      },
+      "bridge": {
+        "name": "Lead-in"
+      },
+      "recap": {
+        "name": "Recap"
+      },
+      "keyPhrase": {
+        "name": "Key phrase"
+      }
+    },
+    "missingParts": {
+      "hook": "no hook",
+      "bridge": "no lead-in",
+      "explanation": "no explanation",
+      "example": "no illustration",
+      "application": "no application",
+      "recap": "no recap",
+      "text": "no closing text",
+      "inIntroduction": "In the introduction: {{parts}}",
+      "inConclusion": "In the conclusion: {{parts}}"
     },
     "fromNote": {
       "mode": "From note",

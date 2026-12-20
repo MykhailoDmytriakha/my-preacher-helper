@@ -1,111 +1,70 @@
-import { SubPoint, ThoughtInStructure } from "@/models/models";
+import { planPartOfName } from '@/utils/planLaw';
+import { wordsToRead, type PlanPlace } from '@/utils/planVerses';
+import { normalizeStructureTag } from '@/utils/structureTags';
+import { sortSubPointsByPosition } from '@/utils/subPoints';
 
-const MAX_SEMANTIC_MOVE_CHARS = 220;
+import type { SubPoint } from '@/models/models';
+import type { PlanSentence } from '@/utils/planThoughts';
 
-function getThoughtText(thought: ThoughtInStructure | string): string {
-    return typeof thought === 'string' ? thought : thought.content;
+/** A thought as the plan reads it: his words, his marks, the sub-point it lies under. */
+export interface PlanPointThought {
+  content: string;
+  tags?: string[];
+  subPointId?: string | null;
 }
 
-function trimSemanticMove(text: string): string {
-    const normalized = text.replace(/\s+/g, ' ').trim();
-    if (normalized.length <= MAX_SEMANTIC_MOVE_CHARS) {
-        return normalized;
-    }
-    return `${normalized.slice(0, MAX_SEMANTIC_MOVE_CHARS).trim()}...`;
-}
-
-function extractNumberedSemanticMoves(text: string): string[] {
-    const lineMoves = text
-        .split(/\r?\n/)
-        .map((line) => line.match(/^\s*(\d+)[.)]\s+(.+)$/))
-        .filter((match): match is RegExpMatchArray => Boolean(match))
-        .map((match) => trimSemanticMove(match[2]));
-
-    if (lineMoves.length >= 2) {
-        return lineMoves;
-    }
-
-    const inlineMoves = Array.from(
-        text
-            .replace(/\r?\n/g, ' ')
-            .matchAll(/(?:^|\s)(\d+)[.)]\s+([\s\S]*?)(?=\s+\d+[.)]\s+|$)/g)
-    )
-        .map((match) => trimSemanticMove(match[2]))
-        .filter((move) => move.length > 0);
-
-    return inlineMoves.length >= 2 ? inlineMoves : [];
-}
-
-function createSemanticStructureSignals(thoughts: (ThoughtInStructure | string)[]): string {
-    const numberedThoughts = thoughts
-        .map((thought, index) => ({
-            thoughtNumber: index + 1,
-            moves: extractNumberedSemanticMoves(getThoughtText(thought)),
-        }))
-        .filter(({ moves }) => moves.length > 0);
-
-    if (numberedThoughts.length === 0) {
-        return '';
-    }
-
-    const signals = numberedThoughts
-        .map(({ thoughtNumber, moves }) => {
-            const moveLines = moves
-                .map((move, index) => `  ${index + 1}. ${move}`)
-                .join('\n');
-            return `- THOUGHT ${thoughtNumber} contains an explicit numbered sequence. Keep these items as an INTERNAL CUE LIST under the relevant cue, not as separate ### headings:\n${moveLines}`;
-        })
-        .join('\n');
-
-    return `\n\nINTERNAL CUE LIST SIGNALS (preserve these as nested plan items, not expanded heading blocks):\n${signals}`;
+export interface PlanPointRequest {
+  sermonTitle: string;
+  /** The text the whole sermon stands on («Текст из Писания»). */
+  mainText: string;
+  point: string;
+  thoughts: PlanPointThought[];
+  /** The same thoughts, sentence by sentence, with the addresses the answer is given by. */
+  sentences: readonly PlanSentence[];
+  keyFragments: string[];
+  subPoints?: SubPoint[];
+  places: PlanPlace[];
 }
 
 /**
- * Creates the user message for a single sermon plan point.
- * Matches the structure used in thought generation for consistency.
+ * The preacher's own marks on a thought. One of the five roles of the law is said by its name; any other tag of his goes
+ * as he wrote it. The marks of a section («Вступление») say where a thought lies, not what it is.
  */
-export function createPlanPointContentUserMessage(
-    pointText: string,
-    thoughts: (ThoughtInStructure | string)[],
-    keyFragments: string[] = [],
-    subPoints?: SubPoint[]
-): string {
-    const thoughtsList = thoughts.map((t, i) => {
-        const text = getThoughtText(t);
-        const subPointId = typeof t === 'string' ? undefined : t.subPointId;
-        const subPointLabel = subPointId && subPoints
-            ? subPoints.find(sp => sp.id === subPointId)?.text
-            : undefined;
-        const subPointTag = subPointLabel ? ` [sub-point: ${subPointLabel}]` : '';
-        return `THOUGHT ${i + 1}${subPointTag}: ${text}`;
-    }).join('\n\n');
+function marks(tags: string[] = []): string {
+  const own = tags.map((tag) => tag.trim()).filter((tag) => tag && !normalizeStructureTag(tag));
+  const roles = [...new Set(own.flatMap((tag) => planPartOfName(tag) ?? []))];
+  const others = own.filter((tag) => !planPartOfName(tag));
+  return [
+    ...(roles.length ? [` [ROLE: ${roles.join(', ')}]`] : []),
+    ...(others.length ? [` [his mark: ${others.join(', ')}]`] : []),
+  ].join('');
+}
 
-    const fragmentsList = keyFragments.length > 0
-        ? `\n\nKEY FRAGMENTS (Naturally integrate if possible):\n${keyFragments.map(f => `- ${f}`).join('\n')}`
-        : '';
+/** A place of the list: its name and its words, or the name alone for a whole chapter or pages of verses. */
+const placeLine = (place: PlanPlace): string => {
+  const words = wordsToRead(place);
+  return `- ${place.label}${words ? ` = ${words}` : ' (named without its words: give its name alone)'}`;
+};
 
-    const sortedSubPoints = subPoints && subPoints.length > 0
-        ? [...subPoints].sort((a, b) => a.position - b.position)
-        : [];
-
-    const subPointsSection = sortedSubPoints.length > 0
-        ? `\n\nSUB-POINTS STRUCTURE (inner skeleton):\n${sortedSubPoints.map((sp, i) => `${i + 1}. ${sp.text}`).join('\n')}\n\nProduce ONE cue group per sub-point, with heading = that sub-point's text. Thoughts tagged to a sub-point go in its group; untagged thoughts fold into the most relevant group or are omitted if redundant.`
-        : '';
-
-    const semanticStructureSignals = sortedSubPoints.length === 0
-        ? createSemanticStructureSignals(thoughts)
-        : '';
-
-    return `OUTLINE POINT: ${pointText}
-
-${thoughtsList}${fragmentsList}${subPointsSection}${semanticStructureSignals}
-
---------------------------------
-Extract ONLY the filling (turn, groups[].cues, groups[].refs) from the thoughts above — the outline-point and sub-point HEADINGS already exist in the structure, so do NOT produce a title/heading of your own.
-Use the AUTHOR'S OWN words as cues — do not rephrase them into abstractions.
-Put each Bible reference INSIDE the group whose cues it supports (groups[].refs) — never gather them into one block.
-${sortedSubPoints.length > 0
-        ? 'Produce one group per sub-point (heading = that sub-point text), each carrying its own cues and refs.'
-        : 'Produce exactly one group with heading = null.'}
-`;
+/** The user message of one plan point: the sermon, the places with the Bible's words, then the thoughts in his order. */
+export function createPlanPointContentUserMessage({ sermonTitle, mainText, point, thoughts, sentences, keyFragments, subPoints, places }: PlanPointRequest): string {
+  const ordered = sortSubPointsByPosition(subPoints);
+  const nameOf = (id?: string | null) => ordered.find((subPoint) => subPoint.id === id)?.text;
+  const thoughtList = [...new Map(sentences.map(({ thought, source }) => [thought, source]))].map(([thought, source]) => {
+    const { tags, subPointId } = thoughts[source];
+    const under = nameOf(subPointId);
+    const own = sentences.filter((sentence) => sentence.thought === thought).map(({ id, text }) => `${id} | ${text}`);
+    return [`THOUGHT ${thought}${under ? ` [sub-point: ${under}]` : ''}${marks(tags)}`, ...own].join('\n');
+  });
+  return [
+    `SERMON: ${sermonTitle}`,
+    mainText.trim() ? `MAIN TEXT OF THE SERMON (context; it leads here only when the thoughts below speak of it): ${mainText.trim()}` : '',
+    `OUTLINE POINT: ${point}`,
+    ordered.length ? `SUB-POINTS (his own division: every step stands under one of them; a thought marked with a sub-point goes to a step of that sub-point, any other where it fits best):\n${ordered.map((subPoint, index) => `${index + 1}. ${subPoint.text}`).join('\n')}` : '',
+    places.length ? `PLACES (his Bible's own words):\n${places.map(placeLine).join('\n')}` : 'PLACES: none — the thoughts name no Scripture, so every place field stays null or empty.',
+    thoughtList.join('\n\n'),
+    keyFragments.length ? `WORDS HE UNDERLINED (keep them where their thought stands):\n${keyFragments.map((fragment) => `- ${fragment}`).join('\n')}` : '',
+    '--------------------------------',
+    `Answer for ${places.length} places and for every one of the ${sentences.length} sentences, ${sentences[0]?.id ?? '1.1'} to ${sentences[sentences.length - 1]?.id ?? '1.1'}.`,
+  ].filter(Boolean).join('\n\n');
 }

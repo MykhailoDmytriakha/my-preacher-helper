@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 
-import { generatePlanForSection, generatePlanPointContent, recoverPlanPointContent } from '@/api/clients/openAI.client';
+import { generatePlanForSection } from '@/api/clients/openAI.client';
+import { generatePlanPointContent, recoverPlanPointContent } from '@/api/clients/planPoint.structured';
 import { getRequiredAuthenticatedUid } from '@/api/auth/requireAuthenticatedUid.server';
 import { AiResultUnavailableError } from '@/api/errors/aiResultRecovery.server';
 import { GET, PUT } from '@/api/sermons/[id]/plan/route';
@@ -10,6 +11,7 @@ import { getVisualOrderedThoughtsForOutlinePoint } from '@/utils/sermonVisualOrd
 // Mock dependencies
 jest.mock('@/api/repositories/sermons.repository');
 jest.mock('@/api/clients/openAI.client');
+jest.mock('@/api/clients/planPoint.structured');
 jest.mock('@/api/auth/requireAuthenticatedUid.server', () => ({
   getRequiredAuthenticatedUid: jest.fn(),
 }));
@@ -150,7 +152,7 @@ describe('Sermon Plan Route', () => {
         nextUrl: { searchParams: new URLSearchParams({ outlinePointId: 'removed', style: 'narrative' }) },
       } as unknown as NextRequest;
       const context = { params: Promise.resolve({ id: mockSermon.id }) };
-      jest.mocked(recoverPlanPointContent).mockResolvedValueOnce('Words from the original generation');
+      jest.mocked(recoverPlanPointContent).mockResolvedValueOnce({ content: 'Words from the original generation' });
 
       const response = await GET(request, context);
 
@@ -173,6 +175,14 @@ describe('Sermon Plan Route', () => {
       jest.mocked(recoverPlanPointContent).mockRejectedValueOnce(new AiResultUnavailableError('ended'));
       const ended = await GET(request, context);
       expect(await ended.json()).toMatchObject({ code: 'ai-result-unavailable' });
+    });
+
+    it('asks the model nothing when every thought of the point is blank', async () => {
+      (getVisualOrderedThoughtsForOutlinePoint as jest.Mock).mockReturnValue([{ id: 't1', text: ' \n ', tags: [], date: '2023-01-01', outlinePointId: 'p1' }]);
+      const request = { nextUrl: { searchParams: new URLSearchParams({ outlinePointId: 'p1', style: 'memory' }) } } as unknown as NextRequest;
+      const response = await GET(request, { params: Promise.resolve({ id: 'test-sermon-123' }) });
+      expect(response.status).toBe(400);
+      expect(generatePlanPointContent).not.toHaveBeenCalled();
     });
 
     it('should generate content for outline point', async () => {
@@ -198,23 +208,21 @@ describe('Sermon Plan Route', () => {
 
       expect(response.headers.get('Cache-Control')).toContain('no-store');
       expect(generatePlanPointContent).toHaveBeenCalledWith(
-        mockSermon.title,
-        mockSermon.verse,
-        'Intro point',
-        [
-          { id: 't1', content: 'First thought', position: undefined, subPointId: null },
-          { id: 't2', content: 'Second thought', position: undefined, subPointId: null },
-        ],
-        'introduction',
-        ['k1', 'k2'],
-        {
-          previousPoint: { text: 'Prev' },
-          nextPoint: { text: 'Next' },
+        expect.objectContaining({
+          sermonTitle: mockSermon.title,
+          sermonVerse: mockSermon.verse,
+          point: 'Intro point',
           section: 'introduction',
-        },
-        'memory',
+          thoughts: [
+            expect.objectContaining({ content: 'First thought', subPointId: null }),
+            expect.objectContaining({ content: 'Second thought', subPointId: null }),
+          ],
+          keyFragments: ['k1', 'k2'],
+          context: { previousPoint: { text: 'Prev' }, nextPoint: { text: 'Next' }, section: 'introduction' },
+          style: 'memory',
+        }),
+        mockSermon.userId,
         undefined,
-        mockSermon.userId
       );
       expect(responseData).toEqual({ content: 'Outline content' });
     });
@@ -240,23 +248,14 @@ describe('Sermon Plan Route', () => {
       const responseData = await response.json();
 
       expect(generatePlanPointContent).toHaveBeenCalledWith(
-        mockSermon.title,
-        mockSermon.verse,
-        'Main point',
-        [
-          { id: 't3', content: 'Main thought', position: undefined, subPointId: null },
-          { id: 't4', content: 'Main thought 2', position: undefined, subPointId: null },
-        ],
-        'main',
-        ['k3'],
-        {
-          previousPoint: { text: 'Prev' },
-          nextPoint: { text: 'Next' },
-          section: 'introduction',
-        },
-        'memory',
+        expect.objectContaining({
+          point: 'Main point',
+          section: 'main',
+          thoughts: [expect.objectContaining({ content: 'Main thought' }), expect.objectContaining({ content: 'Main thought 2' })],
+          keyFragments: ['k3'],
+        }),
+        mockSermon.userId,
         undefined,
-        mockSermon.userId
       );
       expect(responseData).toEqual({ content: 'Outline content' });
     });
@@ -320,7 +319,7 @@ describe('Sermon Plan Route', () => {
       (getVisualOrderedThoughtsForOutlinePoint as jest.Mock).mockReturnValue([
         { id: 't2', text: 'Sub-point thought', tags: [], date: '2023-01-01', outlinePointId: 'p1', subPointId: 'sp-1', position: 3000 },
         { id: 't3', text: 'Orphan thought', tags: [], date: '2023-01-01', outlinePointId: 'p1', subPointId: 'missing-sub-point', position: 2000 },
-        { id: 't1', text: 'Direct thought', tags: [], date: '2023-01-01', outlinePointId: 'p1', position: 1000 },
+        { id: 't1', text: 'Direct thought', tags: ['Объяснение', 'Личное'], date: '2023-01-01', outlinePointId: 'p1', position: 1000 },
       ]);
 
       const mockRequestWithOutline = {
@@ -337,24 +336,16 @@ describe('Sermon Plan Route', () => {
       await GET(mockRequestWithOutline, { params: Promise.resolve({ id: 'test-sermon-123' }) });
 
       expect(generatePlanPointContent).toHaveBeenCalledWith(
-        sermonWithSubPoints.title,
-        sermonWithSubPoints.verse,
-        'Intro point',
-        [
-          { id: 't1', content: 'Direct thought', position: 1000, subPointId: null },
-          { id: 't3', content: 'Orphan thought', position: 2000, subPointId: null },
-          { id: 't2', content: 'Sub-point thought', position: 3000, subPointId: 'sp-1' },
-        ],
-        'introduction',
-        [],
-        {
-          previousPoint: { text: 'Prev' },
-          nextPoint: { text: 'Next' },
-          section: 'introduction',
-        },
-        'memory',
-        [{ id: 'sp-1', text: 'Inner point', position: 2500 }],
-        sermonWithSubPoints.userId
+        expect.objectContaining({
+          thoughts: [
+            expect.objectContaining({ content: 'Direct thought', tags: ['Объяснение', 'Личное'], subPointId: null }),
+            expect.objectContaining({ content: 'Orphan thought', subPointId: null }),
+            expect.objectContaining({ content: 'Sub-point thought', subPointId: 'sp-1' }),
+          ],
+          subPoints: [{ id: 'sp-1', text: 'Inner point', position: 2500 }],
+        }),
+        sermonWithSubPoints.userId,
+        undefined,
       );
     });
 

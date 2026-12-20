@@ -72,6 +72,7 @@ export default function PlanPreachingView({
                 <Breadcrumbs forceShow={true} />
               </div>
               <FullPlanContent
+                ownerId={sermon.userId}
               sermonWrittenIn={sermonLanguage(sermon)}
                 sermonTitle={sermon.title}
                 sermonVerse={sermon.verse}

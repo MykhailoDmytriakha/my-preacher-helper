@@ -249,6 +249,8 @@ const nextConfig = {
     "/share/notes/[token]/opengraph-image": ["./assets/fonts/**/*"],
     // A word is asked about in the Bible's own words, read on the server (`services/bibleText.server.ts`).
     "/api/bible/word-sense": ["./public/bible-text/**/*"],
+    // The plan writes every verse with the Bible's own words (`services/bibleText.server.ts`).
+    "/api/sermons/[id]/plan": ["./public/bible-text/**/*"],
   },
 
   // Configure allowed image domains for external images

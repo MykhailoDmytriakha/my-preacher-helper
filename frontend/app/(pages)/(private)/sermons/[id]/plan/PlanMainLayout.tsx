@@ -6,6 +6,7 @@ import { SwitchViewIcon } from "@/components/Icons";
 import KeyFragmentsModal from "@/components/plan/KeyFragmentsModal";
 import PlanGenerationButton from "@/components/plan/PlanGenerationButton";
 import PlanMarkdown from "@/components/plan/PlanMarkdown";
+import { PlanPartColors } from "@/components/plan/PlanPartNames";
 import PlanStyleSelector from "@/components/plan/PlanStyleSelector";
 import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { Button } from "@/components/ui/Button";
@@ -28,6 +29,7 @@ import {
 import { PlanCellEditor } from "./PlanCellEditor";
 import { PlanCellEditToggle } from "./PlanCellEditToggle";
 import PlanMarkdownGlobalStyles from "./PlanMarkdownGlobalStyles";
+import PlanMissingParts from "./PlanMissingParts";
 import { planNodesForPoint, pointHasContent } from "./planNodes";
 
 import type {
@@ -303,6 +305,8 @@ interface PlanOutlinePointEditorProps {
   savedTextByNodeId?: Record<string, string>;
   /** Position within its section — printed as "2." beside the title. */
   pointIndex?: number;
+  /** All the points of the section: an introduction and a conclusion are measured by the law as one. */
+  sectionPoints: SermonPoint[];
 }
 
 /**
@@ -318,6 +322,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
   sectionColors,
   savedTextByNodeId,
   pointIndex = 0,
+  sectionPoints,
 }, ref) => {
   const {
     generatedContent,
@@ -450,6 +455,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
           );
         })}
       </div>
+      {!readOnly && <PlanMissingParts section={sectionKey} points={sectionPoints} point={outlinePoint} contentByNodeId={generatedContent} t={t} />}
     </div>
   );
 });
@@ -514,6 +520,7 @@ const PlanSectionColumns = ({
                 sectionColors={sectionColors}
                 savedTextByNodeId={savedTextByNodeId}
                 pointIndex={pointIndex}
+                sectionPoints={points}
               />
             </div>
           </React.Fragment>
@@ -725,6 +732,7 @@ export default function PlanMainLayout({
 
   return (
     <PlanMainLayoutContext.Provider value={contextValue}>
+      <PlanPartColors ownerId={sermon.userId}>
       <div data-testid="sermon-plan-page-container">
         <ProgressSidebar
           outline={sermon.outline || { introduction: [], main: [], conclusion: [] }}
@@ -779,6 +787,7 @@ export default function PlanMainLayout({
           })()}
         </div>
       </div>
+      </PlanPartColors>
     </PlanMainLayoutContext.Provider>
   );
 }

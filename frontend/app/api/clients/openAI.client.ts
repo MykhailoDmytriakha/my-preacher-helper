@@ -8,23 +8,20 @@ import {
   createSortingUserMessage,
   directionsSystemPrompt, createDirectionsUserMessage,
   planSystemPrompt, createPlanUserMessage,
-  planPointContentSystemPrompt, createPlanPointContentUserMessage
 } from "@/config/prompts";
 import { createNotePlanUserMessage, NOTE_PLAN_THOUGHTS, notePlanLengthInstructions, notePlanSystemPrompt, type NotePlanInput } from '@/config/prompts/user/notePlanTemplate';
 import {
   DirectionsResponseSchema,
-  PlanPointContentResponseSchema,
   PlanSectionResponseSchema,
   SortingResponseSchema,
 } from "@/config/schemas/zod";
 import { NotePlanResponseSchema } from '@/config/schemas/zod/notePlan.zod';
-import { Insights, ThoughtInStructure, SermonPoint, Sermon, VerseWithRelevance, DirectionSuggestion, SermonContent, BrainstormSuggestion, SectionHints, SubPoint, SermonOutline } from "@/models/models";
+import { Insights, ThoughtInStructure, SermonPoint, Sermon, VerseWithRelevance, DirectionSuggestion, SermonContent, BrainstormSuggestion, SectionHints, SermonOutline } from "@/models/models";
 import { StoreUnavailableError } from '@/services/storeAvailability.server';
 import { isUsageCapReachedError } from '@/services/usageLimits';
 import { validateAudioBlob, createAudioFile, logAudioInfo, hasKnownIssues } from "@/utils/audioFormatUtils";
 import { notePlanTargetNodes, type NotePlanResult } from '@/utils/notePlan';
 import { assembleNotePlanMarkdown, noteLanguage, placeNotePlanReferences, type NotePlanLanguage } from '@/utils/notePlanMarkdown';
-import { assemblePlanPointMarkdown } from '@/utils/planPointMarkdown';
 import { normalizeSubPointId } from "@/utils/subPoints";
 import en from '@locales/en/translation.json';
 import ru from '@locales/ru/translation.json';
@@ -32,7 +29,7 @@ import uk from '@locales/uk/translation.json';
 
 import { providerStartedAnswer, readProviderAnswer } from "./ai/providerAnswerError";
 import { extractSermonContent, formatDuration, logger, extractSectionContent } from "./openAIHelpers";
-import { buildPromptBlueprint, buildSimplePromptBlueprint, detectDominantLanguage } from "./promptBuilder";
+import { buildPromptBlueprint, buildSimplePromptBlueprint } from "./promptBuilder";
 import {
   generateSermonInsightsStructured,
   generateSermonTopicsStructured,
@@ -45,8 +42,8 @@ import {
 import { callWithStructuredOutput } from "./structuredOutput";
 import { generateThoughtStructured, type GenerateThoughtResult } from "./thought.structured";
 
-import type { PlanContext, PlanStyle } from "./planTypes";
-import type { AiResultRecovery, SettleParsedAiResult } from "@/services/recoverableAiResult.server";
+import type { PlanStyle } from "./planTypes";
+import type { AiResultRecovery } from "@/services/recoverableAiResult.server";
 
 export type { PlanContext, PlanStyle } from "./planTypes";
 
@@ -922,16 +919,6 @@ export async function generateSermonDirections(
   }
 }
 
-/**
- * Generate plan content for a specific outline point based on related thoughts
- * @param sermonTitle The title of the sermon
- * @param sermonVerse The Bible verse for the sermon
- * @param outlinePointText The text of the outline point
- * @param relatedThoughtsTexts Array of texts from related thoughts
- * @param sectionName The section name (introduction, main, conclusion)
- * @param keyFragments Array of key fragments to include in the prompt
- * @returns The generated content and success status
- */
 function getStyleInstructions(style: PlanStyle): string {
   switch (style) {
     case 'narrative':
@@ -971,235 +958,6 @@ You may include special content blocks if the THOUGHTS contain them. Format them
 Use these blocks ONLY if the content is explicitly present in the input THOUGHTS. Do not invent illustrations or quotes.`;
 }
 
-interface PlanPointLanguageInfo {
-  detectedLanguage: string;
-  hasNonLatinChars: boolean;
-  isCyrillic: boolean;
-  telemetryLanguage: string | null;
-  languageDirective: string;
-  formatExample: string;
-  languageRequirementLabel: string;
-}
-
-function getPlanPointLanguageInfo(
-  relatedThoughts: (ThoughtInStructure | string)[],
-  sermonTitle: string,
-  sermonVerse: string
-): PlanPointLanguageInfo {
-  const thoughtTexts = relatedThoughts.map((thought) => (
-    typeof thought === 'string' ? thought : thought.content
-  ));
-  const languageProbe = `${thoughtTexts.join(' ')} ${sermonTitle || ''} ${sermonVerse || ''}`;
-  const telemetryLanguage = detectDominantLanguage(languageProbe);
-  const hasNonLatinChars = /[^\u0000-\u007F]/.test(languageProbe);
-  const isCyrillic = /[\u0400-\u04FF]/.test(languageProbe);
-  const detectedLanguage = isCyrillic
-    ? "Cyrillic (likely Russian/Ukrainian)"
-    : (hasNonLatinChars ? "non-English" : "English");
-
-  const languageDirective = isCyrillic
-    ? `OUTPUT LANGUAGE: Use only Cyrillic characters. Keep the entire response in the exact same language as the THOUGHTS (e.g., Russian/Ukrainian). Do NOT use any Latin letters in headings or bullets.`
-    : `OUTPUT LANGUAGE: Use English consistently.`;
-
-  const formatExample = isCyrillic
-    ? `### **Краткий, ясный заголовок**
-*Короткая поддерживающая деталь*
-[Illustration: История о рыбаке]
-
-* Подпункт (1–2 слова)
-* Другой подпункт`
-    : `### **Main Concept** 
-*Supporting detail or Bible verse*
-[Application: Challenge to the congregation]
-
-* Key subpoint
-* Another subpoint`;
-
-  const languageRequirementLabel = isCyrillic
-    ? 'same Cyrillic language as the THOUGHTS (no Latin letters)'
-    : (hasNonLatinChars ? 'same non-English language' : 'English');
-
-  return {
-    detectedLanguage,
-    hasNonLatinChars,
-    isCyrillic,
-    telemetryLanguage: telemetryLanguage === "unknown" ? null : telemetryLanguage,
-    languageDirective,
-    formatExample,
-    languageRequirementLabel
-  };
-}
-
-function buildPlanPointSystemPrompt(options: {
-  style: PlanStyle;
-  languageDirective: string;
-  keyFragments: string[];
-  context?: PlanContext;
-}): string {
-  const dynamicInstructions = [
-    options.languageDirective,
-    getStyleInstructions(options.style),
-  ];
-
-  if (options.context?.previousPoint || options.context?.nextPoint) {
-    dynamicInstructions.push(`ADJACENT OUTLINE CONTEXT:
-- Previous point: ${options.context.previousPoint?.text || "none"}
-- Next point: ${options.context.nextPoint?.text || "none"}
-Use this only to make the current point flow naturally. Do not generate content for adjacent points.`);
-  }
-
-  if (options.keyFragments.length > 0) {
-    dynamicInstructions.push(`KEY FRAGMENT RULE:
-Use provided key fragments as memory anchors when they naturally fit. Do not force every fragment into the output.`);
-  }
-
-  return `${planPointContentSystemPrompt.trim()}
-
-// 8. DYNAMIC REQUEST INSTRUCTIONS
-${dynamicInstructions.join("\n\n")}`;
-}
-
-/**
- * Build the user message for a single sermon plan point generation attempt.
- * Delegates to the modular createPlanPointContentUserMessage.
- */
-function buildPlanPointUserMessage(input: {
-  outlinePointText: string;
-  thoughts: (ThoughtInStructure | string)[];
-  keyFragments?: string[];
-  subPoints?: SubPoint[];
-}): string {
-  return createPlanPointContentUserMessage(
-    input.outlinePointText,
-    input.thoughts,
-    input.keyFragments,
-    input.subPoints
-  );
-}
-
-
-/**
- * Generate plan content for a specific outline point based on related thoughts
- * @param sermonTitle The title of the sermon
- * @param sermonVerse The Bible verse for the sermon
- * @param outlinePointText The text of the outline point
- * @param relatedThoughtsTexts Array of texts from related thoughts
- * @param sectionName The section name (introduction, main, conclusion)
- * @param keyFragments Array of key fragments to include in the prompt
- * @param context Optional context about adjacent points to improve flow
- * @param style Optional style for the plan generation (default: 'memory')
- * @returns The generated content and success status
- */
-export async function generatePlanPointContent(
-  sermonTitle: string,
-  sermonVerse: string,
-  outlinePointText: string,
-  relatedThoughts: (ThoughtInStructure | string)[],
-  sectionName: string,
-  keyFragments: string[] = [],
-  context?: PlanContext,
-  style: PlanStyle = 'memory',
-  subPoints?: SubPoint[],
-  userId?: string,
-  operation?: { recovery: AiResultRecovery; deadline: number },
-): Promise<{ content: string; success: boolean }> {
-  // Detect language — base primarily on THOUGHTS text to avoid
-  // generating a different language than the thoughts themselves
-  const languageInfo = getPlanPointLanguageInfo(relatedThoughts, sermonTitle, sermonVerse);
-
-  if (isDebugMode) {
-    console.log(`DEBUG: Detected sermon language: ${languageInfo.detectedLanguage}`);
-    console.log(`DEBUG: Generating structured plan for outline point in ${sectionName} section`);
-    console.log(`DEBUG: Style=${style}`);
-    if (keyFragments.length > 0) {
-      console.log(`DEBUG: Including ${keyFragments.length} key fragments in the generation`);
-    }
-    if (context) {
-      console.log(`DEBUG: context provided: prev=${!!context.previousPoint}, next=${!!context.nextPoint}`);
-    }
-  }
-
-  try {
-    // Construct the prompt for generating a structured plan for the outline point
-    // Provide a language-specific directive and example to avoid mixed-language outputs
-    const systemPrompt = buildPlanPointSystemPrompt({
-      style,
-      languageDirective: languageInfo.languageDirective,
-      keyFragments,
-      context
-    });
-
-    // Prepare the user message
-    const userMessage = buildPlanPointUserMessage({
-      outlinePointText,
-      thoughts: relatedThoughts,
-      keyFragments,
-      subPoints,
-    });
-
-    // Log operation info
-    const inputInfo = {
-      sermonTitle,
-      sermonVerse,
-      outlinePointText,
-      sectionName,
-      thoughtsCount: relatedThoughts.length,
-      keyFragmentsCount: keyFragments.length,
-      detectedLanguage: languageInfo.detectedLanguage,
-      hasContext: !!context,
-      style
-    };
-    const promptBlueprint = buildSimplePromptBlueprint({
-      promptName: "sermon.conspect.point",
-      promptVersion: "v13",
-      expectedLanguage: languageInfo.telemetryLanguage,
-      systemPrompt,
-      userMessage,
-      context: inputInfo,
-    });
-
-    const generate = (settleParsedResult?: SettleParsedAiResult) => callWithStructuredOutput(
-      promptBlueprint.systemPrompt,
-      promptBlueprint.userMessage,
-      PlanPointContentResponseSchema,
-      {
-        formatName: "plan_point_content",
-        userId,
-        promptBlueprint,
-        logContext: inputInfo,
-        ...(settleParsedResult && { settleParsedResult }),
-        ...(operation && { requestOptions: { timeout: Math.max(1, Math.floor(operation.deadline - performance.now())), maxRetries: 0 } }),
-      }
-    );
-    const result = operation
-      ? await operation.recovery.run(value => PlanPointContentResponseSchema.parse(value), generate)
-      : await generate();
-
-    if (!result.success || !result.data) {
-      return { content: "", success: false };
-    }
-
-    const content = assemblePlanPointMarkdown(result.data);
-
-    return { content, success: content.length > 0 };
-  } catch (error) {
-    if (isAiResultRecoveryError(error)) throw error;
-    console.error(`ERROR: Failed to generate plan for outline point "${outlinePointText}":`, error);
-    if (isUsageCapReachedError(error)) throw error;
-    if (error instanceof StoreUnavailableError) throw error;
-    return { content: "", success: false };
-  }
-}
-
-/** A recovery-only receipt can return the settled model output without reading live inputs. */
-export async function recoverPlanPointContent(recovery: AiResultRecovery): Promise<string> {
-  const result = await recovery.run(value => PlanPointContentResponseSchema.parse(value), async () => {
-    throw new Error('Plan result recovery cannot invoke the model');
-  });
-  if (!result.success || !result.data) throw new Error('The plan result could not be read');
-  return assemblePlanPointMarkdown(result.data);
-}
-
 type NotePlanCapture = {
   deadline: number;
   publish: (result: NotePlanResult) => Promise<void>;
@@ -1215,7 +973,7 @@ export async function generateNotePlanPoint(
   const systemPrompt = `${notePlanSystemPrompt}\n${notePlanLengthInstructions(style)}`;
   const promptBlueprint = buildSimplePromptBlueprint({
     promptName: 'sermon.conspect.note_point',
-    promptVersion: 'v5',
+    promptVersion: 'v6',
     systemPrompt,
     userMessage,
     context: {

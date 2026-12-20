@@ -81,3 +81,19 @@ it('takes «- - -» for a rule, so a quote after it is outside the list', () => 
     .map((options) => options.indent?.left)
   expect(quoteIndents).toEqual([720])
 })
+
+it('parts the steps of a plan built on the text by a line and a half, and leaves every other list as it is', () => {
+  const before = (markdown: string) => {
+    jest.mocked(Paragraph).mockClear()
+    parseMarkdownToParagraphs(markdown)
+    return jest.mocked(Paragraph).mock.calls.map(([options]) => (options as { spacing?: { before?: number } }).spacing?.before)
+  }
+  // Owner, 2026-12-20: «нужно разделение между подпунктами» — the next step stands apart, nothing inside a step does.
+  expect(before([
+    '1. **Аполлос ждёт**', '   *1Кор 16:12: "…когда ему будет удобно."*', '   **Объяснение:** обещал прийти',
+    '2. **Тимофей ищет**', '   *Флп 2:21: "…"*', '   **Аргументация:**\n   - верность',
+  ].join('\n\n'))).toEqual([undefined, undefined, undefined, 360, undefined, undefined, undefined])
+  // A plan made from a note names no parts; an ordinary list is an ordinary list.
+  expect(before('1. **Иосиф** — суть\n\n   - мысль\n\n2. **Мария** — суть\n\n   - мысль')).toEqual([undefined, undefined, undefined, undefined])
+  expect(before('1. первое\n2. второе')).toEqual([undefined, undefined])
+})

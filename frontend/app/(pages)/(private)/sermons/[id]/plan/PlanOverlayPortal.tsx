@@ -82,6 +82,7 @@ export default function PlanOverlayPortal({
           </div>
           <div ref={planOverlayContentRef} className={`flex-1 overflow-y-auto break-words ${CARD_SIDE[6]} py-4 min-h-0`}>
             <FullPlanContent
+              ownerId={sermon.userId}
               sermonWrittenIn={sermonLanguage(sermon)}
               sermonTitle={sermon.title}
               sermonVerse={sermon.verse}
