@@ -1642,7 +1642,8 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                 {renderRecoveryBanners()}
                 <div className="relative group">
                     {isEditing ? (
-                        <div ref={noteEditorRef} className="text-lg md:text-xl leading-relaxed">
+                        // Leave the last lines above the recorder, including its controls while recording.
+                        <div ref={noteEditorRef} className="text-lg md:text-xl leading-relaxed [&_.ProseMirror]:pb-16">
                             <RichMarkdownEditor
                                 ownedBy={ownedBy}
                                 placeholder={t('studiesWorkspace.contentPlaceholder')}
