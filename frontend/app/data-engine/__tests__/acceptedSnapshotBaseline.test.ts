@@ -1,11 +1,13 @@
 import { request, seedRequest } from '@test-utils/checkpointFixtures';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 
+import { acceptedNoteBatch } from '../acceptedNoteBatch';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { createIndexedDbCommitStore } from '../commits.client';
 import { DataEngine } from '../engine';
 import { eachFailure } from '../failures';
 import { ResourceObserver } from '../observer';
+import { commitProjectionKey, commitSnapshotKey } from '../retention.client';
 import { DataEngineRuntime } from '../runtime';
 import { DataSession } from '../session';
 import { createEngineStorageTransaction } from '../storage.client';
@@ -78,6 +80,115 @@ it.each(['acknowledged', 'cancelled', 'analysis-reshape'] as const)(
     expect(rows).toHaveLength(2);
     expect(rows).toEqual(expect.arrayContaining([pending, candidate]));
   });
+
+it('shares only replies covered by one confirmed note generation, regardless of receipt order', () => {
+  const receipt = (revision: number, accepted: ResourceSnapshot): CommitRequest => ({
+    ...request('receipt-' + revision, 'old-editor', revision), baseline: snapshot, state: 'acknowledged',
+    result: { kind: 'acknowledged', operationId: 'receipt-' + revision, snapshot: accepted },
+  });
+  const newer = { ...snapshot, metadata: { ...snapshot.metadata, revision: 3 } };
+  const first = receipt(2, snapshot);
+  const last = receipt(3, newer);
+  const pair = (row: CommitRequest) => acceptedNoteBatch('owner', [last, row]);
+  expect(pair(first)?.latest).toEqual(newer);
+  expect(pair(receipt(2, { ...snapshot, metadata: { ...snapshot.metadata, generation: 'replacement' } }))).toBeNull();
+  expect(pair(receipt(2, { ...snapshot, resource: { ...resource, id: 'different' } }))).toBeNull();
+  expect(pair(receipt(2, { ...snapshot, value: { ...snapshot.value, userId: 'another' } }))).toBeNull();
+  expect(pair(receipt(2, { ...snapshot, value: null, metadata: { ...snapshot.metadata, deleted: true } }))).toBeNull();
+  expect(pair({ ...first, editorId: 'second-editor' })).toBeNull();
+  expect(pair({ ...first, state: 'queued', result: null })).toBeNull();
+});
+
+// BUG-20261219-long-note-queue-slow-after-reconnect. The note was accepted in full
+// but the app closed before it could update the cache and release the receipts.
+it('repairs a run of note receipts with one durable snapshot and one look at the editor', async () => {
+  const h = documentEngineHarness(snapshot, { storageIndexes: projectionIndexes });
+  let reads = 0, fail = false;
+  const writes: ResourceSnapshot[] = [];
+  const browser = h.createBrowser({
+    beforeSnapshotRead: async () => { reads++; },
+    beforeSnapshotWrite: async value => {
+      if (fail) throw new Error('disk full');
+      writes.push(value);
+    },
+  });
+  const { engine } = browser;
+  engine.setOnline(false);
+  engine.setOwner('owner');
+  try {
+    await engine.retry();
+    await settleEngine();
+    const repair = () => engine['completeAcceptedProjections']('owner', engine['generation']);
+    const seed = (revision: number, hold: boolean) => {
+      const saved = request('receipt-' + revision, 'old-editor', revision);
+      const accepted = { ...snapshot, value: saved.value, metadata: { ...snapshot.metadata, revision } };
+      seedRequest(h.storage, { ...saved, baseline: snapshot, state: 'acknowledged',
+        result: { kind: 'acknowledged', operationId: saved.id, snapshot: accepted } });
+      if (hold) for (const key of [commitProjectionKey('owner', saved.id), commitSnapshotKey('owner', saved.id)]) {
+        h.storage.rows.set(JSON.stringify(key), { commitReferences: [saved.id] });
+      }
+      return accepted;
+    };
+    for (let i = 2; i <= 25; i++) seed(i, true);
+    const before = new Map(h.storage.rows);
+    fail = true;
+    await expect(repair()).rejects.toThrow('disk full');
+    expect(h.storage.rows).toEqual(before);
+
+    // An older tab has meanwhile left a newer receipt without either marker.
+    const final = seed(26, false);
+    fail = false;
+    reads = 0;
+    let drafts = 0;
+    h.storage.onGet = (key, keyOnly) => {
+      if (!keyOnly && Array.isArray(key) && key[0] === 'checkpoint') drafts++;
+    };
+    await repair();
+    expect({ reads, drafts, writes: writes.length }).toEqual({ reads: 1, drafts: 1, writes: 1 });
+    expect(await engine.peekCached(resource)).toEqual(final);
+    expect(await h.commits.list('owner')).toEqual([]);
+    expect(h.transport.send).not.toHaveBeenCalled();
+  } finally { browser.dispose(); }
+});
+
+it.each([1, 2])('retains a newer reply from another tab between caching and releasing %i note receipts', async count => {
+  const h = documentEngineHarness(snapshot);
+  const other = createIndexedDbCommitStore();
+  const saved = [2, 3].map(revision => {
+    const row = request('receipt-' + revision, 'same-editor', revision);
+    return { ...row, baseline: snapshot, state: 'acknowledged' as const,
+      result: { kind: 'acknowledged' as const, operationId: row.id,
+        snapshot: { ...snapshot, value: row.value, metadata: { ...snapshot.metadata, revision } } } };
+  });
+  const last = saved[1];
+  const newer = { ...snapshot, value: { ...snapshot.value, content: 'Newer confirmed words' },
+    metadata: { ...snapshot.metadata, revision: 4 } };
+  let intervened = false;
+  const browser = h.createBrowser({ beforeSnapshotWrite: async value => {
+    if (intervened || value.metadata?.revision !== 3) return;
+    intervened = true;
+    await other.compareAndSet(last, { ...last, result: { ...last.result, snapshot: newer } });
+  } });
+  const { engine } = browser;
+  engine.setOnline(false);
+  engine.setOwner('owner');
+  try {
+    await engine.retry();
+    await settleEngine();
+    for (const row of saved.slice(-count)) {
+      seedRequest(h.storage, row);
+      h.storage.rows.set(JSON.stringify(commitSnapshotKey('owner', row.id)), { commitReferences: [row.id] });
+    }
+    const repair = () => engine['completeAcceptedProjections']('owner', engine['generation']);
+    await repair();
+    expect(intervened).toBe(true);
+    expect(h.storage.rows.has(JSON.stringify(commitSnapshotKey('owner', last.id)))).toBe(true);
+    await repair();
+    expect(await engine.peekCached(resource)).toEqual(newer);
+    expect(await h.commits.list('owner')).toEqual([]);
+    expect(h.transport.send).not.toHaveBeenCalled();
+  } finally { browser.dispose(); }
+});
 
 it('projects an accepted copy stored by an older writer without a reference marker', async () => {
   const h = documentEngineHarness(snapshot, { storageIndexes: projectionIndexes });

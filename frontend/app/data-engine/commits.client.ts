@@ -1,5 +1,6 @@
 'use client';
 
+import { acceptedNoteBatch } from './acceptedNoteBatch';
 import { hasAcceptedProjectionCandidates } from './acceptedProjectionIndex';
 import { cancellationScope } from './atomicCommits';
 import { PendingStartupAutosave } from './automaticDraftResume';
@@ -637,8 +638,14 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
         });
       });
     }),
-    releaseProjection: (owner, ids) => transaction('readwrite', (store, read, done) => {
+    releaseProjection: (owner, ids, cachedRevisions) => transaction('readwrite', (store, read, done) => {
       readCommitIdentities(store, read, owner, ids, requested => {
+        // A newer answer may have arrived while the snapshot was being written.
+        // Leave its holds for the next repair, including the rest of an atomic action.
+        if (cachedRevisions && [...requested.values()].some(row => cachedRevisions.get(row.id) !== row.revision)) {
+          done(undefined);
+          return;
+        }
         const missing = [...requested.values()].flatMap(request =>
           request.atomic?.participants.filter(id => !requested.has(id)) ?? []);
         readCommitIdentities(store, read, owner, missing, participants => {
@@ -647,6 +654,10 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
               const item = requested.get(id) ?? participants.get(id);
               return item && ['acknowledged', 'cancelled'].includes(item.state) && !item.unfinalized.length;
             }));
+          const release = (request: CommitRequest) => {
+            store.delete(commitProjectionKey(owner, request.id));
+            store.delete(commitSnapshotKey(owner, request.id));
+          };
           let ordered: CommitRequest[] | undefined;
           const projectNext = (index: number): void => {
             const request = ready[index];
@@ -655,8 +666,7 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
               else done(undefined);
               return;
             }
-            store.delete(commitProjectionKey(owner, request.id));
-            store.delete(commitSnapshotKey(owner, request.id));
+            release(request);
             read(store.get(checkpointKey(owner, request.editorId)), record => {
               const closedField = recordedClosedChoice(request);
               if (record && closedField && request.result?.kind === 'acknowledged'
@@ -677,7 +687,15 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
               else readCommitRows(store, read, owner, requests => { ordered = orderCommitRequests(requests); project(ordered); });
             });
           };
-          projectNext(0);
+          // Recheck the actual rows in this transaction. A recovered editor still
+          // needs the ordinary ordered reconciliation against its current draft.
+          const batch = acceptedNoteBatch(owner, ready);
+          if (!batch) return projectNext(0);
+          read(store.get(checkpointKey(owner, batch.editorId)), record => {
+            if (record?.recoveryOrigins?.length) return projectNext(0);
+            ready.forEach(release);
+            collect(store, read, owner, () => done(undefined));
+          });
         });
       });
     }),

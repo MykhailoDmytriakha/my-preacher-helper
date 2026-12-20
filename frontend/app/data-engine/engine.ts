@@ -7,6 +7,7 @@ import { noteCaptureWriter } from '@/utils/draftCaptureRecovery.client';
 import { preparationSavePathForSlot } from '@/utils/preparationFieldValues';
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
+import { acceptedNoteBatch } from './acceptedNoteBatch';
 import { ATOMIC_PROJECTION_KINDS } from './acceptedProjectionIndex';
 import { needsAccountPreferenceReview, readAccountPreferenceComparison, readAccountPreferenceReview, type AccountPreferenceResolution } from './accountPreference';
 import { analysisCreationScope } from './analysisCreation';
@@ -3177,6 +3178,17 @@ export class DataEngine {
 
   private async completeAcceptedProjections(owner: string, generation: number): Promise<void> {
     const requests = await this.commits.list({ acceptedProjection: true }); this.assertCurrent(owner, generation);
+    const batch = acceptedNoteBatch(owner, requests);
+    if (batch && this.options.commits.releaseProjection) {
+      const { latest } = batch;
+      const cached = await about(latest.resource, this.persistSnapshot(owner, generation, latest));
+      this.assertCurrent(owner, generation);
+      if (!canReplaceSnapshot(latest, cached)) return;
+      const revisions = new Map(requests.map(row => [row.id, row.revision]));
+      await about(latest.resource, this.options.commits.releaseProjection(owner, [...revisions.keys()], revisions));
+      this.assertCurrent(owner, generation);
+      return;
+    }
     const completed = new Set<string>();
     for (const request of requests) {
       const group = request.atomic?.id ?? request.id;
@@ -3211,7 +3223,9 @@ export class DataEngine {
     }
     await this.completeMembershipEffects(participants[0]!, owner, generation);
     // Checkpoints/manual captures retain any proofs still needed for later unsent words.
-    await about(request.baseline.resource, this.options.commits.releaseProjection(owner, ids)); this.assertCurrent(owner, generation);
+    const revisions = new Map(participants.map(row => [row!.id, row!.revision]));
+    revisions.set(request.id, request.revision);
+    await about(request.baseline.resource, this.options.commits.releaseProjection(owner, ids, revisions)); this.assertCurrent(owner, generation);
   }
 
   private async completeMembershipEffects(request: CommitRequest, owner: string, generation: number): Promise<void> {

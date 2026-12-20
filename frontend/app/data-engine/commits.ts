@@ -350,7 +350,7 @@ export interface CommitStore {
   /** Atomic participant capture; custom document-only ports may omit this capability. */
   createBatch?(requests: readonly CommitRequest[]): Promise<CommitRequest[]>;
   /** Release a completed participant projection after its confirmed copy is durable elsewhere. */
-  releaseProjection?(owner: string, ids: readonly string[]): Promise<void>;
+  releaseProjection?(owner: string, ids: readonly string[], cachedRevisions?: ReadonlyMap<string, number>): Promise<void>;
   /** Requests still held by their exact durable capture references. */
   listCaptures?(owner: string, scopePrefix: string): Promise<CommitRequest[]>;
   /** Release only this owner/scope/request hold, then use the shared collector. */
