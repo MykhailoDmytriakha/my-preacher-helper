@@ -1,10 +1,11 @@
+import { getSectionLabel, type SermonSectionId } from '@/lib/sections';
 import { sortSubPointsByPosition } from '@/utils/subPoints';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { SermonOutline } from '@/models/models';
 
 export type OutlinePointGroups = Partial<Pick<SermonOutline, 'introduction' | 'main' | 'conclusion'>>;
-interface OutlinePointOptionsProps {
+export interface OutlinePointOptionsProps {
   groups: OutlinePointGroups;
   outlinePointId?: string | null;
   subPointId?: string | null;
@@ -26,7 +27,7 @@ export function OutlinePointOptions({ groups, outlinePointId, subPointId, onSele
     </button>}
     {Object.entries(groups).map(([section, points]) => points?.length ? <div key={section}>
       <div className="bg-gray-50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-900/50 dark:text-gray-400">
-        {t(`outline.${section === 'main' ? 'mainPoints' : section}`)}
+        {getSectionLabel(t, section as SermonSectionId)}
       </div>
       {points.map(point => <div key={point.id}>
         <button type="button" disabled={disabled} onClick={() => onSelect(point.id, null)} className={optionClass(outlinePointId === point.id && !subPointId)}>

@@ -766,8 +766,9 @@ function SermonPageContent({ id }: { id: string }) {
       )}
 
       <div className="relative -mx-2 px-2 py-1 sm:-mx-3 sm:px-3">
-        {/* Keep editors mounted, but never scroll the mode strip to an offscreen control. */}
-        <div className="overflow-clip">
+        {/* Keep editors mounted, but never scroll the mode strip to an offscreen control. It clips sideways only, where the
+            other modes stand: clipped below too, it cut every list and menu opened near the foot of the page (2026-12-19). */}
+        <div className="overflow-x-clip">
           <motion.div
             className="flex"
             initial={false}

@@ -2,6 +2,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { ThoughtOutlineField } from '@/components/thought/ThoughtOutlineField';
 
+import en from '../../locales/en/translation.json';
+import ru from '../../locales/ru/translation.json';
+import uk from '../../locales/uk/translation.json';
+
 import type { SermonOutline } from '@/models/models';
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -44,4 +48,13 @@ it('keeps disabled controls inert and tolerates unavailable legacy outline array
   rerender(<ThoughtOutlineField onSelect={props.onSelect} />);
   expect(screen.queryByRole('button', { name: 'Main' })).toBeNull();
   expect(props.onSelect).not.toHaveBeenCalled();
+});
+
+it('heads each section with words that all three languages have', () => {
+  const { container } = render(<ThoughtOutlineField sermonOutline={{ ...outline, conclusion: [{ id: 'end', text: 'End' }] }} onSelect={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'editThought.outlinePointLabel' }));
+  const keys = [...container.querySelectorAll('.uppercase')].map(heading => heading.textContent ?? '');
+  expect(keys).toHaveLength(3);
+  const words = (locale: unknown, key: string) => key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], locale);
+  for (const locale of [en, ru, uk]) for (const key of keys) expect(words(locale, key)).toEqual(expect.stringMatching(/\S/));
 });

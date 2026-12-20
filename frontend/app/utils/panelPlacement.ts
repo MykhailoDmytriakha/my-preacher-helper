@@ -16,7 +16,9 @@ const CLIPPING_OVERFLOW = new Set(['auto', 'scroll', 'hidden', 'clip']);
 function panelAxisSpace(panel: HTMLElement, viewportSize: number, axis: 'x' | 'y'): { start: number; end: number } {
   let start = 0;
   let end = viewportSize;
-  for (let ancestor = panel.parentElement; ancestor; ancestor = ancestor.parentElement) {
+  // `<html>` is left out: its overflow is the viewport's, which is counted already, and its box moves up with the page.
+  // An open window holds the page still by hiding that overflow, and a panel in it was left no room at all.
+  for (let ancestor = panel.parentElement; ancestor && ancestor !== document.documentElement; ancestor = ancestor.parentElement) {
     const size = axis === 'x' ? ancestor.clientWidth : ancestor.clientHeight;
     const overflow = window.getComputedStyle(ancestor)[axis === 'x' ? 'overflowX' : 'overflowY'];
     if (!CLIPPING_OVERFLOW.has(overflow) || !size) continue;
@@ -34,9 +36,17 @@ export function panelHorizontalSpace(panel: HTMLElement, viewportWidth: number):
   return { left: space.start, right: space.end };
 }
 
+/** The bottom of the bar that sticks to the top of every page: a panel of the page goes under it. Windows stand above it. */
+function appBarBottom(panel: HTMLElement): number {
+  if (panel.closest('[aria-modal="true"]')) return 0;
+  const bar = document.querySelector<HTMLElement>('nav');
+  if (!bar || bar.contains(panel) || window.getComputedStyle(bar).position !== 'sticky') return 0;
+  return Math.max(0, bar.getBoundingClientRect().bottom);
+}
+
 export function panelVerticalSpace(panel: HTMLElement, viewportHeight: number): { top: number; bottom: number } {
   const space = panelAxisSpace(panel, viewportHeight, 'y');
-  return { top: space.start, bottom: space.end };
+  return { top: Math.min(space.end, Math.max(space.start, appBarBottom(panel))), bottom: space.end };
 }
 
 export type PanelSide = 'above' | 'below';
@@ -66,4 +76,21 @@ export function panelVerticalPlacement(
   const side = height > rooms[preferred] && (height <= rooms[other] || rooms[other] > rooms[preferred]) ? other : preferred;
   const maxHeight = rooms[side];
   return { top: side === 'above' ? above.end - Math.min(height, maxHeight) : below.start, maxHeight };
+}
+
+/** Less than this — two rows and a half — is not a list a person can choose from. */
+const LEAST_LIST_HEIGHT = 96;
+
+/**
+ * The place of a list or a menu beside its button. In a window too low for it on either side it keeps a usable height
+ * below the button and is `cramped`: part of it is out of sight, and the window is to be scrolled to it.
+ */
+export function listPlacement(
+  button: { top: number; bottom: number }, height: number, space: { top: number; bottom: number }, preferred: PanelSide
+): { top: number; maxHeight: number; side: PanelSide; cramped: boolean } {
+  const beside = panelVerticalPlacement(button, height, space, preferred);
+  if (beside.maxHeight >= Math.min(LEAST_LIST_HEIGHT, height)) {
+    return { ...beside, side: beside.top >= button.bottom ? 'below' : 'above', cramped: false };
+  }
+  return { top: button.bottom + 8, maxHeight: Math.max(LEAST_LIST_HEIGHT, space.bottom - space.top - PANEL_EDGE_PADDING), side: 'below', cramped: true };
 }

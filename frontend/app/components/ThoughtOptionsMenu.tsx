@@ -5,6 +5,7 @@ import hoverActions from '@/components/ui/HoverActions.module.css';
 import { SPACING } from "@/constants/ui";
 import { TIMING } from "@/constants/ui";
 import { useClipboard } from "@/hooks/useClipboard";
+import { usePanelPosition } from '@/hooks/usePanelPosition';
 import { EditIcon, TrashIcon, CopyIcon, CheckIcon } from "@components/Icons";
 import { useTranslation } from '@locales/useTranslation';
 
@@ -29,6 +30,8 @@ export const ThoughtOptionsMenu: React.FC<ThoughtOptionsMenuProps> = ({
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = React.useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  usePanelPosition(panelRef, isOpen, '', { anchor: menuRef, side: 'below', staysWithAnchor: true });
   
   const { isCopied, isLoading, copyToClipboard, reset: resetCopy } = useClipboard({
     successDuration: TIMING.COPY_SUCCESS_DURATION,
@@ -112,7 +115,9 @@ export const ThoughtOptionsMenu: React.FC<ThoughtOptionsMenuProps> = ({
 
       {isOpen && (
         <div
-          className="absolute right-0 mt-1 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg py-1 border border-gray-200 dark:border-gray-700 z-20 transform origin-top-right transition-all duration-200 ease-out"
+          ref={panelRef}
+          // No transition here: `usePanelPosition` measures the menu as it moves it, and a moving menu is measured wrong.
+          className="absolute right-0 mt-1 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg py-1 border border-gray-200 dark:border-gray-700 z-20"
           role="menu"
           aria-orientation="vertical"
           aria-labelledby="options-menu"
