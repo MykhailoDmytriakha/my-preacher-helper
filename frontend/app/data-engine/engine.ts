@@ -2266,10 +2266,11 @@ export class DataEngine {
     for (const [editorId, entry] of [...this.editors.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       // A transient action has no answering screen; opening it cannot hide the global question.
       if (editorSlot(editorId) === ACTION_SLOT) continue;
-      const checkpoint = !entry.closed ? entry.controller?.getState().checkpoint : null;
-      if (!checkpoint || !entry.controller!.hasChoiceAuthority(checkpoint)) continue;
-      const operationIds = Object.keys(checkpoint.pending);
-      if (!this.answerForOpenIntent(owner, checkpoint.confirmed.resource, operationIds, journal)) continue;
+      if (entry.closed || !entry.controller) continue;
+      const { resource, operationIds } = entry.controller.pendingOperations();
+      if (!operationIds.length || !this.answerForOpenIntent(owner, resource, operationIds, journal)) continue;
+      const { checkpoint } = entry.controller.getState();
+      if (!entry.controller.hasChoiceAuthority(checkpoint)) continue;
       const scope = { owner, resource: checkpoint.confirmed.resource,
         operationIds: operationIds.sort(), draft: checkpoint.draft,
         ...ordinaryAnswerCoverage(checkpoint, this.requestsForChoice(owner, operationIds), entry.manualChoices) };
@@ -5437,16 +5438,16 @@ export class DataEngine {
 
   private editorDelivery(entry: EditorEntry, journal: OpenEditorJournal): JournalEntry[] {
     if (entry.closed || !entry.controller) return [];
-    const checkpoint = entry.controller.getState().checkpoint;
-    const operations = new Set(Object.keys(checkpoint.pending));
+    const { resource, operationIds } = entry.controller.pendingOperations();
+    const operations = new Set(operationIds);
     const atomicOperations = new Set<string>();
-    for (const id of Object.keys(checkpoint.pending)) {
+    for (const id of operationIds) {
       const request = this.commitRecords.get(id);
       if (request?.command) operations.add(request.command.operationId);
       if (request?.atomic) { operations.add(request.atomic.id); atomicOperations.add(request.atomic.id); }
     }
     return journal.forOperations(operations).filter(item =>
-      sameResource(checkpoint.confirmed.resource, item.command.resource) || atomicOperations.has(item.command.operationId));
+      sameResource(resource, item.command.resource) || atomicOperations.has(item.command.operationId));
   }
 
   private async refreshAcknowledged(operationId: string, snapshot: ResourceSnapshot, owner: string, generation: number): Promise<void> {
@@ -5457,9 +5458,9 @@ export class DataEngine {
     let more = false;
     const affected = [...this.editors.values()].filter(entry => {
       if (entry.closed || !entry.controller) return false;
-      const { confirmed, pending } = entry.controller.getState().checkpoint;
-      if (!sameResource(confirmed.resource, snapshot.resource)) return false;
-      more ||= note && Object.keys(pending).length > 1;
+      const { resource, operationIds } = entry.controller.pendingOperations();
+      if (!sameResource(resource, snapshot.resource)) return false;
+      more ||= note && operationIds.length > 1;
       return true;
     });
     if (!affected.length) return;

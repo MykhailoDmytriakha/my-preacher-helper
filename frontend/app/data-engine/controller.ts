@@ -485,6 +485,11 @@ export class EditorController {
     return JSON.parse(JSON.stringify(this.record())) as EditorRecord;
   }
 
+  pendingOperations() {
+    this.assertCurrent();
+    return this.session.pendingOperations();
+  }
+
   getState(): EditorState {
     this.assertCurrent();
     const checkpoint = this.session.checkpoint();

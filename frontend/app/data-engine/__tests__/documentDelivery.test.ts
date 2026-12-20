@@ -70,6 +70,29 @@ describe('the answer to a saved document request', () => {
   const answer = (requests: CommitRequest[], journal: JournalEntry[] = [], ids = ['request']) =>
     savedDocumentAnswer('owner', baseline.resource, ids, requests, journal);
 
+  it('checks each waiting Save and each legacy receipt at most once across a long queue', () => {
+    const ids = Array.from({ length: 64 }, (_, index) => 'save-' + index);
+    let requestsRead = 0, receiptsRead = 0;
+    const queued = ids.map(id => ({ ...request(id), state: 'queued' as const, result: null,
+      get id() { requestsRead++; return id; } }));
+    const legacy = ids.map(id => ({ ...receipt('conflict'), command: { ...command,
+      get operationId() { receiptsRead++; return id; } } }));
+    expect(answer(queued, legacy, ids)).toBeNull();
+    expect(receiptsRead).toBe(0);
+    expect(answer([], legacy, ids)).toBe('conflict');
+    expect([requestsRead, receiptsRead]).toEqual([ids.length, ids.length]);
+  });
+
+  it('respects the first owned request and first matching legacy receipt even with reused ids', () => {
+    const other = { ...baseline.resource, id: 'other' };
+    const redirected = { ...request('relation'), baseline: { ...baseline, resource: other } };
+    const stale = { ...receipt('refused'), command: { ...command, resource: other } };
+    expect(answer([redirected, request('relation')], [receipt('refused')], ['relation'])).toBeNull();
+    expect(answer([{ ...redirected, owner: 'other' }], [stale, receipt('conflict'), receipt('refused')],
+      ['relation', 'relation'])).toBe('conflict');
+    expect(answer([request()], [receipt('refused')], ['relation', 'request'])).toBe('refused');
+  });
+
   it.each(['queued', 'prepared', 'acknowledged', 'cancelled'] as const)('does not turn a %s request into a question because its old command failed', state => {
     const oldReceipt = { ...receipt('conflict'), command: { ...command, operationId: 'request' } };
     expect(answer([{ ...request(), state, result: null }], [oldReceipt])).toBeNull();

@@ -436,6 +436,11 @@ export class DataSession {
   getState(): SessionCheckpoint { return this.checkpoint(); }
   hasPending(id: string): boolean { return Object.hasOwn(this.state.pending, id); }
 
+  /** Delivery filters need only these detached identities, even when every Save holds a long draft. */
+  pendingOperations() {
+    return { resource: { ...this.state.confirmed.resource }, operationIds: Object.keys(this.state.pending) };
+  }
+
   /** Reserve a distinct Save identity while a removal is being written. */
   reserveEditGeneration(): number {
     this.reservedEditGeneration = Math.max(this.reservedEditGeneration, this.state.editGeneration) + 1;
