@@ -445,6 +445,7 @@ export class DataEngine {
   private readonly projectedCommitEvents = new Map<string, number>();
   private localRefresh: { generation: number; requested: boolean; operation: Promise<void> } | null = null;
   private settling: { owner: string; generation: number; operation: Promise<void> } | null = null;
+  private queuedProjection: { owner: string; generation: number; operation: Promise<void> } | null = null;
   private resumingAutosaves: StartupDraftRecovery | null = null;
   private readonly serviceOrderEditorsOpenedHere = new Set<string>();
   private manualForms = new Map<string, ManualFormEntry>();
@@ -3185,7 +3186,22 @@ export class DataEngine {
     if (this.canSend() && startup?.generation === generation && !startup.operation && this.answeredDraftReceipts(startup).length) this.backgroundDrain();
   }
 
-  private async completeAcceptedProjections(owner: string, generation: number): Promise<void> {
+  /** Retries returning from one delivery pass can request the same repair together.
+   * Stop accepting callers before reading the queue. A later call can already
+   * know about an answer written by another tab. */
+  private completeAcceptedProjections(owner: string, generation: number): Promise<void> {
+    const queued = this.queuedProjection;
+    if (queued?.owner === owner && queued.generation === generation) return queued.operation;
+    const operation = Promise.resolve().then(() => {
+      if (this.queuedProjection?.operation === operation) this.queuedProjection = null;
+      this.assertCurrent(owner, generation);
+      return this.repairAcceptedProjections(owner, generation);
+    });
+    this.queuedProjection = { owner, generation, operation };
+    return operation;
+  }
+
+  private async repairAcceptedProjections(owner: string, generation: number): Promise<void> {
     const requests = await this.commits.list({ acceptedProjection: true }); this.assertCurrent(owner, generation);
     const batch = acceptedNoteBatch(owner, requests);
     if (batch && this.options.commits.releaseProjection) {

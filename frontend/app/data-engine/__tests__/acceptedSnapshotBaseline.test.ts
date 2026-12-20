@@ -1,4 +1,5 @@
 import { request, seedRequest } from '@test-utils/checkpointFixtures';
+import { deferred } from '@test-utils/deferred';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 
 import { acceptedNoteBatch } from '../acceptedNoteBatch';
@@ -143,12 +144,47 @@ it('repairs a run of note receipts with one durable snapshot and one look at the
     h.storage.onGet = (key, keyOnly) => {
       if (!keyOnly && Array.isArray(key) && key[0] === 'checkpoint') drafts++;
     };
-    await repair();
+    // Reconnect, startup and an explicit retry can all return from the same delivery pass.
+    let bodies = 0;
+    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') bodies += count; };
+    await Promise.all([repair(), repair(), repair()]);
+    expect(bodies).toBe(25);
     expect({ reads, drafts, writes: writes.length }).toEqual({ reads: 1, drafts: 1, writes: 1 });
     expect(await engine.peekCached(resource)).toEqual(final);
     expect(await h.commits.list('owner')).toEqual([]);
     expect(h.transport.send).not.toHaveBeenCalled();
   } finally { browser.dispose(); }
+});
+
+it('uses a fresh snapshot for a repair requested after a queue read has started', async () => {
+  const h = documentEngineHarness(snapshot, { storageIndexes: projectionIndexes });
+  const browser = h.createBrowser(), { engine } = browser;
+  const started = deferred(), resume = deferred();
+  engine.setOnline(false);
+  engine.setOwner('owner');
+  try {
+    await engine.retry();
+    await settleEngine();
+    const repair = () => engine['completeAcceptedProjections']('owner', engine['generation']);
+    const list = h.commits.listForAcceptedProjections!;
+    const first = jest.spyOn(h.commits, 'listForAcceptedProjections').mockImplementationOnce(async owner => {
+      const rows = await list(owner);
+      started.resolve();
+      await resume.promise;
+      return rows;
+    });
+    const prior = repair();
+    await started.promise;
+    const saved = request('late-receipt', 'other-editor');
+    const accepted = { ...snapshot, value: saved.value, metadata: { ...snapshot.metadata, revision: 2 } };
+    seedRequest(h.storage, { ...saved, baseline: snapshot, state: 'acknowledged',
+      result: { kind: 'acknowledged', operationId: saved.id, snapshot: accepted } });
+    const later = repair();
+    resume.resolve();
+    await Promise.all([prior, later]);
+    expect(first).toHaveBeenCalledTimes(2);
+    expect(await engine.peekCached(resource)).toEqual(accepted);
+  } finally { resume.resolve(); browser.dispose(); }
 });
 
 it.each([1, 2])('retains a newer reply from another tab between caching and releasing %i note receipts', async count => {
