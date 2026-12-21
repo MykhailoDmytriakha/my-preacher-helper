@@ -19,6 +19,12 @@ const HEADING = { size: 11, lineGap: 1.15, letterEm: 0.56 } as const;
 const LEVEL_PT = 10;
 const MARKER = /^(-|\d+\.)\s/;
 
+/** What Word prints of a line: no HTML markup, no link address, no emphasis marks. */
+const printed = (markdown: string): string => markdown
+  .replace(/<[^>]+>/g, ' ')
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1');
+const plainHeading = (text: string): string => text.replace(/[*_`~]/g, '').replace(/\s+/g, ' ').trim();
+
 const lineCount = (text: string, widthPt: number, type: { size: number; letterEm: number }): number => {
   const perLine = Math.max(8, Math.floor(widthPt / (type.size * type.letterEm)));
   // Words wrap whole: a line holds a little less than its letters allow.
@@ -27,12 +33,15 @@ const lineCount = (text: string, widthPt: number, type: { size: number; letterEm
 
 /** Columns the section's body takes, its own label not counted. */
 export const estimateWordColumns = (markdown: string): number => {
+  const source = printed(markdown);
+  // A heading is a line the Markdown marks as one; a verse or a sentence at the edge is body text.
+  const headings = new Set(Array.from(source.matchAll(/^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/gm), ([, text]) => plainHeading(text)));
   let heightPt = 0;
-  for (const raw of planMarkdownToPlainText(markdown).split('\n')) {
+  for (const raw of planMarkdownToPlainText(source).split('\n')) {
     const text = raw.trim();
     if (!text) continue;
     const depth = Math.floor((raw.length - raw.trimStart().length) / 2);
-    const type = depth === 0 && !MARKER.test(text) ? HEADING : BODY;
+    const type = depth === 0 && headings.has(plainHeading(text)) ? HEADING : BODY;
     const indentPt = depth * LEVEL_PT + (MARKER.test(text) ? LEVEL_PT : 0);
     heightPt += lineCount(text, WORD_COLUMN.widthPt - indentPt, type) * type.size * type.lineGap;
   }
@@ -40,9 +49,13 @@ export const estimateWordColumns = (markdown: string): number => {
 };
 
 /**
- * Whether the conclusion has surely run into the right column. Its label takes about 0.06 of the left column, and the
- * estimate runs long by up to 0.09 there, so only a body estimated past 1.1 columns has left the left column at the
- * longest error seen. Below that the export keeps the column break: an introduction under a short conclusion would
- * start on the back of the booklet, which is worse than starting it a page later.
+ * Whether the conclusion surely ends in the right column of the cover, where the introduction can follow it. Its
+ * label takes about 0.06 of the left column, and the estimate runs long by up to 0.09 there, so only a body estimated
+ * past 1.1 columns has left the left column at the longest error seen. Below that the export keeps the column break:
+ * an introduction under a short conclusion would start on the back of the booklet, which is worse than starting it a
+ * page later. Past two columns the cover is full anyway, and the break keeps the introduction at a column's top.
  */
-export const conclusionLeavesLeftColumn = (conclusion: string): boolean => estimateWordColumns(conclusion) > 1.1;
+export const conclusionLeavesLeftColumn = (conclusion: string): boolean => {
+  const columns = estimateWordColumns(conclusion);
+  return columns > 1.1 && columns <= 2;
+};

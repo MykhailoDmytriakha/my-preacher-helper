@@ -231,7 +231,7 @@ describe('wordExport', () => {
     })
 
     it('lets the introduction follow a conclusion that already ran into the right column', async () => {
-      expect(await exportsColumnBreak(bullets(70))).toBe(false)
+      expect(await exportsColumnBreak(bullets(40))).toBe(false)
     })
   })
 
