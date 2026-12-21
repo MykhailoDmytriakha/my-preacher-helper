@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
+import MarkdownDisplay from '@/components/MarkdownDisplay';
 import Select from '@/components/ui/Select';
 import { useDiscardQuestion } from "@/hooks/useConfirm";
 import { readPlanText } from "@/utils/planText";
@@ -86,7 +87,9 @@ export function PlanDraftRecoveryBar({
     }, () => current.current.subject === subject && JSON.stringify(current.current.cells) === shown);
   };
 
-  const box = "mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-white/70 px-3 py-2 text-gray-900 dark:bg-black/20 dark:text-gray-100";
+  const box = "mt-1 max-h-40 overflow-auto break-words rounded-lg bg-white/70 px-3 py-2 text-gray-900 dark:bg-black/20 dark:text-gray-100";
+  // Plan text is Markdown, and reads here as the plan shows it — `**Объяснение:**` is not what he wrote.
+  const words = (text: string) => <div className={box}>{text ? <MarkdownDisplay content={text} compact /> : emptyText}</div>;
 
   return (
     <div
@@ -147,11 +150,11 @@ export function PlanDraftRecoveryBar({
             </label>}
 
             <p className="text-xs text-amber-900/80 dark:text-amber-200/70">{t("plan.draftRecoveryFromDraft")}</p>
-            <p className={box}>{cell.recovered || emptyText}</p>
+            {words(cell.recovered)}
             <p className="text-xs text-amber-900/80 dark:text-amber-200/70">
               {cell.current === cell.recovered ? t("plan.draftRecoverySameOnServer") : t("plan.draftRecoveryOnServer")}
             </p>
-            {cell.current !== cell.recovered && <p className={box}>{cell.current || emptyText}</p>}
+            {cell.current !== cell.recovered && words(cell.current)}
           </li>
         ))}
       </ul>

@@ -106,7 +106,7 @@ it("lays a generated point into its own cell and each sub-point's cell, guarding
 
   await act(async () => { await view.result.current.generateSermonPointContent("p1"); });
 
-  expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" });
+  expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" }, expect.any(Function));
   expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells: laidOut, section: "introduction" });
 });
 
@@ -130,7 +130,7 @@ describe("two sub-points with one title", () => {
 
     await act(async () => { await view.result.current.generateSermonPointContent("p1"); });
 
-    expect(writer.stagePlanText).toHaveBeenCalledWith(cells, { p1: "", s1: "My own words on the first", s2: "" });
+    expect(writer.stagePlanText).toHaveBeenCalledWith(cells, { p1: "", s1: "My own words on the first", s2: "" }, expect.any(Function));
     expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells, section: "introduction" });
   });
 
@@ -145,7 +145,7 @@ describe("two sub-points with one title", () => {
 
     await act(async () => { await view.result.current.applyPointResult("p1", view.result.current.recoveredResults.p1); });
 
-    expect(writer.stagePlanText).toHaveBeenCalledWith(cells, expect.anything());
+    expect(writer.stagePlanText).toHaveBeenCalledWith(cells, expect.anything(), expect.any(Function));
     const kept = ready("server", "p1", answer.content);
     const item = planInboxItem.parse({ ...kept, value: { ...kept.value, groups: answer.groups } });
     expect(item.state === "ready" && item.value.mode === "thoughts" && item.value.groups).toEqual(answer.groups);
@@ -224,7 +224,7 @@ it("is not held back by typing in a sub-point the answer does not write", async 
   await act(async () => { answer({ content: "**→ the route**\n\n### First\n- first cue" }); await request; });
 
   const cells = { p1: "**→ the route**", s1: "- first cue" };
-  expect(writer.stagePlanText).toHaveBeenCalledWith(cells, { p1: "", s1: "", s2: "" });
+  expect(writer.stagePlanText).toHaveBeenCalledWith(cells, { p1: "", s1: "", s2: "" }, expect.any(Function));
   expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells, section: "introduction" });
 });
 
@@ -270,7 +270,7 @@ it("takes an answer the previous app version fingerprinted over the point's own 
       && view.result.current.recoveredResults.p1.basisCheck).toBeUndefined());
 
     await act(async () => { await view.result.current.applyPointResult("p1", view.result.current.recoveredResults.p1); });
-    expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" });
+    expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" }, expect.any(Function));
     expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells: laidOut, section: "introduction" });
   } finally {
     if (previousSubtle) Object.defineProperty(globalThis.crypto, "subtle", previousSubtle);

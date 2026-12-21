@@ -35,10 +35,16 @@ import type { SermonSectionKey } from "./types";
 const DRAFT_STORAGE_ERROR = 'draftStorage.title';
 const POINT_CHANGED = 'plan.generationTextChanged';
 
-/** The answer laid into the point's cells (`planPointContentCells`), each staged against what the screen showed. */
-function stagePointResult(writer: PlanWriter, cells: Record<string, string>, opening: Record<string, string>): Promise<void> {
-  if (!writer.stagePlanText) return Promise.reject(new Error('Plan draft storage is unavailable'));
-  return writer.stagePlanText(cells, opening);
+/**
+ * The answer laid into the point's cells (`planPointContentCells`), each staged against what the screen showed.
+ * Resolves `true` only when every cell took its words: a cell typed in while the device stored the draft keeps the typing,
+ * and the part of the answer it displaced must stay offered.
+ */
+async function stagePointResult(writer: PlanWriter, cells: Record<string, string>, opening: Record<string, string>): Promise<boolean> {
+  if (!writer.stagePlanText) throw new Error('Plan draft storage is unavailable');
+  let laid: Record<string, string> | undefined;
+  await writer.stagePlanText(cells, opening, published => { laid = published; });
+  return Object.entries(cells).every(([nodeId, text]) => laid?.[nodeId] === text);
 }
 
 type CellOpening = { point: SermonPoint; cells: Record<string, string>; authoring: Record<string, number | undefined> };
@@ -136,6 +142,17 @@ export default function usePlanActions({
     ? Object.values(listPlanPointResults(ownerId, sermonId)).filter(result => result.openingKey).map(result => result.id)
     : []);
   const { close: closeInbox, closed: closedInbox, waitForLookup } = inbox;
+  /**
+   * AN ANSWER LAID INTO THE CELLS IS TAKEN — the server stops offering it.
+   *
+   * The server keeps an answer for a reply that came after the person left. Once a screen has put it into the point,
+   * it is his unsaved text, like words he typed: the draft keeps it, and «Вернуть» / «Отклонить» / «Сохранить» decide it.
+   * Left open until a save matched it word for word, it came back on the next opening as a second card beside that
+   * same draft, again after he discarded the draft, and again after he rewrote and saved the point
+   * (BUG-20261221-plan-answer-offered-again-after-taken). The decision is kept on the device and sent again on the next
+   * opening if the server cannot be reached now (`recordPlanInboxClosure`).
+   */
+  const closeTakenAnswer = useCallback((id: string) => { void closeInbox(id).catch(() => undefined); }, [closeInbox]);
   const closedItems = useRef(closedInbox);
   closedItems.current = closedInbox;
   useEffect(() => {
@@ -251,20 +268,22 @@ export default function usePlanActions({
         await onAiSuccess?.();
         return;
       }
+      let whole: boolean;
       try {
-        await stagePointResult(planWriter, cells, opening.cells);
+        whole = await stagePointResult(planWriter, cells, opening.cells);
       } catch (error) {
         if (mounted.current && currentGeneration.current.scope === scope) toast.info(t(
           failureCode(error) === 'decision-changed' ? POINT_CHANGED : DRAFT_STORAGE_ERROR));
         return;
       }
-      if (mounted.current && currentGeneration.current.scope === scope
-        && notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion)) {
+      const untyped = notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion);
+      if (mounted.current && currentGeneration.current.scope === scope && untyped) {
         currentGeneration.current.onGenerated({ outlinePointId, cells, section: currentSection });
       }
       if (openingKey && currentGeneration.current.scope === scope) {
         stagedOffers.current.set(outlinePointId, { id: result.id, answer, cells, scope });
       }
+      if (openingKey && whole && untyped) closeTakenAnswer(result.id);
       dismissPlanPointResult(key, result);
       await onAiSuccess?.();
 
@@ -286,7 +305,7 @@ export default function usePlanActions({
         });
       }
     }
-  }, [aiBlocked, cellAuthoringVersion, onAiSuccess, outlineLookup, planStyle, planWriter, scope, sermon, setGeneratingIds, t, waitForLookup]);
+  }, [aiBlocked, cellAuthoringVersion, closeTakenAnswer, onAiSuccess, outlineLookup, planStyle, planWriter, scope, sermon, setGeneratingIds, t, waitForLookup]);
 
   const localResults = results?.scope === scope ? Object.fromEntries(
     Object.entries(results.points).filter(([, item]) => !closedInbox?.has(item.id))) : {};
@@ -377,20 +396,22 @@ export default function usePlanActions({
         return;
       }
     }
+    let whole: boolean;
     try {
-      await stagePointResult(planWriter, cells, opening.cells);
+      whole = await stagePointResult(planWriter, cells, opening.cells);
     } catch (error) {
       if (mounted.current && currentGeneration.current.scope === scope) toast.info(t(
         failureCode(error) === 'decision-changed' ? POINT_CHANGED : DRAFT_STORAGE_ERROR));
       return;
     }
-    if (mounted.current && currentGeneration.current.scope === scope
-      && notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion)) {
+    const untyped = notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion);
+    if (mounted.current && currentGeneration.current.scope === scope && untyped) {
       currentGeneration.current.onGenerated({ outlinePointId: pointId, cells, section });
     }
     if ((origin || result.openingKey) && currentGeneration.current.scope === scope) {
       stagedOffers.current.set(pointId, { id: result.id, answer: result, cells, scope });
     }
+    if ((origin || result.openingKey) && whole && untyped) closeTakenAnswer(result.id);
     if (local?.id === result.id) dismissPlanPointResult(key, result);
   };
   const discardPointResult = (pointId: string, result: PlanPointResult) => {
