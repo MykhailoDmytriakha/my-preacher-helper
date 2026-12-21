@@ -174,14 +174,15 @@ function PendingProposalCard({ draft, detached = false }: { draft: PendingPropos
   const { t } = useTranslation();
   const id = draft.request.targetNodeId ?? draft.request.outlinePointId;
   const busy = Boolean(state.generatingIds[id]);
-  // While the request runs, the point's spinning button already says so; a second "Generating…"
-  // box under it said the same thing again with a button that had nothing to check yet. A removed
-  // point has no button left, so its own card keeps saying it.
+  // While the request runs — or the screen waits for its answer after a reload — the point's spinning
+  // button already says so; a second "Generating…" box under it said the same thing again with a button
+  // that had nothing to check yet. A removed point has no button left, so its own card keeps saying it.
+  // Shown when idle, the card is for an answer that stayed out of reach or a request the server never got.
   if (busy && !detached) return null;
   return <div className="space-y-2 rounded-lg border border-blue-200 p-3 dark:border-blue-900">
     {detached && <p className="font-medium">{t('plan.fromNote.detachedProposal')}</p>}
     <p role="status" className="text-sm">{t(busy ? 'plan.fromNote.generating' : state.obsoletePending(draft) ? 'plan.fromNote.contextChanged'
-      : draft.unregistered ? 'plan.pointResultNotStarted' : 'errors.aiResultPending')}</p>
+      : draft.unregistered ? 'plan.pointResultNotStarted' : 'plan.pointResultLate')}</p>
     <div className="flex flex-wrap gap-2">
       <Button variant="secondary" disabled={busy} onClick={() => void state.recover(draft.id)}>{t('plan.pointResultCheck')}</Button>
       {!detached && state.canResume(draft) && <Button

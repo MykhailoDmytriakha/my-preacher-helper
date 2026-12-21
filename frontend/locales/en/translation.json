@@ -3170,6 +3170,8 @@
     "pointResultRemovedPoint": "Removed structure point",
     "pointResultCheck": "Check for the result",
     "pointResultNotStarted": "The server has yet to receive this generation request.",
+    "pointResultWaiting": "The text for this point is still being written — it will appear here by itself.",
+    "pointResultLate": "The text for this point has not arrived yet.",
     "pointResultResume": "Continue generation",
     "pointResultApply": "Use this text",
     "pointResultDismiss": "Dismiss",

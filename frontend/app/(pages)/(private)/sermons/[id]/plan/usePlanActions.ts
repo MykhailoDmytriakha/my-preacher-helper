@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PlanStyle } from "@/api/clients/openAI.client";
+import { RUNNING_RESULT_CHECKS, useRunningResultWait } from "@/hooks/useRunningResultWait";
 import { Sermon, SermonPoint } from "@/models/models";
 import { isOfflineQueuedError, isStaleWriteError } from "@/services/conflictSafeUpdate.client";
 import { planTextConflictValues } from "@/services/sermons.client";
@@ -33,6 +34,8 @@ import type { PlanWriter } from "./planWriter";
 import type { SermonSectionKey } from "./types";
 
 const DRAFT_STORAGE_ERROR = 'draftStorage.title';
+/** Checks of a request the server said it never got, before continuing it is offered as his paid choice. */
+const UNREGISTERED_CHECKS = 3;
 const POINT_CHANGED = 'plan.generationTextChanged';
 
 /**
@@ -136,6 +139,15 @@ export default function usePlanActions({
   const requests = useRef(new Map<string, symbol>());
   const previousScope = useRef(scope);
   const [results, setResults] = useState<{ scope: symbol; points: Record<string, PlanPointResult> }>();
+  /**
+   * Requests this screen is awaiting right now. Their point's button spins; a card above the plan repeating it with
+   * «Ответ ещё обрабатывается… Попробуйте получить его через несколько секунд» and a dead «Проверить результат» said only
+   * that the request was running, in words that asked for something to be done
+   * (BUG-20261221-plan-result-left-running-asks-to-check-by-hand).
+   */
+  const [liveAttempts, setLiveAttempts] = useState<ReadonlySet<string>>(() => new Set());
+  /** Every request this screen sent: one it lost is asked for again a turn later, not the moment it was lost. */
+  const sentHere = useRef(new Set<string>());
   const ownerId = sermon?.userId;
   const sermonId = sermon?.id;
   const inbox = usePlanResultInbox(ownerId, sermonId, 'thoughts', () => ownerId && sermonId
@@ -233,6 +245,9 @@ export default function usePlanActions({
         toast.error(t(DRAFT_STORAGE_ERROR));
         return;
       }
+      const live = attempt.id;
+      sentHere.current.add(live);
+      setLiveAttempts(previous => new Set(previous).add(live));
       // Persist the identity before hashing so navigation cannot lose a click.
       if (globalThis.crypto?.subtle) {
         const [openingKey, contextKey] = await Promise.all([
@@ -297,6 +312,12 @@ export default function usePlanActions({
       // Out of time is not "failed": the 60 s ceiling cut it, and another try may fit.
       toast.error(t(ranOutOfTime(error) ? "errors.aiOutOfTime" : "errors.failedToGenerateContent"));
     } finally {
+      const ended = attempt?.id;
+      if (ended && mounted.current) setLiveAttempts(previous => {
+        const rest = new Set(previous);
+        rest.delete(ended);
+        return rest;
+      });
       if (mounted.current && currentGeneration.current.scope === scope) {
         requests.current.delete(outlinePointId);
         setGeneratingIds((prev) => {
@@ -309,34 +330,33 @@ export default function usePlanActions({
 
   const localResults = results?.scope === scope ? Object.fromEntries(
     Object.entries(results.points).filter(([, item]) => !closedInbox?.has(item.id))) : {};
-  const { inboxResults, recoveredResults } = useRecoveredPlanPointResults(inbox.items, localResults, sermon, generatedContent,
+  const { inboxResults, recoveredResults: allResults } = useRecoveredPlanPointResults(inbox.items, localResults, sermon, generatedContent,
     (pointId, id) => appliedCells(stagedOffers.current.get(pointId), scope, id));
+  // A request this screen awaits is not a result left over: it has no card.
+  const recoveredResults: Record<string, PlanPointResult> = Object.fromEntries(Object.entries<PlanPointResult>(allResults).filter(([, result]) =>
+    !(result.kind === 'pending' && liveAttempts.has(result.id))));
+  /** Asks the server to settle an answer another visit or device left running there. */
+  const checkInboxResult = async (pointId: string, id: string) => {
+    requests.current.set(pointId, scope);
+    try {
+      await inbox.check(id);
+    } catch {
+      // Until settlement or expiry, the original operation remains available to check.
+    } finally {
+      if (mounted.current && currentGeneration.current.scope === scope) requests.current.delete(pointId);
+    }
+  };
   const recoverPointResult = async (pointId: string, resume = false) => {
     if (!ownerId || !sermonId || requests.current.get(pointId) === scope) return;
     const key = planPointResultKey(ownerId, sermonId, pointId);
     const local = readPlanPointResult(key);
-    if (!local && inboxResults[pointId]?.kind === 'pending' && !resume) {
-      requests.current.set(pointId, scope);
-      setGeneratingIds(previous => ({ ...previous, [pointId]: true }));
-      try {
-        await inbox.check(inboxResults[pointId].id);
-      } catch {
-        // Until settlement or expiry, the original operation remains available to check.
-      } finally {
-        if (mounted.current && currentGeneration.current.scope === scope) {
-          requests.current.delete(pointId);
-          setGeneratingIds(previous => {
-            const { [pointId]: _finished, ...remaining } = previous;
-            return remaining;
-          });
-        }
-      }
-      return;
-    }
+    // A check only asks for a stored answer, which is offered, never laid: it locks no cell and spins no button — the
+    // screen asks every few seconds while it waits (`useRunningResultWait`). A paid continuation does both.
+    if (!local && inboxResults[pointId]?.kind === 'pending' && !resume) return checkInboxResult(pointId, inboxResults[pointId].id);
     const attempt = local;
     if (attempt?.kind !== 'pending' || resume && !attempt.receiptMissing) return;
     requests.current.set(pointId, scope);
-    setGeneratingIds(previous => ({ ...previous, [pointId]: true }));
+    if (resume) setGeneratingIds(previous => ({ ...previous, [pointId]: true }));
     try {
       const answer = await generatePlanPointContent({
         sermonId, outlinePointId: pointId, style: attempt.style,
@@ -355,12 +375,43 @@ export default function usePlanActions({
     } finally {
       if (mounted.current && currentGeneration.current.scope === scope) {
         requests.current.delete(pointId);
-        setGeneratingIds(previous => {
+        if (resume) setGeneratingIds(previous => {
           const { [pointId]: _finished, ...remaining } = previous;
           return remaining;
         });
       }
     }
+  };
+  /**
+   * An answer the server is still writing — a reload cut this tab's wait — is asked for by the screen itself
+   * (`useRunningResultWait`, `recoverOnly`: never a new paid request). One the server says it never got is asked a few
+   * more times, then left to the person: continuing it is a new paid request.
+   */
+  const running = Object.entries(recoveredResults).flatMap(([pointId, result]) =>
+    result.kind === 'pending' ? [JSON.stringify([pointId, result.id])] : []);
+  const runningWait = useRunningResultWait(running, entry => {
+    const [pointId] = JSON.parse(entry) as [string, string];
+    // A check of this point already on its way is not asked twice.
+    return requests.current.get(pointId) === scope ? Promise.resolve(false) : recoverPointResult(pointId);
+  }, {
+    sentHere: entry => sentHere.current.has((JSON.parse(entry) as [string, string])[1]),
+    // "Never got it" may come before a request sent just before a reload is registered: asked a few more times.
+    checks: entry => {
+      const result = recoveredResults[(JSON.parse(entry) as [string, string])[0]];
+      return result?.kind === 'pending' && result.receiptMissing ? UNREGISTERED_CHECKS : RUNNING_RESULT_CHECKS;
+    },
+  });
+  const waitingPointIds: Record<string, boolean> = Object.fromEntries(
+    [...runningWait.waiting].map(entry => [(JSON.parse(entry) as [string, string])[0], true]));
+  /** The person's check: an answer that stayed out of reach is waited for again; any other is asked once. */
+  const checkPointResult = (pointId: string, resume = false) => {
+    const result = recoveredResults[pointId];
+    const entry = result && JSON.stringify([pointId, result.id]);
+    if (!resume && entry && runningWait.late.has(entry)) {
+      runningWait.waitAgain(entry);
+      return Promise.resolve();
+    }
+    return recoverPointResult(pointId, resume);
   };
   const applyPointResult = async (pointId: string, result: PlanPointResult) => {
     if (!ownerId || !sermonId || result.kind !== 'ready' || result.basisCheck || requests.current.get(pointId) === scope) return;
@@ -556,7 +607,9 @@ export default function usePlanActions({
   return {
     generateSermonPointContent,
     recoveredResults,
-    recoverPointResult,
+    /** Points whose answer the screen is waiting for by itself: their buttons spin, their cards say it is on its way. */
+    waitingPointIds,
+    recoverPointResult: checkPointResult,
     applyPointResult,
     discardPointResult,
     saveSermonPoint,

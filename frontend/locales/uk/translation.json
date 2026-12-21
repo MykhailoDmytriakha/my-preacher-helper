@@ -3212,6 +3212,8 @@
     "pointResultRemovedPoint": "Видалений пункт структури",
     "pointResultCheck": "Перевірити результат",
     "pointResultNotStarted": "Сервер поки не отримав запит на генерацію.",
+    "pointResultWaiting": "Текст для цього пункту ще пишеться — він з'явиться тут сам.",
+    "pointResultLate": "Текст для цього пункту поки не надійшов.",
     "pointResultResume": "Продовжити генерацію",
     "pointResultApply": "Використати цей текст",
     "pointResultDismiss": "Прибрати",

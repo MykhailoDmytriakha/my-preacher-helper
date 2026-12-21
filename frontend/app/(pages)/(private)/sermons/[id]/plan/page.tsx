@@ -631,6 +631,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
   const {
     generateSermonPointContent,
     recoveredResults,
+    waitingPointIds,
     recoverPointResult,
     applyPointResult,
     discardPointResult,
@@ -1112,7 +1113,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
       />
 
       {orphanArea}
-      {!readOnly && <PlanPointResultPanel results={recoveredResults} generating={generatingIds}
+      {!readOnly && <PlanPointResultPanel results={recoveredResults} generating={generatingIds} waiting={waitingPointIds}
         outline={outlineLookup} applyDisabled={hasDraftOffer} t={t}
         recover={recoverPointResult} apply={applyPointResult} discard={discardPointResult} />}
 
@@ -1191,6 +1192,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         isLoading={isLoading}
         generatingIds={generatingIds}
         priorResultIds={new Set(Object.keys(recoveredResults))}
+        waitingResultIds={new Set(Object.keys(waitingPointIds))}
         aiBlocked={aiBlocked}
         registerPairRef={registerPairRef}
         introductionSectionRef={introductionSectionRef}

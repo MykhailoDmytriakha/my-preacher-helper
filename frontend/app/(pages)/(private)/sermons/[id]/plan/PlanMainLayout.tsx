@@ -126,6 +126,8 @@ interface PlanMainLayoutContextValue {
   isLoading: boolean;
   generatingIds: Record<string, boolean>;
   priorResultIds?: ReadonlySet<string>;
+  /** Points whose answer the screen waits for after a reload: the button spins, the cells stay open — it will be offered. */
+  waitingResultIds?: ReadonlySet<string>;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   generatedContent: Record<string, string>;
@@ -187,6 +189,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
     generatedContent,
     generatingIds,
     priorResultIds,
+    waitingResultIds,
     aiBlocked,
     onOpenFragmentsModal,
     readOnly,
@@ -198,7 +201,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
   const keyFragmentsCount = thoughts.reduce((count, thought) => count + (thought.keyFragments?.length || 0), 0);
   // The answer fills the point and its sub-points, so text in any cell of the card makes the button "Regenerate".
   const currentGeneratedContent = pointHasContent(outlinePoint, generatedContent);
-  const isGenerating = Boolean(generatingIds[outlinePoint.id]);
+  const isGenerating = Boolean(generatingIds[outlinePoint.id]) || Boolean(waitingResultIds?.has(outlinePoint.id));
   const hasPriorResult = priorResultIds?.has(outlinePoint.id);
 
   return (
@@ -611,6 +614,8 @@ export interface PlanMainLayoutProps {
   isLoading: boolean;
   generatingIds: Record<string, boolean>;
   priorResultIds?: ReadonlySet<string>;
+  /** Points whose answer the screen waits for after a reload: the button spins, the cells stay open — it will be offered. */
+  waitingResultIds?: ReadonlySet<string>;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   introductionSectionRef: React.RefObject<HTMLDivElement | null>;
@@ -663,6 +668,7 @@ export default function PlanMainLayout({
   isLoading,
   generatingIds,
   priorResultIds,
+  waitingResultIds,
   aiBlocked,
   registerPairRef,
   introductionSectionRef,
@@ -704,6 +710,7 @@ export default function PlanMainLayout({
     isLoading,
     generatingIds,
     priorResultIds,
+    waitingResultIds,
     aiBlocked,
     registerPairRef,
     generatedContent,

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { RUNNING_RESULT_CHECKS, useRunningResultWait } from '@/hooks/useRunningResultWait';
 import { isUsageCapReachedError } from '@/services/usageLimits';
 import { AI_RESULT_CONFLICT, AI_RESULT_NOT_STARTED, AI_RESULT_PENDING, AI_RESULT_UNAVAILABLE } from '@/utils/aiResultOperation';
 import { browserInterfaceLanguage } from '@/utils/appLocale';
@@ -41,6 +42,8 @@ const allPoints = (sermon: Sermon) => [
 ];
 
 const requestId = (draft: ProposalDraft) => draft.request.targetNodeId ?? draft.request.outlinePointId;
+/** Checks of a request the server said it never got, before continuing it is offered as his paid choice. */
+const UNREGISTERED_CHECKS = 3;
 
 function proposalError(error: unknown) {
   if (isUsageCapReachedError(error)) return 'usageBlocked';
@@ -99,7 +102,8 @@ export function useNotePlanGeneration(options: Options) {
   const [applications, setApplications] = useState<ReadonlyMap<string, LocalApplication>>(() => new Map());
   const accepting = useRef(applications);
   const requests = useRef(new Map<string, string>());
-  const sendRef = useRef<(draft: PendingProposal, recoverOnly: boolean) => Promise<void>>(async () => undefined);
+  /** Every request this screen sent: one it lost is asked for again a turn later, not the moment it was lost. */
+  const sentHere = useRef(new Set<string>());
   const mounted = useRef(true);
   const isHere = () => mounted.current && latest.current.scope === scope;
   useEffect(() => {
@@ -256,6 +260,7 @@ export function useNotePlanGeneration(options: Options) {
     const tasks = requests.current;
     if (tasks.has(draft.id)) return;
     tasks.set(draft.id, id);
+    if (!recoverOnly) sentHere.current.add(draft.id);
     if (isHere()) setGeneratingIds(previous => ({ ...previous, [id]: true }));
     const authoredAtStart = authoringVersions(Object.keys(draft.before));
     try {
@@ -306,7 +311,6 @@ export function useNotePlanGeneration(options: Options) {
     }
   };
 
-  sendRef.current = send;
 
   const obsoletePending = (draft: PendingProposal) => Boolean(draft.unregistered && (!unchanged(draft)
     || draft.request.expectedSourceKey && latest.current.sourceKey && draft.request.expectedSourceKey !== latest.current.sourceKey));
@@ -384,18 +388,6 @@ export function useNotePlanGeneration(options: Options) {
     }
   });
 
-  /**
-   * A REQUEST LEFT WAITING BY AN EARLIER VISIT IS CHECKED WHEN THE PLAN OPENS. The check only
-   * asks the server for the stored answer (`recoverOnly`) — it never starts a new paid request —
-   * so the person does not have to find and press "Check result" for work already done. A request
-   * once reported "not started" is asked again too: a reload can ask before the server has
-   * registered it, and it may have finished since. Starting it anew stays the person's button.
-   */
-  useEffect(() => {
-    for (const draft of listProposals(scope)) {
-      if (draft.state === 'pending') void sendRef.current(draft, true);
-    }
-  }, [scope]);
 
   const canResume = (draft: PlanPending) => Boolean(!draft.inbox && draft.unregistered && !latest.current.blocked
     && !sourceChecking && unchanged(draft) && !Object.keys(draft.before).some(isCellUnavailable)
@@ -426,10 +418,38 @@ export function useNotePlanGeneration(options: Options) {
     await send(draft, !resume);
   };
 
+  /**
+   * A REQUEST LEFT WAITING IS WAITED FOR BY THE SCREEN. The check only asks the server for the stored
+   * answer (`recoverOnly`) — it never starts a new paid request — so the person does not have to find
+   * and press "Check result" for work already done: at once when the plan opens, then every few
+   * seconds while the server is still writing it (`useRunningResultWait`; asked once, an answer still
+   * being written read «try again in a few seconds» and waited for a press,
+   * BUG-20261221-plan-result-left-running-asks-to-check-by-hand). A request reported "not started"
+   * is asked a few more times: a reload can ask before the server has registered it, and it may
+   * have finished since. Starting it anew stays the person's button. A request this screen is
+   * sending or checking right now is not asked again: its button already spins.
+   */
+  const runningWait = useRunningResultWait(pending.map(draft => draft.id),
+    id => requests.current.has(id) ? Promise.resolve(false) : recover(id), {
+      sentHere: id => sentHere.current.has(id),
+      checks: id => pending.find(draft => draft.id === id)?.unregistered ? UNREGISTERED_CHECKS : RUNNING_RESULT_CHECKS,
+    });
+  // A target whose answer the screen is waiting for spins like a running request: there is nothing to press.
+  const shownGenerating = { ...generatingIds, ...Object.fromEntries(pending.flatMap(draft =>
+    runningWait.waiting.has(draft.id) ? [[requestId(draft), true]] : [])) };
+  /** The person's check: an answer that stayed out of reach is waited for again; any other is asked once. */
+  const check = (id: string, resume = false) => {
+    if (!resume && runningWait.late.has(id)) {
+      runningWait.waitAgain(id);
+      return Promise.resolve();
+    }
+    return recover(id, resume);
+  };
+
   return {
-    style, setStyle, generatingIds, busy: Object.values(generatingIds).some(Boolean),
+    style, setStyle, generatingIds: shownGenerating, busy: Object.values(shownGenerating).some(Boolean),
     ready, pending, proposals, errors: { ...failed, ...errors }, missing,
-    generate, recover, canResume, obsoletePending, blocksGeneration, accept, sourceChecking, proposalBlocked, proposalChanged, refiningIds, setRefining,
+    generate, recover: check, canResume, obsoletePending, blocksGeneration, accept, sourceChecking, proposalBlocked, proposalChanged, refiningIds, setRefining,
     discard: (id: string, proposal = proposals[id]) => { if (proposal) closeReady(proposal); },
   };
 }

@@ -7,6 +7,8 @@ import type { PlanPointResult } from './planPointResult.client';
 interface Props {
   results: Record<string, PlanPointResult>;
   generating: Record<string, boolean>;
+  /** Points whose answer the screen is still waiting for by itself (`useRunningResultWait`). */
+  waiting: Record<string, boolean>;
   outline: PlanOutlineLookup;
   applyDisabled: boolean;
   t: (key: string) => string;
@@ -15,7 +17,7 @@ interface Props {
   discard: (pointId: string, value: PlanPointResult) => void;
 }
 
-export default function PlanPointResultPanel({ results, generating, outline, applyDisabled, t, recover, apply, discard }: Props) {
+export default function PlanPointResultPanel({ results, generating, waiting, outline, applyDisabled, t, recover, apply, discard }: Props) {
   const entries = Object.entries(results);
   if (!entries.length) return null;
   const button = 'rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50';
@@ -32,9 +34,13 @@ export default function PlanPointResultPanel({ results, generating, outline, app
               {t('plan.fromNote.contextChanged')}
             </p>}
           </>
-        ) : <p role="status" className="text-sm">{t(result.kind === 'failed' ? result.message
-          : result.receiptMissing ? 'plan.pointResultNotStarted' : 'errors.aiResultPending')}</p>}
-        <div className="flex flex-wrap gap-2">
+        ) : result.kind === 'pending' && waiting[pointId] ? <p role="status" className="flex items-center gap-2 text-sm">
+          <span aria-hidden="true" className="inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-solid border-blue-200 border-t-blue-600 dark:border-blue-800 dark:border-t-blue-300" />
+          {t('plan.pointResultWaiting')}
+        </p> : <p role="status" className="text-sm">{t(result.kind === 'failed' ? result.message
+          : result.receiptMissing ? 'plan.pointResultNotStarted' : 'plan.pointResultLate')}</p>}
+        {/* While the screen waits for the answer there is nothing to press. */}
+        {!(result.kind === 'pending' && waiting[pointId]) && <div className="flex flex-wrap gap-2">
           {result.kind === 'pending' ? (
             <>
               <button type="button" className={button} disabled={generating[pointId]} onClick={() => void recover(pointId)}>
@@ -50,7 +56,7 @@ export default function PlanPointResultPanel({ results, generating, outline, app
               <button type="button" className={button} disabled={generating[pointId]} onClick={() => discard(pointId, result)}>{t('plan.pointResultDismiss')}</button>
             </>
           )}
-        </div>
+        </div>}
       </article>;
     })}
   </section>;
