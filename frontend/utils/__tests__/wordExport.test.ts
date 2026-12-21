@@ -1,4 +1,4 @@
-import { Document, Paragraph, TextRun, Table } from 'docx'
+import { Document, Paragraph, TextRun, Table, ColumnBreak } from 'docx'
 import { saveAs } from 'file-saver'
 
 import { runScenarios } from '@test-utils/scenarioRunner'
@@ -208,6 +208,30 @@ describe('wordExport', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const children = ((Document as jest.MockedClass<typeof Document>).mock.calls[0][0] as any).sections[0].children as unknown[]
       expect(children).toHaveLength(17)
+    })
+  })
+
+  // Owner, 2026-12-20/21: the first page is the booklet's cover — the conclusion on the back (left column), the
+  // introduction on the front (right column). A conclusion that already ran into the right column must not push the
+  // introduction a whole page on; one that ends in the left column keeps the front for the introduction.
+  describe('booklet cover', () => {
+    const exportsColumnBreak = async (conclusion: string): Promise<boolean> => {
+      jest.clearAllMocks()
+      await exportToWord({ data: getPlanData({ introduction: 'Intro text', main: 'Main text', conclusion }) })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const children = ((Document as jest.MockedClass<typeof Document>).mock.calls[0][0] as any).sections[0].children as unknown[]
+      return children.some(child => child instanceof Paragraph
+        && (child as unknown as { root: unknown[] }).root.some(part => part instanceof ColumnBreak))
+    }
+    const bullets = (count: number) => Array.from({ length: count },
+      (_, index) => `- Мы говорили о том, что ревность — это не просто вдохновение, которое быстро проходит (${index + 1})`).join('\n')
+
+    it('starts the introduction at the top of the right column when the conclusion ends in the left one', async () => {
+      expect(await exportsColumnBreak(bullets(20))).toBe(true)
+    })
+
+    it('lets the introduction follow a conclusion that already ran into the right column', async () => {
+      expect(await exportsColumnBreak(bullets(70))).toBe(false)
     })
   })
 

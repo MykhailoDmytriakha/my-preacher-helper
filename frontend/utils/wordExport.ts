@@ -12,6 +12,7 @@ import { planPartOfName } from '@/utils/planLaw';
 import { getSectionBaseColor } from '@lib/sections';
 import i18n from '@locales/i18n';
 
+import { conclusionLeavesLeftColumn } from './wordBookletFit';
 import { wordColumnSpan, wordRowSpan, wordTableColumnWidths, wordTableGrid } from './wordTableColumns';
 
 import type { Root, RootContent } from 'hast';
@@ -880,10 +881,12 @@ export const exportToWord = async (options: WordExportOptions): Promise<void> =>
               }),
               ...wordSection(data, 'conclusion', conclHex),
 
-              // Break to Right Column (Front Cover)
-              new Paragraph({
+              // Break to Right Column (Front Cover) — only while the conclusion ends in the left column. One that already
+              // ran into the right column lets the introduction follow it on the same page (owner, 2026-12-21); the
+              // break would push the introduction a whole page on.
+              ...(conclusionLeavesLeftColumn(data.conclusion) ? [] : [new Paragraph({
                 children: [new ColumnBreak()],
-              }),
+              })]),
 
               // Sermon Title
               new Paragraph({
