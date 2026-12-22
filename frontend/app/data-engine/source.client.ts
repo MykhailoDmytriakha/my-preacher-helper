@@ -72,3 +72,16 @@ export function createFirestoreObservationSource(): ObservationSource {
     },
   };
 }
+
+/**
+ * The stored document as it stands, bookkeeping included: the first copy its listener has. The open page keeps the
+ * document on the device, so that copy costs no read; with nothing kept and no connection there is none, and no wait.
+ */
+export function readStoredDocument({ collection, id }: ResourceRef): Promise<Record<string, unknown> | undefined> {
+  return new Promise((resolve, reject) => {
+    const stop = onSnapshot(doc(getClientDb(), collection, id), (snapshot) => {
+      resolve(snapshot.data());
+      void Promise.resolve().then(() => stop());
+    }, reject);
+  });
+}

@@ -72,7 +72,6 @@ export interface ManualConspectus {
   setNodeContent: (nodeId: string, text: string) => void;
   /** Put recovered cells back into the editor, marked unsaved so they will be written. */
   restoreCells: (cells: Record<string, string>) => boolean;
-  restoreLegacyCells: (cells: Record<string, string>, before: Record<string, string>) => Promise<boolean>;
   applyProposal: (cells: Record<string, string>, before: Record<string, string>) => Promise<boolean> | null | undefined;
   /** Drop unsaved cells the person chose to let go (their node is gone and they have seen the text). */
   discardCells: (nodeIds: string[]) => void;
@@ -842,17 +841,6 @@ export function useManualConspectus({
       if (visible.length) changeOwnCells(Object.fromEntries(visible));
     };
   };
-  const restoreLegacyCells = async (cells: Record<string, string>, before: Record<string, string>) => {
-    if (!planWriter.stagePlanText || Object.keys(cells).some(id => busyNodes.current.has(id))) return false;
-    try {
-      await planWriter.stagePlanText(cells, before, showAfterStaging(cells));
-      return true;
-    } catch (error) {
-      if (mounted.current) toast.error(t(writeFailureTranslationKey(error, SAVE_POINT_ERROR_KEY)));
-      return false;
-    }
-  };
-
   const applyProposal: ManualConspectus['applyProposal'] = (cells, before) => {
     if (Object.keys(cells).some(id => busyNodes.current.has(id))) return null;
     const applying = planWriter.applyPlanProposal?.(cells, before, showAfterStaging(cells));
@@ -881,7 +869,6 @@ export function useManualConspectus({
     pendingNodeIds,
     setNodeContent,
     restoreCells,
-    restoreLegacyCells,
     applyProposal,
     discardCells,
     savePoint,

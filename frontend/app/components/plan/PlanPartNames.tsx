@@ -35,10 +35,9 @@ export function PlanPartColors({ ownerId, children }: { ownerId?: string | null;
 const NAME_CLASSES = 'mr-1 rounded-md bg-[color:var(--plan-part)] box-decoration-clone px-1.5 py-0.5 text-[0.85em] font-semibold text-[color:var(--plan-part-ink)] '
   + 'print:mr-0 print:bg-transparent print:p-0 print:text-[1em] print:text-inherit';
 
-/** `strong` of a plan: the name of a part in its colour, any other bold word as it is. */
-export function PlanStrong({ children, node: _node, ...props }: React.ComponentProps<'strong'> & { node?: unknown; [PLAN_PART_ATTRIBUTE]?: string }) {
+/** The name of a part in its colour, or as a bold word where the screen gives it none. */
+export function PlanPartName({ part, children, ...props }: React.ComponentProps<'strong'> & { part?: LabelledPart }) {
   const colors = useContext(PartColorsContext);
-  const part = props[PLAN_PART_ATTRIBUTE] as LabelledPart | undefined;
   const color = part && colors?.[part];
   if (!color) return <strong {...props}>{children}</strong>;
   return (
@@ -46,4 +45,9 @@ export function PlanStrong({ children, node: _node, ...props }: React.ComponentP
       {children}
     </strong>
   );
+}
+
+/** `strong` of a plan: the name of a part in its colour, any other bold word as it is. */
+export function PlanStrong({ node: _node, ...props }: React.ComponentProps<'strong'> & { node?: unknown; [PLAN_PART_ATTRIBUTE]?: string }) {
+  return <PlanPartName {...props} part={props[PLAN_PART_ATTRIBUTE] as LabelledPart | undefined} />;
 }

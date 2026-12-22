@@ -16,7 +16,7 @@ const render = (options: Partial<typeof defaults> = {}) => renderHook(props => u
 
 beforeEach(() => { localStorage.clear(); });
 
-it('offers old live cells and shows removed cells separately', () => {
+it('lists the copies of this sermon and shows the ones of removed cards separately', () => {
   saveDraft(cellKey('first'), 'From last night.');
   saveDraft(cellKey('removed'), 'From a card that no longer exists.');
   saveDraft(draftKey('user-2', sermonId, 'plan:first'), 'Another account.');
@@ -24,7 +24,9 @@ it('offers old live cells and shows removed cells separately', () => {
   saveDraft(draftKey(owner, sermonId, 'other:first'), 'Another feature.');
 
   const view = render();
-  expect(view.result.current.recovered).toEqual({ first: 'From last night.' });
+  expect(view.result.current.copies.map(({ id, text }) => [id, text]).sort()).toEqual([
+    ['first', 'From last night.'], ['removed', 'From a card that no longer exists.'],
+  ]);
   expect(view.result.current.orphaned).toEqual([
     { id: 'removed', copyKey: cellKey('removed'), text: 'From a card that no longer exists.' },
   ]);
@@ -39,18 +41,16 @@ it('does not promote older or queued words to another copy when the screen leave
   expect(listDraftKeys()).toEqual([source]);
 });
 
-it('deletes only the explicitly selected copy even when two copies contain the same words', () => {
+it('lets go only of the copy it was given even when two copies contain the same words', () => {
   const original = cellKey('first');
   const other = cellKey('first', 'other-opening');
   saveDraft(original, 'Same words.');
   saveDraft(other, 'Same words.');
   const view = render();
-  act(() => { view.result.current.selectCopy('first', other); });
-  expect(view.result.current.selectedCopies).toMatchObject([{ key: other }]);
-  act(() => { view.result.current.discard(); });
+  act(() => { view.result.current.accept(view.result.current.copies.filter(({ key }) => key === other)); });
   expect(readDraft(other)).toBeNull();
   expect(readDraft(original)?.value).toBe('Same words.');
-  expect(view.result.current.recovered).toEqual({ first: 'Same words.' });
+  expect(view.result.current.copies).toMatchObject([{ id: 'first', key: original }]);
 });
 
 it.each([false, true])('retires the selected source after handoff and preserves another one (token=%s)', token => {
@@ -58,7 +58,7 @@ it.each([false, true])('retires the selected source after handoff and preserves 
   const other = cellKey('first', 'other-opening');
   saveDraft(source, 'Source for the document session.', undefined, token);
   const view = render();
-  const selected = view.result.current.selectedCopies;
+  const selected = view.result.current.copies;
   saveDraft(other, 'Source for the document session.', undefined, token);
   act(() => { view.result.current.accept(selected); });
   expect(readDraft(source)).toBeNull();
@@ -69,13 +69,13 @@ it.each(['later text', 'same words'] as const)('preserves a source replaced whil
   const source = cellKey('first');
   saveDraft(source, 'Original source.', undefined, true);
   const view = render();
-  const selected = view.result.current.selectedCopies;
+  const selected = view.result.current.copies;
   const later = change === 'same words' ? 'Original source.' : 'Edited source.';
   saveDraft(source, later, undefined, 'renew');
   act(() => { view.result.current.accept(selected); });
   expect(readDraft(source)?.value).toBe(later);
   act(() => { view.result.current.refreshLegacy(); });
-  expect(view.result.current.recovered).toEqual({ first: later });
+  expect(view.result.current.copies).toMatchObject([{ id: 'first', text: later }]);
 });
 
 it('forgets only a shown stored orphan and leaves unsupported or foreign addresses alone', () => {
@@ -98,7 +98,7 @@ it('removes the offer after the engine retires the exact address', () => {
   const proof = readDraft(key)!.captureToken!;
   const view = render();
   act(() => { expect(retireDraftCapture(key, proof, 'Already carried by a transfer.')).toBe(true); });
-  expect(view.result.current.recovered).toBeNull();
+  expect(view.result.current.copies).toEqual([]);
 });
 
 it('preserves the source in the frozen copy and ignores a callback from the previous account', () => {
@@ -107,7 +107,8 @@ it('preserves the source in the frozen copy and ignores a callback from the prev
   saveDraft(first, 'First owner.');
   saveDraft(second, 'Second owner.');
   const view = render();
-  const discardBeforeFreeze = view.result.current.discard;
+  const { accept, copies } = view.result.current;
+  const discardBeforeFreeze = () => accept(copies);
   view.rerender({ ...defaults, frozen: true });
   act(discardBeforeFreeze);
   expect(readDraft(first)?.value).toBe('First owner.');

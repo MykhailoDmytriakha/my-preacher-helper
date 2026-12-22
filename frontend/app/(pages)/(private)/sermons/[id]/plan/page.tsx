@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/Button";
 import { useEditorValues } from '@/components/ui/useEditorValue';
 import { DataDocumentProvider, useDataEngine } from '@/data-engine/react.client';
 import { useAiUsage } from "@/hooks/useAiUsage";
-import { useDraftQuestion } from "@/hooks/useDurableDraft";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
 import { useRouteId } from "@/hooks/useRouteId";
 import { useWayInOnce, type WayIn } from "@/hooks/useWayInOnce";
@@ -47,14 +46,13 @@ import { copyFormattedFromElement } from "./copyFormattedFromElement";
 import { mergeOrphans, OrphanedPlanText, orphanedCells } from "./OrphanedPlanText";
 import { PlanCellDocument } from "./PlanCellEditor";
 import { showDirtyPlanCells, showPlanCellDrafts } from './planDraftCheckpoint';
-import { PlanDraftRecoveryOffers } from "./PlanDraftRecoveryBar";
 import PlanImmersiveView from "./PlanImmersiveView";
-import PlanMainLayout from "./PlanMainLayout";
+import PlanMainLayout, { type PlanPointTexts } from "./PlanMainLayout";
 import { PlanModeHistory, PlanModeStatus, usePlanRecovery, type PlanRecovery } from './PlanModeStatus';
+import { planNodesForPoint } from "./planNodes";
 import { buildPlanOutlineLookup, getPointFromLookup, getPointSectionFromLookup } from "./planOutlineLookup";
 import PlanOverlayPortal from "./PlanOverlayPortal";
 import PlanPageHeader from "./PlanPageHeader";
-import PlanPointResultPanel from './PlanPointResultPanel';
 import PlanPreachingView from "./PlanPreachingView";
 import { assessPlanReadiness, type PlanReadinessIssue } from "./planReadiness";
 import { usePlanTextBaseline } from "./planTextBaseline";
@@ -64,6 +62,8 @@ import { useEnginePlanWriter } from "./useEnginePlanWriter";
 import usePairedPlanCardHeights from "./usePairedPlanCardHeights";
 import { usePendingPlanCells } from "./usePendingPlanCells";
 import usePlanActions from "./usePlanActions";
+import { usePlanDraftSources } from "./usePlanDraftSources";
+import { usePlanPointOffers } from "./usePlanPointOffers";
 import { usePlanStylePreference } from "./usePlanStylePreference";
 import usePlanTextDraft from "./usePlanTextDraft";
 import usePlanViewMode, { usePlanScreenOnCopy } from "./usePlanViewMode";
@@ -105,7 +105,7 @@ function EnginePlanPage({ sermonId }: { sermonId: string }) {
   const source = useEngineSermonSource(sermonId);
   const { writer, outlineRecovery } = useEnginePlanWriter(sermonId, owner);
   const { document } = source;
-  const recovery = usePlanRecovery(document, source.sermon?.outline);
+  const recovery = usePlanRecovery(document);
   // The read-only screen stands where the separate reader stood, as its own tree — except while preaching
   // (`usePlanScreenOnCopy`). It offers nothing the copy could not keep; why is said once, for the app, by DeviceStorageNotice.
   const onCopy = usePlanScreenOnCopy(document.readOnly);
@@ -238,9 +238,6 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     frozen: readOnly,
     backupAuthority: source.document,
   });
-  const draftSubject = JSON.stringify([sermon?.userId, sermonId]);
-  const hasDraftOffer = Boolean(planDraft.recovered) || (recovery.canRecover && recovery.offers.length > 0);
-  const { held: draftHeld, answer: answerDraftQuestion } = useDraftQuestion(draftSubject, hasDraftOffer);
   /** Unsaved cells the person let go after seeing them (their node was removed elsewhere). */
   const discardPlanCells = useCallback((nodeIds: string[]) => {
     const dropped = new Set(nodeIds);
@@ -249,28 +246,13 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     setModifiedContent(keep);
     void planWriter.discardPlanText?.(nodeIds).catch(() => toast.error(t('errors.failedToSavePoint')));
   }, [planWriter, setGeneratedContent, t]);
-  /** Unsaved text whose card is gone — typed here, or left by an earlier session — kept in sight. */
-  const planOrphans = mergeOrphans(orphanedCells(generatedContent, modifiedContent, livePlanNodes), [...planDraft.orphaned, ...recovery.orphaned]);
-  const { cellAuthoringVersion } = planDraft;
-  const restorePlanCells = useCallback(async (cells: Record<string, string>, before: Record<string, string>) => {
-    if (!planWriter.stagePlanText) return false;
-    try {
-      const versions = new Map(Object.keys(cells).map(id => [id, cellAuthoringVersion(id)]));
-      await planWriter.stagePlanText(cells, before, published => {
-        const current = Object.entries(published).filter(([id]) => cellAuthoringVersion(id) === versions.get(id));
-        if (!current.length) return;
-        setGeneratedContent(prev => ({ ...prev, ...Object.fromEntries(current) }));
-        setModifiedContent(prev => ({ ...prev, ...Object.fromEntries(current.map(([id]) => [id, true])) }));
-      });
-      return true;
-    } catch (error) {
-      toast.error(t(writeFailureTranslationKey(error, 'errors.failedToSavePoint')));
-      return false;
-    }
-  }, [planWriter, cellAuthoringVersion, setGeneratedContent, t]);
-
   // Add state to track which outline points are in edit mode
   const [editModePoints, setEditModePoints] = useState<Record<string, boolean>>({});
+  const cellsOfPoint = (outlinePointId: string) => {
+    const point = getPointFromLookup(outlineLookup, outlinePointId);
+    return point ? planNodesForPoint(point).map((node) => node.id) : [];
+  };
+  const isWritingPoint = (outlinePointId: string) => cellsOfPoint(outlinePointId).some((nodeId) => editModePoints[nodeId]);
 
   // A reference in the plan, or its verse, opens over the plan. The window offers the Bible page only
   // while no point is open for editing: its words are not saved anywhere yet, and leaving would lose them.
@@ -585,6 +567,8 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     const { outlinePointId, cells, section } = params;
 
     setGeneratedContent((prev) => ({ ...prev, ...cells }));
+    // Their save may be answered before the next render: what it compares with is what the point holds from now on.
+    generatedContentRef.current = { ...generatedContentRef.current, ...cells };
     setModifiedContent((prev) => ({
       ...prev,
       ...Object.fromEntries(Object.keys(cells).map((nodeId) => [nodeId, true])),
@@ -630,11 +614,13 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
 
   const {
     generateSermonPointContent,
-    recoveredResults,
+    answerOffers,
+    detachedAnswers,
+    unfinishedResults,
     waitingPointIds,
     recoverPointResult,
-    applyPointResult,
-    discardPointResult,
+    dismissFailure,
+    takeText,
     saveSermonPoint,
   } = usePlanActions({
     sermon,
@@ -645,12 +631,48 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     t,
     setGeneratingIds,
     cellAuthoringVersion: planDraft.cellAuthoringVersion,
+    isWriting: isWritingPoint,
     onGenerated: handlePlanPointGenerated,
     onSaved: handlePlanPointSaved,
     onAiSuccess: refreshAiUsage,
     aiBlocked,
     planTextBaseline,
   });
+
+  /**
+   * EVERY TEXT THAT IS NOT IN THE PLAN STANDS IN ITS OWN POINT — an answer of the AI nobody has taken and words left on
+   * this device alike, one beside the plan's text, by which is the later one (`planOffers.ts`). On a copy for reading
+   * they wait where they are: taking one would mark cells unsaved that cannot be saved.
+   */
+  const deviceTexts = usePlanDraftSources({
+    owner: sermon?.userId, sermonId, outline: sermon?.outline, confirmed: confirmedPlanText, recovery, legacy: planDraft, enabled: !readOnly,
+  });
+  const { offers: pointOffers, opened: openedOffers, show: showOffer } = usePlanPointOffers({
+    sermonId, revision: confirmedRevision, sources: readOnly ? [] : [...answerOffers, ...deviceTexts.sources],
+    saved: storedText, visible: generatedContent, cellsOf: cellsOfPoint,
+    // He asked for a newer text: until it comes the point is his to write in, and the one that waited is a quiet line.
+    isWriting: (outlinePointId) => isWritingPoint(outlinePointId) || Boolean(generatingIds[outlinePointId]), isUnsaved: (nodeId) => Boolean(modifiedContent[nodeId]),
+  });
+  const pointTexts: PlanPointTexts = {
+    offers: pointOffers, opened: openedOffers, requests: unfinishedResults, waiting: waitingPointIds,
+    checkRequest: recoverPointResult, dismissRequest: dismissFailure,
+    actions: {
+      take: async (outlinePointId, offer) => {
+        if (!await takeText(outlinePointId, offer.cells, "plan.pointSaved")) return;
+        offer.retire();
+        showOffer(outlinePointId);
+      },
+      keep: (offer) => offer.retire(),
+      // The words typed in the open cells stay in them, unsaved: only the editor gives its place to the comparison.
+      show: (outlinePointId, offerId) => {
+        if (offerId) setEditModePoints((previous) => ({ ...previous, ...Object.fromEntries(cellsOfPoint(outlinePointId).map((nodeId) => [nodeId, false])) }));
+        showOffer(outlinePointId, offerId);
+      },
+    },
+  };
+  /** Unsaved text whose card is gone — typed here, left by an earlier session or answered by the AI — kept in sight. */
+  const planOrphans = mergeOrphans(orphanedCells(generatedContent, modifiedContent, livePlanNodes),
+    [...(readOnly ? planDraft.orphaned : deviceTexts.orphaned), ...detachedAnswers]);
 
   // «Сохранить» settles the person where they are: `?section=` — the way in, taken — leaves the address with no
   // navigation, so nothing moves or blinks (the owner, 2026-10-27).
@@ -1113,15 +1135,6 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
       />
 
       {orphanArea}
-      {!readOnly && <PlanPointResultPanel results={recoveredResults} generating={generatingIds} waiting={waitingPointIds}
-        outline={outlineLookup} applyDisabled={hasDraftOffer} t={t}
-        recover={recoverPointResult} apply={applyPointResult} discard={discardPointResult} />}
-
-      {/* On a copy for reading the recovered text waits in storage: restoring it would mark
-          cells unsaved that cannot be saved, and discarding it would lose the only copy. */}
-      {!readOnly && <PlanDraftRecoveryOffers recovery={recovery} legacy={planDraft} sermon={sermon}
-        working={generatedContent} subject={draftSubject} busy={id => Boolean(generatingIds[id])}
-        restoreLegacy={restorePlanCells} answered={answerDraftQuestion} />}
 
       {/* EVERYTHING THE DOOR WOULD HAVE SAID, SAID BESIDE THE PLAN INSTEAD.
           Once there is text, the warning screen steps aside — but the findings must not go
@@ -1191,8 +1204,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         setPlanStyle={setPlanStyle}
         isLoading={isLoading}
         generatingIds={generatingIds}
-        priorResultIds={new Set(Object.keys(recoveredResults))}
-        waitingResultIds={new Set(Object.keys(waitingPointIds))}
+        texts={pointTexts}
         aiBlocked={aiBlocked}
         registerPairRef={registerPairRef}
         introductionSectionRef={introductionSectionRef}
@@ -1219,7 +1231,6 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         setModifiedContent={setModifiedContent}
         onSwitchToStructure={handleSwitchToStructure}
         readOnly={readOnly}
-        held={draftHeld && !readOnly}
       />
     </div>
     </ScriptureLinksInWindow>

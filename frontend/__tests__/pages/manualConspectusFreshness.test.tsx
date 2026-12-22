@@ -204,14 +204,15 @@ describe('the save button on the hand-written screen', () => {
     saveDraft(draftKey('user-1', 'sermon-1', 'plan:p1'), 'текст, который сервер не принял');
 
     await render();
-    expect(await screen.findByText('текст, который сервер не принял')).toBeInTheDocument();
-    expect(screen.getByText('plan.draftRecoveryFromDraft')).toBeInTheDocument();
+    const offer = await screen.findByTestId('plan-point-offer');
+    expect(offer).toHaveAccessibleName('plan.offer.unknownTitle');
+    expect(offer.querySelector('ins')).toHaveTextContent('текст, который сервер не принял');
   });
 
   it('keeps unsaved text in sight when its point is removed elsewhere', async () => {
     saveDraft(draftKey('user-1', 'sermon-1', 'plan:p1'), 'абзац, набранный здесь');
     await render();
-    fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
+    await screen.findByTestId('plan-point-offer');
     expect(screen.queryByText('plan.orphanedTitle')).not.toBeInTheDocument();
 
     // This older outline update has no proof about what was stored under the removed point.
@@ -229,10 +230,9 @@ describe('the save button on the hand-written screen', () => {
   });
 
   it('lights up in the section colour the moment something is unsaved', async () => {
-    saveDraft(draftKey('user-1', 'sermon-1', 'plan:p1'), 'текст, который сервер не принял');
-
-    await render();
-    fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
+    const view = await render();
+    openPointCells();
+    typeAtEnd(mountedEditor(view.container), ' текст, который ещё не сохранён');
 
     await waitFor(() => expect(saveButton()).toBeEnabled());
     // Introduction's tone — literal classes, because Tailwind cannot see a computed one.
@@ -364,22 +364,26 @@ it('puts the read/write switch with each cell\'s text and opens only that cell',
   expect(screen.getAllByTitle('plan.editMode')[1]).toHaveFocus();
 });
 
-it('regression pin: keeps a second requested manual draft replacement undoable in the mounted editor', async () => {
+it('asks about two waiting texts one after the other, and only then opens the point for writing', async () => {
   localStorage.clear();
   mockSermon = sermon({ p1: 'Original manual paragraph.' });
-  saveDraft(draftKey('user-1', 'sermon-1', 'plan:p1', 'first'), 'First requested words.', undefined, false, 1);
-  saveDraft(draftKey('user-1', 'sermon-1', 'plan:p1', 'second'), 'Second requested words.', undefined, false, 2);
+  saveDraft(draftKey('user-1', 'sermon-1', 'plan:p1', 'first'), 'First waiting words.', undefined, false, 1);
+  saveDraft(draftKey('user-1', 'sermon-1', 'plan:p1', 'second'), 'Second waiting words.', undefined, false, 2);
   const view = await render();
-  fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
-  await screen.findByTitle('plan.editMode');
-  openPointCells();
-  const editor = mountedEditor(view.container);
-  const before = markdown(editor);
-  fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
-  await waitFor(() => expect(markdown(editor)).not.toBe(before));
-  expect(mountedEditor(view.container)).toBe(editor);
-  expect(undo(editor)).toBe(true);
-  expect(markdown(editor)).toBe(before);
+  try {
+    const offer = await screen.findByTestId('plan-point-offer');
+    const [taken, other] = offer.textContent!.includes('Second') ? ['Second waiting words.', 'First waiting words.'] : ['First waiting words.', 'Second waiting words.'];
+    fireEvent.click(within(offer).getByRole('button', { name: 'plan.offer.takeThis' }));
+    await waitFor(() => expect(harness.server.value?.planText).toEqual({ p1: taken }));
+    await waitFor(() => expect(screen.getByTestId('plan-point-offer')).toHaveTextContent(other));
+    expect(screen.queryByTitle('plan.editMode')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'plan.offer.keepPlan' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'common.discardText.confirm' }));
+    await waitFor(() => expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument());
+    openPointCells();
+    expect(markdown(mountedEditor(view.container))).toBe(taken);
+    expect(harness.server.value?.planText).toEqual({ p1: taken });
+  } finally { view.unmount(); localStorage.clear(); }
 });
 
 it('keeps typed plan text in the engine and creates no second local copy on page hide', async () => {
@@ -474,7 +478,7 @@ it('reopens a previously blank plan cell without the words erased behind a delay
     view.showPlan(false);
     view.showPlan(true);
     await screen.findAllByText('A sermon in progress');
-    expect(screen.queryByRole('button', { name: 'plan.draftRecoveryRestore' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^plan\.offer\.take/ })).not.toBeInTheDocument();
   } finally { release(); }
 });
 
@@ -500,7 +504,7 @@ it('leaves the existing offline Save in its queue when leaving the plan', async 
     expect(harness.server.value?.planText).toEqual({ p1: 'The stored paragraph.' });
     view.showPlan(true);
     await screen.findAllByText('A sermon in progress');
-    expect(screen.queryByRole('button', { name: 'plan.draftRecoveryRestore' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^plan\.offer\.take/ })).not.toBeInTheDocument();
   } finally {
     view.unmount();
     removeFromOutbox(queued.id);
@@ -508,55 +512,61 @@ it('leaves the existing offline Save in its queue when leaving the plan', async 
   }
 });
 
-it.each([
-  { legacyTwin: false, restore: true }, { legacyTwin: true, restore: true }, { legacyTwin: true, restore: false },
-])('shows the exact recovered plan words once after reopening, legacy twin=$legacyTwin restore=$restore', async ({ legacyTwin, restore }) => {
-  localStorage.clear();
-  mockSermon = sermon({ p1: 'Stored words.' });
-  const words = 'Words from the previous plan editing session.';
-  const previous = draftKey('user-1', 'sermon-1', 'plan:p1', 'previous-editor');
-  saveDraft(previous, words);
+/** A visit that ended before Save: the words typed there stay in the engine's own copy on this device. */
+async function leaveWords(words: string) {
+  const resource = { collection: 'sermons', id: 'sermon-1' };
   const view = await render({ held: async () => false, hold: () => () => undefined });
   const storage = harness.checkpoints;
-  const resource = { collection: 'sermons', id: 'sermon-1' };
-  fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
+  openPointCells();
+  const editor = mountedEditor(view.container);
+  act(() => { editor.commands.setContent(words); });
   await waitFor(async () => {
     const copies = await storage.listRecoverable('user-1', resource);
     expect(copies.some(({ record }) => record.checkpoint.planCellDrafts?.p1?.text === words)).toBe(true);
-    expect(readDraft(previous)).toBeNull();
   });
   expect(harness.server.value?.planText).toEqual({ p1: 'Stored words.' });
   view.unmount();
+  return { storage, resource };
+}
 
+it.each([
+  { legacyTwin: false, take: true }, { legacyTwin: true, take: true }, { legacyTwin: true, take: false },
+])('shows the exact words of the previous visit once after reopening, legacy twin=$legacyTwin take=$take', async ({ legacyTwin, take }) => {
+  localStorage.clear();
+  mockSermon = sermon({ p1: 'Stored words.' });
+  const words = 'Words from the previous plan editing session.';
+  const { storage, resource } = await leaveWords(words);
   const twin = draftKey('user-1', 'sermon-1', 'plan:p1', 'older-build');
   if (legacyTwin) saveDraft(twin, words);
   const reopened = rtlRender(page(queryClient()));
   try {
-    await screen.findByText(words);
+    // The comparison never stands there before the saved words it is made with.
+    expect(await screen.findByTestId('plan-point-offer')).toHaveTextContent('−Stored words.');
     await act(settleEngine);
-    const title = screen.getByText('plan.draftRecoveryTitle');
-    const offer = within(title.closest('[role="status"]') as HTMLElement);
-    expect(offer.getByText(words)).toBeInTheDocument();
-    expect(offer.getByText('Stored words.')).toBeInTheDocument();
-    expect(screen.getAllByText(words)).toHaveLength(1);
-    expect(offer.getByRole('button', { name: 'plan.draftRecoveryDiscard' })).toBeEnabled();
+    const card = screen.getByTestId('plan-point-offer');
+    const offer = within(card);
+    expect(card.querySelector('ins')).toHaveTextContent(words);
+    expect(card.querySelector('del')).toHaveTextContent('Stored words.');
+    expect(screen.getAllByText(new RegExp(words))).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'plan.offer.show' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'dataSync.recover' })).not.toBeInTheDocument();
 
-    if (restore) {
-      await userEvent.click(offer.getByRole('button', { name: 'plan.draftRecoveryRestore' }));
-      await waitFor(() => expect(screen.getByTitle('plan.save')).toBeEnabled());
+    if (take) {
+      await userEvent.click(offer.getByRole('button', { name: /^plan\.offer\.take/ }));
+      await waitFor(() => expect(harness.server.value?.planText).toEqual({ p1: words }));
+      await waitFor(() => expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument());
       expect(screen.getByText(words)).toBeInTheDocument();
     } else {
-      await userEvent.click(offer.getByRole('button', { name: 'plan.draftRecoveryDiscard' }));
+      await userEvent.click(offer.getByRole('button', { name: /^plan\.offer\.(keep|drop)/ }));
       await userEvent.click(await screen.findByRole('button', { name: 'common.discardText.confirm' }));
-      await waitFor(async () => {
-        expect(screen.queryByText(words)).not.toBeInTheDocument();
-        const copies = await storage.listRecoverable('user-1', resource);
-        expect(copies.some(({ record }) => record.checkpoint.planCellDrafts?.p1?.text === words)).toBe(false);
-      });
+      await waitFor(() => expect(screen.queryByText(new RegExp(words))).not.toBeInTheDocument());
+      expect(harness.server.value?.planText).toEqual({ p1: 'Stored words.' });
+      expect(harness.transport.send).not.toHaveBeenCalled();
     }
-    expect(harness.server.value?.planText).toEqual({ p1: 'Stored words.' });
-    expect(harness.transport.send).not.toHaveBeenCalled();
+    await waitFor(async () => {
+      const copies = await storage.listRecoverable('user-1', resource);
+      expect(copies.some(({ record }) => record.checkpoint.planCellDrafts?.p1?.text === words)).toBe(false);
+    });
     expect(readDraft(twin)).toBeNull();
   } finally {
     reopened.unmount();
@@ -565,20 +575,13 @@ it.each([
 });
 
 it.each([
-  { action: 'restore', versioned: true }, { action: 'discard', versioned: true }, { action: 'restore', versioned: false },
-])('shows a fresh plan offer if the displayed copy changes before $action, versioned=$versioned', async ({ action, versioned }) => {
+  { action: 'take', versioned: true }, { action: 'discard', versioned: true }, { action: 'take', versioned: false },
+])('does not lose the words another window changed after they were shown: $action, versioned=$versioned', async ({ action, versioned }) => {
+  localStorage.clear();
   mockSermon = sermon({ p1: 'Stored words.' });
   const shown = 'The previously shown plan draft.';
   const fresh = 'The draft changed before I decided.';
-  const previous = draftKey('user-1', 'sermon-1', 'plan:p1', 'previous-editor');
-  saveDraft(previous, shown);
-  const view = await render({ held: async () => false, hold: () => () => undefined });
-  const resource = { collection: 'sermons', id: 'sermon-1' };
-  const storage = harness.checkpoints;
-  await userEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
-  await waitFor(() => expect(readDraft(previous)).toBeNull());
-  view.unmount();
-
+  const { storage, resource } = await leaveWords(shown);
   const [{ record: original }] = await storage.listRecoverable('user-1', resource);
   if (!versioned) {
     const key = JSON.stringify(['checkpoint', original.owner, original.editorId]);
@@ -586,97 +589,22 @@ it.each([
   }
   const reopened = rtlRender(page(queryClient()));
   try {
-    await screen.findByText(shown);
-    if (action === 'discard') {
-      await userEvent.click(screen.getByRole('button', { name: 'plan.draftRecoveryDiscard' }));
-    }
+    await waitFor(() => expect(screen.getByTestId('plan-point-offer')).toHaveTextContent(shown));
+    if (action === 'discard') await userEvent.click(screen.getByRole('button', { name: /^plan\.offer\.(keep|drop)/ }));
     const [{ record }] = await storage.listRecoverable('user-1', resource);
     const session = DataSession.restore(record.checkpoint);
     session.editPlanCell(planCellOpening(record.checkpoint, 'p1', shown)!, fresh);
     await storage.put({ ...record, checkpoint: session.checkpoint() });
 
-    await userEvent.click(screen.getByRole('button', {
-      name: action === 'restore' ? 'plan.draftRecoveryRestore' : 'common.discardText.confirm',
-    }));
-    const words = await screen.findByText(fresh);
-    const banner = within(words.closest('[role="status"]') as HTMLElement);
-    expect(banner.getByText('plan.draftRecoveryTitle')).toBeInTheDocument();
-    expect(banner.queryByText(shown)).not.toBeInTheDocument();
-    expect(screen.queryByTitle('plan.save')).not.toBeInTheDocument();
-    expect(harness.transport.send).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: action === 'take' ? /^plan\.offer\.take/ : 'common.discardText.confirm' }));
+    // He took or dropped the words he saw; the ones written after that are still here and still his to decide.
+    await waitFor(() => expect(document.body.textContent).toMatch(/plan\.offer\.quiet|The draft changed before I decided\./));
+    const copies = await storage.listRecoverable('user-1', resource);
+    expect(copies.some(({ record: kept }) => kept.checkpoint.planCellDrafts?.p1?.text === fresh)).toBe(true);
+    expect(harness.server.value?.planText).toEqual({ p1: action === 'take' ? shown : 'Stored words.' });
   } finally {
     reopened.unmount();
     localStorage.clear();
-  }
-});
-
-it.each([
-  { keep: true, departure: 'stay' },
-  { keep: false, departure: 'stay' },
-  { keep: true, departure: 'hide while writing' },
-  { keep: false, departure: 'close after choosing' },
-  { keep: false, departure: 'switch account after choosing' },
-] as const)('holds composition as a native plan copy, keep=$keep, $departure', async ({ keep, departure }) => {
-  localStorage.clear();
-  mockSermon = sermon({ p1: 'Old paragraph.' });
-  mockSermon.planMode = 'manual';
-  const view = await render({ held: async () => false, hold: () => () => undefined });
-  let delayed = false;
-  if (departure !== 'stay') {
-    harness.storage.holdCompletionAfterCommit = (rows, mode) => {
-      if (delayed || mode !== 'readwrite') return false;
-      delayed = [...rows.values()].some(value => Boolean((value as { planCellAlternative?: boolean })?.planCellAlternative));
-      return delayed;
-    };
-  }
-  try {
-    openPointCells();
-    const editor = mountedEditor(view.container);
-    const typed = 'Old paragraph. Confirmed composition.';
-    const newer = 'Different words from the phone.';
-    fireEvent.compositionStart(editor.view.dom);
-    typeAtEnd(editor, ' Confirmed composition.');
-    await act(async () => { await harness.remote({ planText: { p1: newer } }); });
-    await act(async () => {
-      fireEvent.compositionEnd(editor.view.dom, { data: 'Confirmed composition.' });
-    });
-    const dialog = await screen.findByRole('dialog', { name: 'richEditor.compositionChoice.title' });
-    expect(within(dialog).getByText(typed)).toBeVisible();
-    expect(within(dialog).getByText(newer)).toBeVisible();
-    const resource = { collection: 'sermons', id: 'sermon-1' };
-    await waitFor(async () => {
-      const copies = await harness.checkpoints.listRecoverable('user-1', resource);
-      expect(copies.some(({ record }) => record.planCellAlternative && record.checkpoint.planCellDrafts?.p1?.text === typed)).toBe(true);
-    });
-    expect(listDraftKeys()).toEqual([]);
-    if (departure === 'hide while writing') {
-      expect(delayed).toBe(true);
-      fireEvent(window, new Event('pagehide'));
-      expect(listDraftKeys()).toHaveLength(1);
-      await act(async () => { harness.storage.finishCompletion(); await settleEngine(); });
-      expect(listDraftKeys()).toEqual([]);
-    }
-    fireEvent.click(within(dialog).getByRole('button', {
-      name: keep ? 'richEditor.compositionChoice.keepTyped' : 'richEditor.compositionChoice.keepUpdated',
-    }));
-    if (departure === 'close after choosing' || departure === 'switch account after choosing') {
-      expect(delayed).toBe(true);
-      view.showPlan(false);
-      if (departure === 'switch account after choosing') harness.engine.setOwner('another-owner');
-      await act(async () => { harness.storage.finishCompletion(); await settleEngine(); });
-    }
-    await waitFor(async () => {
-      const copies = await harness.checkpoints.listRecoverable('user-1', resource);
-      expect(copies.some(({ record }) => record.planCellAlternative)).toBe(false);
-      expect(copies.some(({ record }) => record.checkpoint.planCellDrafts?.p1?.text === typed)).toBe(keep);
-    });
-    expect(listDraftKeys()).toEqual([]);
-    expect(await harness.checkpoints.listRecoverable('another-owner', resource)).toEqual([]);
-    expect(harness.server.value?.planText).toEqual({ p1: newer });
-  } finally {
-    harness.storage.holdCompletionAfterCommit = undefined;
-    if (delayed) harness.storage.finishCompletion();
-    view.unmount();
   }
 });
 
@@ -775,33 +703,28 @@ it('retains the selected older plan copy until the exact restored words are on d
     return put(record);
   });
   try {
-    fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'plan.offer.takeThis' }));
     await waitFor(() => expect(finishWithoutWrite).toHaveBeenCalled());
     expect(readDraft(previous)?.value).toBe(words);
     expect(harness.server.value?.planText).toEqual({ p1: 'Stored words.' });
   } finally { view.unmount(); write.mockRestore(); }
 });
 
-it('saves the selected old copy when a newer draft is already staged in the plan session', async () => {
+it('takes an older text over words typed here and saves exactly it', async () => {
   localStorage.clear();
   mockSermon = sermon({ p1: 'Current saved words.' });
-  const current = draftKey('user-1', 'sermon-1', 'plan:p1', 'same-copy');
   const older = draftKey('user-1', 'sermon-1', 'plan:p1', 'older-copy');
-  saveDraft(current, 'Current saved words.', undefined, false, 2);
   saveDraft(older, 'Selected words from the old copy.', undefined, false, 1);
   const view = await render();
-  fireEvent.change(await screen.findByLabelText('unsavedDraft.chooseCopy'), { target: { value: current } });
-  fireEvent.click(screen.getByRole('button', { name: 'plan.draftRecoveryRestore' }));
-  await screen.findByTitle('plan.editMode');
+  await screen.findByTestId('plan-point-offer');
+  fireEvent.click(screen.getByRole('button', { name: 'plan.offer.takeThis' }));
+  await waitFor(() => expect(harness.server.value?.planText).toEqual({ p1: 'Selected words from the old copy.' }));
+  await waitFor(() => expect(readDraft(older)).toBeNull());
   openPointCells();
   const editor = mountedEditor(view.container);
-  typeAtEnd(editor, ' More recent draft.');
-  expect(markdown(editor)).toContain('More recent draft.');
-
-  fireEvent.click(screen.getByRole('button', { name: 'plan.draftRecoveryRestore' }));
-  await waitFor(() => expect(markdown(editor)).toBe('Selected words from the old copy.'));
-  fireEvent.click(screen.getByRole('button', { name: 'plan.save' }));
-  await waitFor(() => expect(harness.server.value?.planText).toEqual({ p1: 'Selected words from the old copy.' }));
+  typeAtEnd(editor, ' More recent words.');
+  fireEvent.click(await screen.findByRole('button', { name: 'plan.save' }));
+  await waitFor(() => expect(harness.server.value?.planText).toEqual({ p1: 'Selected words from the old copy. More recent words.' }));
 });
 
 it('regression pin: keeps an explicitly applied note-plan AI replacement undoable in the mounted manual cell', async () => {
@@ -1581,16 +1504,17 @@ describe('manual deletion locks', () => {
     saveDraft(chosen, words, undefined, token);
     const view = await render();
     try {
-      fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'plan.offer.takeThis' }));
       await waitFor(() => {
         expect(mockConspectus.contentByNodeId.child).toBe(words);
         expect(readDraft(chosen)).toBeNull();
+        expect(harness.server.value?.planText).toMatchObject({ child: words });
       });
       saveDraft(independent, words, undefined, true);
       act(() => { harness.engine.setOnline(false); });
       removeChild();
       await waitFor(() => expect(screen.queryByTitle('plan.deleteSubPoint')).not.toBeInTheDocument());
-      expect(harness.server.value?.planText).toMatchObject({ child: 'Child words.' });
+      expect(harness.server.value?.planText).toMatchObject({ child: words });
       await act(async () => { harness.engine.setOnline(true); await harness.engine.retry(); });
       await waitFor(() => expect(harness.server.value?.planText).toMatchObject({ p1: 'Opening.\n\n' + words, child: '' }));
       expect(readDraft(independent)?.value).toBe(words);
@@ -2067,29 +1991,29 @@ describe('manual deletion locks', () => {
     expect((harness.server.value?.outline as Sermon['outline'])!.introduction).toEqual([]);
   });
 
-  it.each(['p1', 'other'])('holds draft restore only when it targets a busy cell: %s', async nodeId => {
-    saveDraft(draftKey('user-1', 'sermon-1', `plan:${nodeId}`, 'first'), 'First draft.', undefined, false, 1);
-    saveDraft(draftKey('user-1', 'sermon-1', `plan:${nodeId}`, 'second'), 'Second draft.', undefined, false, 2);
+  it('takes a waiting text into its point while the change of another point is on its way', async () => {
+    saveDraft(draftKey('user-1', 'sermon-1', 'plan:other', 'first'), 'Waiting words.', undefined, false, 1);
     await render();
-    fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
-    const restore = await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' });
+    const take = await screen.findByRole('button', { name: 'plan.offer.takeThis' });
     const gate = deferred();
     mockBeforePlanTextWrite = () => gate.promise;
     removeChild();
-    if (nodeId === 'p1') {
-      expect(restore).toBeDisabled();
-      expect(screen.getAllByTitle('plan.save')[0]).toBeDisabled();
-      fireEvent.click(restore);
-      expect(mockConspectus.contentByNodeId.p1).toBe('First draft.');
-    } else {
-      expect(restore).toBeEnabled();
-      fireEvent.click(restore);
-      await waitFor(() => expect(mockConspectus.contentByNodeId.other).toBe('Second draft.'));
-    }
+    fireEvent.click(take);
+    await waitFor(() => expect(mockConspectus.contentByNodeId.other).toBe('Waiting words.'));
     await act(async () => { gate.resolve(); });
     await waitFor(() => expect(screen.queryByTitle('plan.deleteSubPoint')).not.toBeInTheDocument());
-    if (nodeId === 'p1') expect(restore).toBeEnabled();
-    else expect(mockConspectus.contentByNodeId.other).toBe('Second draft.');
+    expect(mockConspectus.contentByNodeId.other).toBe('Waiting words.');
+  });
+
+  it('lays no text over a sub-point while its words are moving into its point', async () => {
+    await render();
+    const gate = deferred();
+    mockBeforePlanTextWrite = () => gate.promise;
+    removeChild();
+    await waitFor(() => expect(mockConspectus.busyNodeIds.has('child')).toBe(true));
+    expect(mockConspectus.applyProposal({ child: 'Waiting words.' }, { child: 'Child words.' })).toBeNull();
+    await act(async () => { gate.resolve(); });
+    await waitFor(() => expect(screen.queryByTitle('plan.deleteSubPoint')).not.toBeInTheDocument());
   });
 
   it('locks a deleted point and all its children until a refused outline write finishes', async () => {

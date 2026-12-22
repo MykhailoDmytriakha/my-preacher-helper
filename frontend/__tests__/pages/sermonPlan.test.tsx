@@ -1,10 +1,9 @@
 import { writeForeignEvidence } from '@test-utils/foreignContentEvidence';
 import * as foreignContent from '@/components/ui/foreignContent';
 import { deferred } from '@test-utils/deferred';
-import { markdown, mountedEditor, typeAtEnd, undo } from '@test-utils/richMarkdownHistory';
+import { markdown, mountedEditor, typeAtEnd } from '@test-utils/richMarkdownHistory';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { toast } from 'sonner';
 
@@ -402,6 +401,11 @@ async function findIntroRegenerate(openingText = 'Generated Intro Content') {
   await waitFor(() => expect(generate).toBeEnabled());
   return generate;
 }
+
+/** The text of a point that is not in the plan yet: the comparison in the place of the point's own text. */
+const findOffer = async (section = 'introduction') =>
+  within(await screen.findByTestId(`plan-${section}-right-section`)).findByTestId('plan-point-offer');
+const take = async (section?: string) => { fireEvent.click(within(await findOffer(section)).getByRole('button', { name: 'plan.offer.takeNew' })); };
 
 const storedPlanText = () => (harness.server.value?.planText ?? {}) as Record<string, string>;
 const storedThoughts = () => (harness.server.value?.thoughts ?? []) as Array<{ id: string; text: string; keyFragments?: string[] }>;
@@ -854,24 +858,70 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     expect(storedPlanText()['intro-p1']).toBe('Rewritten on the phone');
   });
 
-  it('updates local plan state when generate request succeeds', async () => {
+  it('shows the new text in its point against the saved one and changes nothing until he answers', async () => {
     renderWithQueryClient(<SermonPlanPage />);
     fireEvent.click(await findIntroRegenerate());
 
-    await waitFor(() => {
-      expect(mockToast.success).toHaveBeenCalledWith('Content generated');
-    });
-
-    expect(screen.getAllByText('Mock Generated Content').length).toBeGreaterThan(0);
-    const deviceCopies = await harness.checkpoints.listRecoverable('test-user', resource);
-    expect(deviceCopies.some(({ record }) => record.checkpoint.planCellDrafts?.['intro-p1']?.text === 'Mock Generated Content')).toBe(true);
+    const offer = await findOffer();
+    expect(offer).toHaveAccessibleName('plan.offer.aiTitle');
+    expect(Array.from(offer.querySelectorAll('del'), row => row.textContent)).toEqual(['−Generated Intro Content']);
+    expect(Array.from(offer.querySelectorAll('ins'), row => row.textContent)).toEqual(['+Mock Generated Content']);
+    expect(mockToast.success).toHaveBeenCalledWith('plan.offer.ready');
     expect(storedPlanText()['intro-p1']).not.toBe('Mock Generated Content');
-    const previewSurfaces = screen.getAllByTestId('plan-point-preview-surface');
-    expect(previewSurfaces[0]).toHaveClass('overflow-visible');
-    expect(previewSurfaces[0]).toHaveClass('bg-gray-50/70');
+    // One place for the text and one for the answer: the point's own Save and pencil wait for it.
+    const intro = within(screen.getByTestId('plan-introduction-right-section'));
+    expect(intro.queryByTitle('Save')).not.toBeInTheDocument();
+    expect(intro.queryByTitle('Edit Mode')).not.toBeInTheDocument();
+    // The rest of the plan is not held.
+    const main = within(screen.getByTestId('plan-main-right-section'));
+    expect(main.getByTitle('Edit Mode')).toBeEnabled();
+    expect(screen.getAllByTestId('plan-point-preview-surface')[0]).toHaveClass('overflow-visible', 'bg-gray-50/70');
   });
 
-  it('retains the complete generated result until the engine has verified its device copy', async () => {
+  it('puts the new text into the plan and saves it with one press', async () => {
+    renderWithQueryClient(<SermonPlanPage />);
+    fireEvent.click(await findIntroRegenerate());
+    await take();
+
+    await waitFor(() => expect(storedPlanText()['intro-p1']).toBe('Mock Generated Content'));
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith('Point saved'));
+    expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument();
+    const intro = within(screen.getByTestId('plan-introduction-right-section'));
+    expect(intro.getByText('Mock Generated Content')).toBeInTheDocument();
+    await waitFor(() => expect(intro.getByTitle('Save')).toBeDisabled());
+    expect(readDraft(planPointResultKey('test-user', resource.id, 'intro-p1'))).toBeNull();
+  });
+
+  it('keeps the saved text with one press and does not offer the declined one again', async () => {
+    const view = renderWithQueryClient(<SermonPlanPage />);
+    fireEvent.click(await findIntroRegenerate());
+    fireEvent.click(within(await findOffer()).getByRole('button', { name: 'plan.offer.keepOld' }));
+
+    // An answer of the AI can be asked for again: no second question about it.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument());
+    expect(readDraft(planPointResultKey('test-user', resource.id, 'intro-p1'))).toBeNull();
+    view.unmount();
+    const reopened = renderWithQueryClient(<SermonPlanPage />);
+    await findIntroRegenerate();
+    expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mock Generated Content')).not.toBeInTheDocument();
+    reopened.unmount();
+  });
+
+  it('fills an empty point at once and saves it: there is nothing to compare with', async () => {
+    openSermon({ ...defaultSermon(), planText: { 'intro-p1': '', 'main-p1': 'Main words' }, plan: undefined });
+    renderWithQueryClient(<SermonPlanPage />);
+    const card = within(await screen.findByTestId('plan-introduction-left-section'));
+    await screen.findByText('Main words');
+    fireEvent.click(await card.findByTitle('Generate'));
+
+    await waitFor(() => expect(storedPlanText()['intro-p1']).toBe('Mock Generated Content'));
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith('Content generated'));
+    expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument();
+  });
+
+  it('keeps the answer until the engine has verified its device copy', async () => {
     const content = 'Mock Generated Content';
     const key = planPointResultKey('test-user', resource.id, 'intro-p1');
     const started = deferred();
@@ -887,18 +937,16 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     const view = renderWithQueryClient(<SermonPlanPage />);
     try {
       fireEvent.click(await findIntroRegenerate());
+      await take();
       await act(async () => { await started.promise; });
 
       expect(readDraft(key)?.value).toMatchObject({ kind: 'ready', content });
-      expect((await harness.checkpoints.listRecoverable('test-user', resource)).some(({ record }) =>
-        record.checkpoint.planCellDrafts?.['intro-p1']?.text === content)).toBe(false);
-      expect(mockToast.success).not.toHaveBeenCalledWith('Content generated');
+      expect(mockToast.success).not.toHaveBeenCalledWith('Point saved');
 
       await act(async () => { release.resolve(); });
-      await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith('Content generated'));
-      expect(readDraft(key)).toBeNull();
-      expect((await harness.checkpoints.listRecoverable('test-user', resource)).some(({ record }) =>
-        record.checkpoint.planCellDrafts?.['intro-p1']?.text === content)).toBe(true);
+      await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith('Point saved'));
+      await waitFor(() => expect(readDraft(key)).toBeNull());
+      expect(storedPlanText()['intro-p1']).toBe(content);
     } finally {
       release.resolve();
       view.unmount();
@@ -923,10 +971,10 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     });
     const view = renderWithQueryClient(<SermonPlanPage />);
     try {
-      const card = await screen.findByRole('region', { name: 'plan.pointResultTitle' });
       await waitFor(() => expect(checks).toEqual(['1']));
-      expect(within(card).getByRole('status')).toHaveTextContent('plan.pointResultWaiting');
-      expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+      const line = await within(screen.getByTestId('plan-main-right-section')).findByRole('status');
+      expect(line).toHaveTextContent('plan.pointResultWaiting');
+      expect(within(line).queryByRole('button')).not.toBeInTheDocument();
       const left = screen.getByTestId('plan-main-left-section');
       expect(within(left).getByRole('button', { name: 'Generating...' })).toHaveAttribute('aria-busy', 'true');
       const main = screen.getByTestId('plan-main-right-section');
@@ -939,8 +987,10 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     }
   });
 
-  it('uses the stored generation as the only recovery copy when IndexedDB refuses the handoff', async () => {
+  it('keeps offering the new text when IndexedDB refuses to take it into the plan', async () => {
     const content = 'Mock Generated Content';
+    const earlier = 'Paragraph already in the plan.';
+    openSermon({ ...defaultSermon(), planText: { 'intro-p1': earlier } });
     const resultKey = planPointResultKey('test-user', resource.id, 'intro-p1');
     const cellCopies = () => findDraftCopies('test-user', resource.id, 'plan:intro-p1');
     const put = harness.checkpoints.put;
@@ -950,39 +1000,19 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     });
     const view = renderWithQueryClient(<SermonPlanPage />);
     try {
-      fireEvent.click(await findIntroRegenerate());
-      await waitFor(() => expect(mockToast.info).toHaveBeenCalledWith('draftStorage.title'));
+      fireEvent.click(await findIntroRegenerate(earlier));
+      await take();
+      await waitFor(() => expect(mockToast.error).toHaveBeenCalled());
 
       expect(readDraft(resultKey)?.value).toMatchObject({ kind: 'ready', content });
       expect(cellCopies()).toEqual([]);
-      expect(mockToast.success).not.toHaveBeenCalledWith('Content generated');
-      expect(storedPlanText()['intro-p1']).not.toBe(content);
-    } finally {
-      view.unmount();
-      storage.mockRestore();
-    }
-  });
+      expect(mockToast.success).not.toHaveBeenCalledWith('Point saved');
+      expect(storedPlanText()['intro-p1']).toBe(earlier);
 
-  it('does not recover a declined generation after IndexedDB refused to take it into the plan', async () => {
-    const content = 'Mock Generated Content';
-    const earlier = 'Paragraph already in the plan.';
-    openSermon({ ...defaultSermon(), planText: { 'intro-p1': earlier } });
-    const resultKey = planPointResultKey('test-user', resource.id, 'intro-p1');
-    const put = harness.checkpoints.put;
-    const storage = jest.spyOn(harness.checkpoints, 'put').mockImplementation(async record => {
-      if (record.checkpoint.planCellDrafts?.['intro-p1']?.text === content) throw new Error('IndexedDB refused the draft');
-      await put(record);
-    });
-    const view = renderWithQueryClient(<SermonPlanPage />);
-    try {
-      fireEvent.click(await findIntroRegenerate(earlier));
-      await waitFor(() => expect(mockToast.info).toHaveBeenCalledWith('draftStorage.title'));
-      expect(readDraft(resultKey)?.value).toMatchObject({ kind: 'ready', content });
-
-      fireEvent.click(screen.getByRole('button', { name: 'plan.pointResultDismiss' }));
-      expect(readDraft(resultKey)).toBeNull();
+      fireEvent.click(within(await findOffer()).getByRole('button', { name: 'plan.offer.keepOld' }));
+      await waitFor(() => expect(readDraft(resultKey)).toBeNull());
       fireEvent(window, new Event('pagehide'));
-      expect(findDraftCopies('test-user', resource.id, 'plan:intro-p1')).toEqual([]);
+      expect(cellCopies()).toEqual([]);
       view.unmount();
       const reopened = renderWithQueryClient(<SermonPlanPage />);
       await screen.findByText(earlier);
@@ -995,61 +1025,43 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     }
   });
 
-  it.each(['in a sibling while writing', 'in the same cell after refusal'] as const)(
-    'keeps manual words beside a refused generation (%s)', async scenario => {
-      mockRealEditor = true;
-      const content = 'Mock Generated Content';
-      const earlier = 'Paragraph already in the plan.';
-      openSermon({ ...defaultSermon(), planText: { 'intro-p1': earlier } });
-      const held = deferred();
-      const release = deferred();
-      const put = harness.checkpoints.put;
-      const storage = jest.spyOn(harness.checkpoints, 'put').mockImplementation(async record => {
-        if (record.checkpoint.planCellDrafts?.['intro-p1']?.text === content) {
-          held.resolve();
-          await release.promise;
-          throw new Error('IndexedDB refused the generated draft');
-        }
-        await put(record);
+  it('leaves the point open while the AI writes: his words stay, and the new text says in a line that it is here', async () => {
+    mockRealEditor = true;
+    const answer = deferred<Response>();
+    const previousFetch = global.fetch;
+    global.fetch = jest.fn((input, options) => String(input).includes('outlinePointId=')
+      ? answer.promise : previousFetch(input, options));
+    openSermon({ ...defaultSermon(), planText: { 'intro-p1': 'Opening.' } });
+    const view = renderWithQueryClient(<SermonPlanPage />);
+    try {
+      const generate = await findIntroRegenerate('Opening.');
+      const intro = screen.getByTestId('plan-introduction-right-section');
+      fireEvent.click(within(intro).getByTitle('Edit Mode'));
+      const editor = mountedEditor(intro);
+      fireEvent.click(generate);
+      expect(editor.isEditable).toBe(true);
+      typeAtEnd(editor, ' My later sentence.');
+      await act(async () => {
+        answer.resolve({ ok: true, status: 200, json: async () => ({ content: 'AI replacement.' }) } as Response);
       });
-      const view = renderWithQueryClient(<SermonPlanPage />);
-      try {
-        const inSibling = scenario === 'in a sibling while writing';
-        const generate = await findIntroRegenerate(earlier);
-        const target = screen.getByTestId(inSibling ? 'plan-main-right-section' : 'plan-introduction-right-section');
-        const nodeId = inSibling ? 'main-p1' : 'intro-p1';
-        fireEvent.click(within(target).getByTitle('Edit Mode'));
-        const editor = mountedEditor(target);
-        fireEvent.click(generate);
-        await act(async () => { await held.promise; });
-        if (inSibling) {
-          expect(editor.isEditable).toBe(true);
-          typeAtEnd(editor, ' My later sentence.');
-        }
 
-        await act(async () => { release.resolve(); });
-        await waitFor(() => expect(mockToast.info).toHaveBeenCalledWith('draftStorage.title'));
-        if (!inSibling) {
-          await waitFor(() => expect(editor.isEditable).toBe(true));
-          expect(markdown(editor)).toBe(earlier);
-          typeAtEnd(editor, ' My later sentence.');
-        }
-        const later = markdown(editor);
-        expect(later).toMatch(/My later sentence\.$/);
-        fireEvent.click(screen.getByRole('button', { name: 'plan.pointResultDismiss' }));
-        await waitFor(async () => {
-          const drafts = await harness.checkpoints.listRecoverable('test-user', resource);
-          expect(drafts.some(({ record }) => record.checkpoint.planCellDrafts?.[nodeId]?.text === later)).toBe(true);
-          expect(drafts.some(({ record }) => record.checkpoint.planCellDrafts?.['intro-p1']?.text === content)).toBe(false);
-        });
-        expect(markdown(editor)).toBe(later);
-        expect(storedPlanText()['intro-p1']).toBe(earlier);
-      } finally {
-        release.resolve();
-        view.unmount();
-        storage.mockRestore();
-        mockRealEditor = false;
-      }
+      const line = await within(intro).findByText('plan.offer.quietNew');
+      expect(mountedEditor(intro)).toBe(editor);
+      expect(markdown(editor)).toBe('Opening. My later sentence.');
+      fireEvent.click(within(line.parentElement!).getByRole('button', { name: 'plan.offer.show' }));
+      const offer = await findOffer();
+      expect(offer).toHaveTextContent('plan.offer.againstUnsaved');
+      expect(offer.querySelector('del')).toHaveTextContent('Opening. My later sentence.');
+      fireEvent.click(within(offer).getByRole('button', { name: 'plan.offer.keepOld' }));
+      await waitFor(() => expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument());
+      expect(within(intro).getByText('Opening. My later sentence.')).toBeInTheDocument();
+      expect(within(intro).getByTitle('Save')).toBeEnabled();
+      expect(storedPlanText()['intro-p1']).toBe('Opening.');
+    } finally {
+      view.unmount();
+      mockRealEditor = false;
+      global.fetch = previousFetch;
+    }
   });
 
   it('keeps multiple plan point generate loaders independent', async () => {
@@ -1504,123 +1516,22 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     expect(screen.getByTestId('export-result')).not.toHaveTextContent('> Test Verse');
   });
 
-  it('regression pin: keeps a second requested generated-plan draft replacement undoable in the mounted editor', async () => {
-    mockRealEditor = true;
+  it('offers words left on the device one at a time, the later first, and saves the one he takes', async () => {
     localStorage.clear();
-    try {
-      saveDraft(draftKey('test-user', 'test-sermon-id', 'plan:intro-p1', 'first'), 'First requested words.', undefined, false, 1);
-      saveDraft(draftKey('test-user', 'test-sermon-id', 'plan:intro-p1', 'second'), 'Second requested words.', undefined, false, 2);
-      const view = renderWithQueryClient(<SermonPlanPage />);
-      fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
-      await screen.findAllByTitle('Edit Mode');
-      fireEvent.click(screen.getAllByTitle('Edit Mode')[0]);
-      const editor = mountedEditor(view.container);
-      const before = markdown(editor);
-      fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
-      await waitFor(() => expect(markdown(editor)).not.toBe(before));
-      expect(undo(editor)).toBe(true);
-      expect(markdown(editor)).toBe(before);
-      view.unmount();
-    } finally { mockRealEditor = false; localStorage.clear(); }
-  });
-
-  it.each(['intro-p1', 'main-p1'])('holds draft restore only when it includes the generating node: %s', async (nodeId) => {
-    saveDraft(draftKey('test-user', 'test-sermon-id', `plan:${nodeId}`, 'first'), 'First draft.', undefined, false, 1);
-    saveDraft(draftKey('test-user', 'test-sermon-id', `plan:${nodeId}`, 'second'), 'Second draft.', undefined, false, 2);
-    const answer = deferred<Response>();
-    const previousFetch = global.fetch;
-    global.fetch = jest.fn((input, options) => String(input).includes('outlinePointId=')
-      ? answer.promise : previousFetch(input, options));
+    saveDraft(draftKey('test-user', 'test-sermon-id', 'plan:intro-p1', 'first'), 'First words.', undefined, false, 1);
+    saveDraft(draftKey('test-user', 'test-sermon-id', 'plan:intro-p1', 'second'), 'Second words.', undefined, false, 2);
     const view = renderWithQueryClient(<SermonPlanPage />);
     try {
-      fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
-      const restore = await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' });
-      fireEvent.click((await screen.findAllByTitle(/Generate|Regenerate/))[0]);
-      if (nodeId === 'intro-p1') {
-        expect(restore).toBeDisabled();
-        fireEvent.click(restore);
-        expect(within(screen.getByTestId('plan-introduction-right-section')).getByText('First draft.')).toBeInTheDocument();
-      } else {
-        expect(restore).toBeEnabled();
-        fireEvent.click(restore);
-        expect(await within(screen.getByTestId('plan-main-right-section')).findByText('Second draft.')).toBeInTheDocument();
-      }
-      await act(async () => {
-        answer.resolve({ ok: true, status: 200, json: async () => ({ content: 'AI replacement.' }) } as Response);
-      });
-      expect(await within(screen.getByTestId('plan-introduction-right-section')).findByText('AI replacement.')).toBeInTheDocument();
-      if (nodeId === 'intro-p1') {
-        expect(restore).toBeEnabled();
-        fireEvent.click(restore);
-        expect(await within(screen.getByTestId('plan-introduction-right-section')).findByText('Second draft.')).toBeInTheDocument();
-      } else {
-        expect(await within(screen.getByTestId('plan-main-right-section')).findByText('Second draft.')).toBeInTheDocument();
-      }
-    } finally {
-      view.unmount();
-      global.fetch = previousFetch;
-      localStorage.clear();
-    }
-  });
-
-  it.each([200, 500, 429])('locks only the generating cell until a %s response settles', async (status) => {
-    mockRealEditor = true;
-    const answer = deferred<Response>();
-    const previousFetch = global.fetch;
-    global.fetch = jest.fn((input, options) => String(input).includes('outlinePointId=')
-      ? answer.promise : previousFetch(input, options));
-    openSermon({
-      ...defaultSermon(),
-      planText: { 'intro-p1': 'Opening.', 'intro-sub': 'Child.', 'main-p1': 'Other.' },
-      outline: {
-        introduction: [{ id: 'intro-p1', text: 'Intro Point 1', subPoints: [{ id: 'intro-sub', text: 'Child point', position: 1000 }] }],
-        main: [{ id: 'main-p1', text: 'Main Point 1' }],
-        conclusion: [{ id: 'con-p1', text: 'Conclusion Point 1' }],
-      },
-    });
-    const view = renderWithQueryClient(<SermonPlanPage />);
-    try {
-      const intro = await screen.findByTestId('plan-introduction-right-section');
-      const main = screen.getByTestId('plan-main-right-section');
-      // Each cell has its own switch now: open the point's text and its sub-point's.
-      within(intro).getAllByTitle('Edit Mode').forEach(button => fireEvent.click(button));
-      fireEvent.click(within(main).getByTitle('Edit Mode'));
-      const editor = mountedEditor(intro);
-      const child = mountedEditor(intro.querySelectorAll<HTMLElement>('.tiptap')[1].parentElement!);
-      const other = mountedEditor(main);
-      expect(markdown(editor)).toBe('Opening.');
-      fireEvent.click(screen.getAllByTitle(/Generate|Regenerate/)[0]);
-
-      expect(editor.isEditable).toBe(false);
-      expect(editor.view.dom).toHaveAttribute('contenteditable', 'false');
-      act(() => { editor.view.dom.focus(); });
-      await userEvent.type(editor.view.dom, ' Typed', { skipClick: true });
-      expect(markdown(editor)).toBe('Opening.');
-      expect(within(intro).getByTitle('Save')).toBeDisabled();
-      expect(other.isEditable).toBe(true);
-      expect(child.isEditable).toBe(true);
-      typeAtEnd(other, ' Other typing');
-      typeAtEnd(child, ' Child typing');
-
-      await act(async () => {
-        answer.resolve({ ok: status === 200, status, json: async () => ({ content: 'AI replacement.' }) } as Response);
-      });
-      await waitFor(() => expect(editor.isEditable).toBe(true));
-      expect(editor.view.dom).toHaveAttribute('contenteditable', 'true');
-      expect(markdown(editor)).toBe(status === 200 ? 'AI replacement.' : 'Opening.');
-      expect(markdown(other)).toBe('Other. Other typing');
-      expect(markdown(child)).toBe('Child. Child typing');
-      expect(within(intro).getByTitle('Save')).toBeEnabled();
-      if (status === 200) {
-        expect(mountedEditor(intro)).toBe(editor);
-        expect(undo(editor)).toBe(true);
-        expect(markdown(editor)).toBe('Opening.');
-      }
-    } finally {
-      view.unmount();
-      mockRealEditor = false;
-      global.fetch = previousFetch;
-    }
+      const offer = await findOffer();
+      // Nothing says whether these words are later than the saved ones: he is asked, and told why.
+      expect(offer).toHaveAccessibleName('plan.offer.unknownTitle');
+      expect(offer).toHaveTextContent('plan.offer.unknownHint');
+      expect(screen.getAllByTestId('plan-point-offer')).toHaveLength(1);
+      const words = offer.querySelector('ins')!.textContent!.slice(1);
+      expect(screen.getByText('plan.offer.quietDevice')).toBeInTheDocument();
+      fireEvent.click(within(offer).getByRole('button', { name: 'plan.offer.takeThis' }));
+      await waitFor(() => expect(storedPlanText()['intro-p1']).toBe(words));
+    } finally { view.unmount(); localStorage.clear(); }
   });
 
   it('stores the next keystroke at the retained caret after an adjacent arrival in the generated plan', async () => {
@@ -1677,7 +1588,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     } finally { view.unmount(); mockRealEditor = false; }
   });
 
-  it('G01 keeps other-device text shown and stored when it arrives during generation', async () => {
+  it('G01 keeps other-device text shown and stored when it arrives during generation, and offers the answer against it', async () => {
     mockRealEditor = true;
     const answer = deferred<Response>();
     const previousFetch = global.fetch;
@@ -1695,9 +1606,8 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       await act(async () => {
         answer.resolve({ ok: true, status: 200, json: async () => ({ content: 'AI replacement.' }) } as Response);
       });
-      await waitFor(() => expect(editor.isEditable).toBe(true));
+      expect(await within(intro).findByText('plan.offer.quietNew')).toBeInTheDocument();
       expect(markdown(editor)).toBe('Phone words.');
-      expect(mockToast.info).toHaveBeenCalledWith('plan.generationTextChanged');
       expect(mockToast.success).not.toHaveBeenCalledWith('Content generated');
       fireEvent.click(within(intro).getByTitle('Save'));
       expect(storedPlanText()['intro-p1']).toBe('Phone words.');
@@ -1723,24 +1633,6 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       expect(mockToast.success).not.toHaveBeenCalledWith('Content generated');
     } finally { view.unmount(); global.fetch = previousFetch; }
   });
-
-  it('regression pin: keeps generated text undoable in the same mounted plan cell', async () => {
-    mockRealEditor = true;
-    try {
-      const view = renderWithQueryClient(<SermonPlanPage />);
-      const generate = await findIntroRegenerate();
-      fireEvent.click(screen.getAllByTitle('Edit Mode')[0]);
-      const editor = mountedEditor(view.container);
-      const before = markdown(editor);
-      fireEvent.click(generate);
-      await waitFor(() => expect(markdown(editor)).toBe('Mock Generated Content'));
-      expect(mountedEditor(view.container)).toBe(editor);
-      expect(undo(editor)).toBe(true);
-      expect(markdown(editor)).toBe(before);
-      view.unmount();
-    } finally { mockRealEditor = false; }
-  });
-
 });
 
 /**
