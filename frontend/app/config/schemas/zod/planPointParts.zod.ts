@@ -1,5 +1,5 @@
 /**
- * Zod schemas of a plan point built from the preacher's thoughts (v15): one shape, with the parts of the law
+ * Zod schemas of a plan point built from the preacher's thoughts (v16): one shape, with the parts of the law
  * (`utils/planLaw.ts`) that its section has. The model SORTS: it says what each place and each sentence is and cuts the
  * sentence to a line. The words of a verse are laid in from the app's Bible (`utils/planVerses.ts`); the order, the form,
  * the length and the check that nothing was passed by are the code's (`assemblePlanPoint`, `utils/planPointMarkdown.ts`).
@@ -16,18 +16,20 @@ type Names = [string, ...string[]];
 const places = <T extends Names>(uses: T, meaning: string) => z.array(z.object({
   place: z.string().describe('The place exactly as PLACES lists it, e.g. «Ион 1:3».'),
   use: z.enum(uses).describe(meaning),
-  words: z.string().nullable().describe('The KEY PHRASES of that place to print: one or several pieces of its words in PLACES, copied letter by letter, '
-    + 'in their order, joined by « … » where words are left out: one to three pieces, together at most about 20 words. Each piece whole, with its verb and every «не», «если», «но», «а» of it. Not the whole '
-    + 'place: what he leans on. Null only for a place he merely names. Never his retelling.'),
+  words: z.string().nullable().describe('The KEY WORDS of that place to print: the few words that bring the verse back at a glance, copied letter by letter from PLACES, '
+    + 'in their order: one piece of 2-7 words, or two joined by « … » when the verse turns on two; together at most about 10 words. Every «не», «если», «но» that governs the words you keep stays. '
+    + 'Never the whole verse. Null only for a place he merely names. Never his retelling.'),
 })).describe('EVERY place of PLACES, each once, in their order.');
 
 const steps = (purpose: string) => z.array(z.object({
   subPoint: z.number().int().nullable().describe('The number of the SUB-POINT this step stands under; null when there are no sub-points.'),
   thoughts: z.array(z.number().int()).describe('The numbers of the THOUGHTS that stand in this step. Every thought stands in exactly one step, whole.'),
   text: z.string().nullable().describe('The ONE place the step stands on, the one he explains in these thoughts, exactly as PLACES lists it; null when they name none.'),
-  names: z.array(z.string()).describe('THREE names for this step, the best first, each of 2-6 words COPIED from ONE sentence of its thoughts or from ONE '
-    + 'sentence of its text in PLACES: their words, their endings, their order. A statement with its subject and verb, or the thing the step is about. '
-    + 'No word that does not stand in that sentence. No number, no reference.'),
+  who: z.string().nullable().describe('The person, the people or the event of Scripture or of life this step tells of, 1-3 words as his sentences name them, in the nominative: «Иона», «семь колен». '
+    + 'Null when the step explains a word or an idea.'),
+  names: z.array(z.string()).describe('THREE names for this step, the best first, each of 2-6 words COPIED from ONE sentence of its thoughts: their words, '
+    + 'their endings, their order. It says the THOUGHT of the step: who does what, or the thing the step is about. The verse stands right under the name, so the words of the verse '
+    + 'are no name while he says anything of his own. No word that does not stand in that sentence. No number, no reference.'),
 })).describe(purpose);
 
 const lines = <T extends Names>(parts: T, meaning: string) => z.array(z.object({
@@ -36,7 +38,8 @@ const lines = <T extends Names>(parts: T, meaning: string) => z.array(z.object({
   line: z.string().describe('This very sentence with words CROSSED OUT and nothing written in: what is left keeps its words, endings and order. It keeps '
     + 'who acts and the verb, the image, both sides of a contrast, and every «не», «если», «только», «но» of the part it keeps. No reference in brackets, '
     + 'and not the words of the verse: the verse stands right above the line, the line is what he says ABOUT it.'),
-  weight: z.enum(['anchor', 'support', 'remark']).describe('anchor — he cannot preach the step without it: the image, the contrast, the sense of '
+  weight: z.enum(['core', 'anchor', 'support', 'remark']).describe('core — the ONE sentence of a thought it was told for: where it turns or what it comes to, often near its end; '
+    + 'exactly one in every thought. anchor — he cannot preach the step without it: the image, the contrast, the sense of '
     + 'the word, the deed, the point of the thought. support — it helps. remark — he only announces, connects, retells the verse that stands '
     + 'here anyway, or repeats what another line says.'),
 })).describe('EVERY sentence of the THOUGHTS in turn, none passed by; a sentence that holds two parts gives two lines.');
@@ -73,7 +76,7 @@ export type PlanPointConclusion = z.infer<typeof PlanPointConclusionSchema>;
 /** One answer as the assembler reads it, whatever the section: parts a section does not have never come. */
 export type PlanPointParts = {
   places: { place: string; use: string; words: string | null }[];
-  steps: { subPoint: number | null; thoughts: number[]; text: string | null; names: string[] }[];
-  lines: { sentence: string; part: string; line: string; weight: 'anchor' | 'support' | 'remark' }[];
+  steps: { subPoint: number | null; thoughts: number[]; text: string | null; who?: string | null; names: string[] }[];
+  lines: { sentence: string; part: string; line: string; weight: 'core' | 'anchor' | 'support' | 'remark' }[];
   keyPhrase?: string | null;
 };

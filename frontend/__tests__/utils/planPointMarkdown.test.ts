@@ -14,7 +14,7 @@ import type { PlanPart, PlanSection } from '@/utils/planLaw';
  * THE LAW OF A PLAN POINT (owner, 2026-12-20): the text leads, then the explanation, the example, the argument, the
  * application. The model only sorts; what is written here is what the code holds whatever the model answers.
  */
-type Answer = Partial<Omit<PlanPointParts, 'lines'>> & { lines: [sentence: string, part: string, line: string, weight?: 'anchor' | 'support' | 'remark'][] };
+type Answer = Partial<Omit<PlanPointParts, 'lines'>> & { lines: [sentence: string, part: string, line: string, weight?: 'core' | 'anchor' | 'support' | 'remark'][] };
 type Options = { section?: PlanSection; style?: PlanStyle; closes?: boolean; subPoints?: SubPoint[]; under?: (string | null)[]; roles?: PlanPart[][] };
 
 async function plan(thoughts: string[], answer: Answer, { section = 'main', style = 'memory', closes, subPoints, under, roles }: Options = {}) {
@@ -29,6 +29,7 @@ async function plan(thoughts: string[], answer: Answer, { section = 'main', styl
   }).content;
 }
 const step = (names: string | string[], thoughts: number[], text: string | null = null, subPoint: number | null = null) => ({ names: [names].flat(), thoughts, text, subPoint });
+const about = (who: string, names: string | string[], thoughts: number[], text: string | null = null) => ({ ...step(names, thoughts, text), who });
 const place = (name: string, use: string, words: string | null = null) => ({ place: name, use, words });
 
 const jonah = [
@@ -42,7 +43,7 @@ describe('a step: the text, then the parts in the order of the law', () => {
       lines: [['1.4', 'argument', 'Иона не хотел милости для врагов'], ['1.3', 'example', 'ребёнок под одеялом: я не вижу — и меня не видно'], ['1.2', 'explanation', 'послал на восток, а он купил билет на запад']],
     });
     expect(text).toBe([
-      '*Ион 1:3: "И встал Иона, чтобы бежать в Фарсис от лица Господня…"*',
+      '*Ион 1:3: "И встал Иона, чтобы бежать в Фарсис…"*',
       '**Объяснение:** Бог послал на восток, а он купил билет на запад',
       '**Пример:** Это как ребёнок под одеялом: раз я не вижу, и меня не видно',
       '**Аргументация:** Корень бегства в том, что Иона не хотел милости для врагов',
@@ -101,7 +102,7 @@ describe('a long point is split by its key texts', () => {
 
   it('gives each key text a numbered step with a name in his words, its verse and its parts inside', async () => {
     const text = await plan(thoughts.slice(0, 2), { places: places.slice(0, 3), steps: [step(['Аполлос ждёт удобства', 'Аполлос обещал прийти, когда будет удобно'], [1], '1Кор 16:12'), step('Он искренне переживает о деле', [2], 'Кол 4:13')], lines: lines.slice(0, 3) });
-    expect(text).toContain('1. **Аполлос обещал прийти, когда будет удобно**\n\n   *1Кор 16:12: "…но он никак не хотел идти ныне, а придет, когда ему будет удобно."*');
+    expect(text).toContain('1. **Аполлос обещал прийти, когда будет удобно**\n\n   *1Кор 16:12: "…никак не хотел идти ныне, а придет, когда ему будет удобно."*');
     expect(text.match(/Аполлос обещал прийти/g)).toHaveLength(1);
     expect(text).toContain('2. **Он искренне переживает о деле**\n\n   *Кол 4:13:');
     // The other place of the thought serves the key text as its argument, beside the words that bring it in.
@@ -111,7 +112,7 @@ describe('a long point is split by its key texts', () => {
   it('keeps a story told for the thought before it as an example there, with its verse — not as a step', async () => {
     const text = await plan(thoughts, { places, steps: [step('Аполлос ждёт удобства', [1], '1Кор 16:12'), step('Епафрас переживает', [2], 'Кол 4:13'), step('Колена не идут', [3], 'И.Нав 18:3')], lines });
     expect(text).not.toContain('3. ');
-    expect(text).toContain('   **Пример:** Семь колен не шли за своей землёй, хотя Бог всё приготовил — *И.Нав 18:3: "…долго ли вы будете нерадеть о том');
+    expect(text).toContain('   **Пример:** Семь колен не шли за своей землёй, хотя Бог всё приготовил — *И.Нав 18:3: "…долго ли вы будете нерадеть…"*');
   });
 
   it('never splits one thought between steps, whatever the answer does with it', async () => {
@@ -306,23 +307,23 @@ describe('what the third review proved (2026-12-20)', () => {
     expect(text).toBe('**Объяснение:** Зачем мы слушаем Его голос?');
   });
 
-  it('gives each step a name of his words or of its verse, never of the answer', async () => {
+  it('gives each step a name of his words, never of the answer', async () => {
     const text = await plan(['Никакой слуга не может служить двум господам (Лк. 16:13).', 'Любовь охладевает постепенно (Мф. 24:12).'], {
       places: [place('Лк 16:13', 'explained', 'Не можете служить Богу и маммоне'), place('Мф 24:12', 'explained', 'во многих охладеет любовь')],
       steps: [step(['Слуга выбирает своего господина', 'Не можете служить Богу'], [1], 'Лк 16:13'), step(['Маммона крадет служение', 'Любовь охладела', 'Любовь охладеет'], [2], 'Мф 24:12')],
       lines: [['1.1', 'explanation', 'слуга не может служить двум господам'], ['2.1', 'explanation', 'любовь охладевает постепенно']],
     });
-    expect(Array.from(text.matchAll(/^\d\. (.+)$/gm), ([, name]) => name)).toEqual(['**Не можете служить Богу и маммоне**', '**Любовь охладеет**']);
+    expect(Array.from(text.matchAll(/^\d\. (.+)$/gm), ([, name]) => name)).toEqual(['**Никакой слуга не может служить двум господам**', '**Любовь охладевает постепенно**']);
   });
 
-  it('does not take for a name the only line of a step: under it would stand the verse alone', async () => {
+  it('names a step by the only thing he says there, and does not say it again under the verse (the owner chose it on 2026-12-21)', async () => {
     const text = await plan(['Любовь охладевает постепенно (Мф. 24:12).', 'Тимофей искал угодного Христу (Флп. 2:21).'], {
       places: [place('Мф 24:12', 'explained', 'во многих охладеет любовь'), place('Флп 2:21', 'explained')],
       steps: [step('Любовь охладела', [1], 'Мф 24:12'), step(['Тимофей искал угодного Христу', 'Все ищут своего'], [2], 'Флп 2:21')],
       lines: [['1.1', 'explanation', 'любовь охладевает постепенно'], ['2.1', 'explanation', 'Тимофей искал угодного Христу']],
     });
-    expect(text).toContain('2. **Все ищут своего**');
-    expect(text).toContain('**Объяснение:** Тимофей искал угодного Христу');
+    expect(text).toContain('2. **Тимофей искал угодного Христу**\n\n   *Флп 2:21:');
+    expect(text.match(/Тимофей искал/g)).toHaveLength(1);
   });
 
   it('keeps apart one place read in two Bibles', async () => {
@@ -351,11 +352,11 @@ describe('what the fourth review proved (2026-12-20)', () => {
     for (const words of ['любовь не завидует', 'все переносит']) expect(text.toLowerCase()).toContain(words);
   });
 
-  it('prints a short verse whole, whatever part of it the answer named', async () => {
+  it('prints of a verse only the key words the answer named', async () => {
     const text = await plan(['Евангелие предупреждает: «по причине умножения беззакония, во многих охладеет любовь» (Мф. 24:12).'], {
       places: [place('Мф 24:12', 'explained', 'во многих охладеет любовь')], steps: [step('', [1], 'Мф 24:12')], lines: [],
     });
-    expect(text).toBe('*Мф 24:12: "…и, по причине умножения беззакония, во многих охладеет любовь…"*');
+    expect(text).toBe('*Мф 24:12: "…во многих охладеет любовь…"*');
   });
 
   const subPoints = [{ id: 'a', text: 'Прощение', position: 1 }, { id: 'b', text: 'Прощение', position: 2 }];
@@ -410,7 +411,7 @@ describe('a long sentence of his cut to one glance (seen on the screen, 2026-12-
       places: [place('Исх 4:13', 'explained', 'пошли другого')], steps: [step('Другой просит', [1], 'Исх 4:13')],
       lines: [['1.1', 'explanation', 'Моисей уклоняется от призвания'], ['1.2', 'bridge', 'почему так происходит между людьми?']],
     }, { section: 'introduction' });
-    expect(text).toBe('*Исх 4:13: "Моисей сказал: Господи! пошли другого, кого можешь послать."*\n\n**Подводка:** Почему так происходит между людьми?');
+    expect(text).toBe('*Исх 4:13: "Моисей сказал: Господи! пошли другого…"*\n\n**Подводка:** Почему так происходит между людьми?');
   });
 
   it('does not make a lead-in of a sentence left without its verse', async () => {
@@ -435,7 +436,7 @@ describe('a sentence that brings a verse in (read by eye in the proof runs, 2026
   });
 
   it('never joins the words that bring the verse in with the words of the verse: «Евангелие охлаждает любовь»', async () => {
-    expect(await run('Евангелие охлаждает любовь')).toBe('*Мф 24:12: "…и, по причине умножения беззакония, во многих охладеет любовь…"*\n\n**Объяснение:** Любовь остывает незаметно для нас самих');
+    expect(await run('Евангелие охлаждает любовь')).toBe('*Мф 24:12: "…во многих охладеет любовь…"*\n\n**Объяснение:** Любовь остывает незаметно для нас самих');
   });
 
   it('gives no line to a long way in when the answer took its line from the verse', async () => {
@@ -458,7 +459,7 @@ describe('thoughts without any Scripture', () => {
       lines: [['1.1', 'example', 'пока вода из крана идёт, мы её не замечаем'], ['2.1', 'example', 'радовался дивану, пока не сходил к соседу']],
     });
     expect(text).toBe([
-      '1. **Мы привыкаем**', '   **Пример:** Мы привыкаем: пока вода из крана идёт, мы её не замечаем',
+      '1. **Мы привыкаем**', '   **Пример:** Пока вода из крана идёт, мы её не замечаем',
       '2. **Мы сравниваем**', '   **Пример:** Радовался дивану, пока не сходил к соседу',
     ].join('\n\n'));
   });
@@ -628,5 +629,149 @@ describe('a kept answer', () => {
 
   it('refuses a value it cannot read instead of showing an empty plan', () => {
     expect(() => storedPlanPoint({ something: 'else' })).toThrow('cannot be read');
+  });
+});
+
+describe('a squeeze of the thought (the owner, 2026-12-21: «мне нужны только выжимки ключевых слов»)', () => {
+  const sons = [
+    'Один сын послушен внешне. Сын работает на поле каждый день. Он исполняет долг по принуждению.',
+    'Другой сын ушёл из дома. Он вернулся с раскаянием. Господь Иисус показывает третьего сына: Он сказал и пошёл.',
+  ];
+  const lines = (weight: 'core' | 'anchor'): Answer['lines'] => [
+    ['1.1', 'explanation', 'один сын послушен внешне'], ['1.2', 'explanation', 'сын работает на поле каждый день'], ['1.3', 'explanation', 'он исполняет долг по принуждению'],
+    ['2.1', 'explanation', 'другой сын ушёл из дома'], ['2.3', 'explanation', 'Господь Иисус показывает третьего сына: Он сказал и пошёл', weight],
+  ];
+
+  it('keeps the sentence a thought was told for, however many lines stand before it: «Он сказал и пошёл»', async () => {
+    const text = await plan(sons, { steps: [step('', [1, 2])], lines: lines('core') }, { section: 'introduction' });
+    expect(text).toContain('Он сказал и пошёл');
+    expect(text.match(/^- /gm)?.length ?? 0).toBeLessThanOrEqual(3);
+  });
+
+  it('gives the lines of a part to each thought in turn, not all of them to the first', async () => {
+    const text = await plan(sons, { steps: [step('Сын послушен внешне', [1, 2])], lines: lines('anchor') });
+    expect(text).toContain('Один сын послушен внешне');
+    expect(text).toContain('Другой сын ушёл из дома');
+    expect(text).not.toContain('на поле');
+  });
+
+  it('takes for the point of a thought the sentence «именно в этом» speaks of', async () => {
+    const text = await plan(['Иисус показывает третьего сына: Он сказал и пошёл. Именно в этом заключается Его послушание.', 'Мы же обещаем и не идём.'], {
+      steps: [step('', [1, 2])], lines: [['1.1', 'explanation', 'Иисус показывает третьего сына: Он сказал и пошёл'], ['1.2', 'explanation', 'именно в этом заключается Его послушание', 'core'], ['2.1', 'explanation', 'мы обещаем и не идём', 'core']],
+    });
+    expect(text).toContain('Он сказал и пошёл');
+    expect(text).not.toContain('Именно в этом');
+  });
+
+  const people = [
+    'Апостол Павел свидетельствует об Епафрасе, что тот имеет великую ревность (Кол. 4:13). Человек, в котором горит ревность, не остаётся безучастным: он переживает о деле Божьем.',
+    'Народ приносил дары на скинию (Исх. 25:2). Бог желал видеть не вынужденное исполнение повинности, а искреннее усердие.',
+  ];
+  const named = async (first: ReturnType<typeof step>, second: ReturnType<typeof step>) => (await plan(people, {
+    places: [place('Кол 4:13', 'explained', 'имеет великую ревность и заботу'), place('Исх 25:2', 'explained', 'у которого будет усердие')], steps: [first, second],
+    lines: [['1.1', 'explanation', 'Павел свидетельствует об Епафрасе', 'remark'], ['1.2', 'explanation', 'человек, в котором горит ревность, не остаётся безучастным', 'core'], ['2.2', 'argument', 'Бог желал видеть искреннее усердие', 'core']],
+  })).match(/^\d\. .+$/gm);
+
+  it('names a step by his thought and says of whom it is: «Епафрас: человек, в котором горит ревность»', async () => {
+    expect(await named(about('Епафрас', 'человек, в котором горит ревность', [1], 'Кол 4:13'), about('Народ', 'Бог желал видеть искреннее усердие', [2], 'Исх 25:2'))).toEqual([
+      '1. **Епафрас: человек, в котором горит ревность**',
+      // «Народ» says no more than the verse does, and what God did not wish for is left out with its «не».
+      '2. **Бог желал видеть искреннее усердие**',
+    ]);
+  });
+
+  it('writes over a step nobody he did not name himself', async () => {
+    expect((await named(about('Тимофей', 'человек, в котором горит ревность', [1], 'Кол 4:13'), step('Бог желал видеть искреннее усердие', [2], 'Исх 25:2')))?.[0]).toBe('1. **Человек, в котором горит ревность**');
+  });
+
+  it('never says of one what he said of another: «Лаодикийской церкви Господь призывает»', async () => {
+    const text = await plan(['В послании к Ефесской церкви звучит упрёк (Откр. 2:4). В обращении к Лаодикийской церкви Господь призывает к покаянию.', 'Забота о земном отягчает сердце (Лк. 16:13).'], {
+      places: [place('Откр 2:4', 'explained', 'оставил первую любовь'), place('Лк 16:13', 'explained', 'Не можете служить Богу и маммоне')],
+      steps: [about('Ефесская церковь', 'Господь призывает к покаянию', [1], 'Откр 2:4'), step('Забота о земном отягчает сердце', [2], 'Лк 16:13')],
+      lines: [['1.1', 'explanation', 'в послании к Ефесской церкви звучит упрёк', 'remark'], ['1.2', 'explanation', 'Господь призывает к покаянию', 'core'], ['2.1', 'argument', 'забота о земном отягчает сердце', 'core']],
+    });
+    expect(text).toContain('1. **Господь призывает к покаянию**');
+  });
+
+  it('never says of one what another did, though his name opens the sentence: «Пётр проявил милосердие» is not of Jonah', async () => {
+    const text = await plan(['Павел рассказал, как Иона убежал. Пётр проявил великое милосердие. Люди сразу это увидели.', 'Люди увидели свет надежды.'], {
+      places: [], steps: [about('Иона', 'Пётр проявил великое милосердие', [1]), step('Свет надежды', [2])],
+      lines: [['1.2', 'explanation', 'Пётр проявил великое милосердие', 'core'], ['1.3', 'argument', 'люди сразу это увидели'], ['2.1', 'explanation', 'люди увидели свет надежды', 'core']],
+    });
+    expect(text).not.toContain('Иона:');
+  });
+
+  it('keeps the sentence a thought was told for, however short it is before its quotation', async () => {
+    const text = await plan(['Для нас важны все три качества: «Любовь долготерпит, милосердствует, любовь не завидует» (1 Кор. 13:4).'], {
+      places: [place('1Кор 13:4', 'explained', 'Любовь долготерпит')], steps: [step('', [1], '1Кор 13:4')],
+      lines: [['1.1', 'explanation', 'для нас важны все три качества', 'core']],
+    });
+    expect(text).toContain('Для нас важны все три качества');
+  });
+
+  it('does not say under a name what the name has said: «В этом проявляется начало духовного охлаждения»', async () => {
+    const text = await plan(['Ты оставил первую любовь твою (Откр. 2:4). В этом проявляется начало духовного охлаждения. Верующему не всё равно.', 'Забота о земном отягчает сердце (Лк. 16:13).'], {
+      places: [place('Откр 2:4', 'explained', 'оставил первую любовь'), place('Лк 16:13', 'explained', 'Не можете служить Богу и маммоне')],
+      steps: [step('Начало духовного охлаждения', [1], 'Откр 2:4'), step('Забота о земном отягчает сердце', [2], 'Лк 16:13')],
+      lines: [['1.2', 'explanation', 'в этом проявляется начало духовного охлаждения', 'core'], ['1.3', 'application', 'верующему не всё равно'], ['2.1', 'argument', 'забота о земном отягчает сердце', 'core']],
+    });
+    expect(text).toContain('**Начало духовного охлаждения**');
+    expect(text).not.toContain('В этом проявляется');
+    expect(text).toContain('Верующему не всё равно');
+  });
+
+  it('keeps another thought that says something else of the same things: a verb is what it says', async () => {
+    const said = async (second: string) => plan(['Бог слышит молитву грешника.', second, 'Молитва учит нас ждать.'], {
+      steps: [step('Бог слышит молитву грешника', [1, 2]), step('Молитва учит нас ждать', [3])],
+      lines: [['1.1', 'explanation', 'Бог слышит молитву грешника', 'core'], ['2.1', 'explanation', second.slice(0, -1), 'core'], ['3.1', 'explanation', 'Молитва учит нас ждать', 'core']],
+    });
+    expect(await said('Бог принимает молитву грешника.')).toContain('Бог принимает молитву грешника');
+    expect(await said('Молитву слышит грешника Бог.')).toContain('Молитву слышит грешника Бог');
+  });
+
+  it('keeps a condition a condition under the name it was cut from', async () => {
+    const text = await plan(['Прощение проверяется втайне: когда нас никто не видит.', 'Молитва учит нас ждать.'], {
+      steps: [step('Прощение проверяется втайне', [1]), step('Молитва учит нас ждать', [2])],
+      lines: [['1.1', 'explanation', 'Прощение проверяется втайне: когда нас никто не видит', 'core'], ['2.1', 'explanation', 'Молитва учит нас ждать', 'core']],
+    });
+    expect(text.toLowerCase()).toContain('когда нас никто не видит');
+  });
+
+  it('does not put one man over what another did, an aside between the other and his verb', async () => {
+    const text = await plan(['Пётр увидел Иоанна у лодки. Павел, несмотря на усталость, пошёл к братьям.', 'Молитва учит нас ждать.'], {
+      steps: [about('Иоанн', 'пошёл к братьям', [1]), step('Молитва учит нас ждать', [2])],
+      lines: [['1.1', 'explanation', 'Пётр увидел Иоанна у лодки', 'support'], ['1.2', 'explanation', 'Павел пошёл к братьям', 'core'], ['2.1', 'explanation', 'Молитва учит нас ждать', 'core']],
+    });
+    expect(text).not.toContain('Иоанн:');
+  });
+
+  it('prints all of a short quotation his line leans on, not the first of its three', async () => {
+    const text = await plan(['Для нас важны все три качества: «Любовь долготерпит, милосердствует, любовь не завидует» (1 Кор. 13:4).'], {
+      places: [place('1Кор 13:4', 'explained', 'Любовь долготерпит')], steps: [step([], [1], '1Кор 13:4')],
+      lines: [['1.1', 'explanation', 'Для нас важны все три качества', 'core']],
+    });
+    expect(text).toContain('любовь не завидует');
+    expect(text.match(/долготерпит/gu)).toHaveLength(1);
+  });
+
+  it('prints the few words he quotes of a place, not others of it, where his line does not stand', async () => {
+    const text = await plan(['Возможно, здесь подразумевается «царственное священство», о котором писал апостол Петр (1 Пет. 2:9). Писание подчёркивает, что этот народ ревностный.'], {
+      places: [place('1Пет 2:9', 'beside', 'народ святой')], steps: [step('', [1])], lines: [['1.2', 'explanation', 'этот народ ревностный', 'core']],
+    });
+    expect(text).toContain('царственное священство');
+    expect(text).not.toContain('народ святой');
+  });
+
+  it('takes no name from the verse, which stands right under it, while he says anything of his own', async () => {
+    const text = await plan([
+      'Христос сказал: «Никакой слуга не может служить двум господам» (Лк. 16:13). Забота о земном отягчает сердце.', 'Епафрас болел за своих братьев (Кол. 4:13).'], {
+      places: [place('Лк 16:13', 'explained', 'Не можете служить Богу и маммоне'), place('Кол 4:13', 'explained', 'имеет великую ревность')],
+      steps: [step(['никакой слуга не может служить двум господам', 'забота о земном отягчает сердце'], [1], 'Лк 16:13'), step('Епафрас болел за братьев', [2], 'Кол 4:13')],
+      lines: [['1.2', 'argument', 'забота о земном отягчает сердце'], ['2.1', 'explanation', 'Епафрас болел за своих братьев']],
+    });
+    expect(text).toBe([
+      '1. **Забота о земном отягчает сердце**', '   *Лк 16:13: "…Не можете служить Богу и маммоне."*',
+      '2. **Епафрас болел за своих братьев**', '   *Кол 4:13: "…он имеет великую ревность…"*',
+    ].join('\n\n'));
   });
 });

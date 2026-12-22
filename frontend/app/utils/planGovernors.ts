@@ -71,17 +71,56 @@ export function standTogether(said: string, previous: string, next: string, afte
 
 /** Somebody's words in a verse: «сказал безумец в сердце своем: нет Бога». What God, the Lord, Jesus or the writer himself says stands by itself. */
 const REPORT = /(?<!\p{L})(?:сказа(?:л|ла|ли|но)|говорит|говорят|говорил[аи]?|говоря|скажет|скажут|дума(?:ет|ют|л|ли)|сказа(?:в|ла)|каже|кажуть|говорить|говорять|кажучи|думає|думають|said|saith|says?|saying|thinketh|thought)(?!\p{L})/gu;
-const HIS_WORD = /(?<!\p{L})(?:я|господь|бог|иисус|христос|дух|ісус|господь|i|lord|god|jesus)\s+(?:\p{L}+\s+)?(?:сказа\p{L}+|говор\p{L}+|скажет|каже|said|saith|says?)|(?<!\p{L})(?:сказа\p{L}+|говор\p{L}+|каже|said|saith)\s+(?:\p{L}+\s+)?(?:я|господь|бог|иисус|христос|ісус|i|lord|god|jesus)(?!\p{L})/gu;
+const HIS_WORD = /истинно,? говорю|поправді кажу|verily i say|truly i (?:say|tell)|(?<!\p{L})(?:я|господь|бог|иисус|христос|дух|ісус|господь|i|lord|god|jesus)\s+(?:\p{L}+\s+)?(?:сказа\p{L}+|говор\p{L}+|скажет|каже|said|saith|says?)|(?<!\p{L})(?:сказа\p{L}+|говор\p{L}+|каже|said|saith)\s+(?:\p{L}+\s+)?(?:я|господь|бог|иисус|христос|ісус|i|lord|god|jesus)(?!\p{L})/gu;
 const anothersWord = (text: string): boolean => (text.match(REPORT)?.length ?? 0) > (text.match(HIS_WORD)?.length ?? 0);
+/** «Так как вы сделали это одному из сих братьев Моих меньших, то сделали Мне»: a reason named first waits for what it brings. */
+const REASON_FIRST = /(?<!\p{L})(?:так как|поскольку|оскільки|inasmuch as)(?!\p{L})/u;
+/** The word that makes a question of a sentence: a phrase that has it is still seen to ask, however short it is cut. */
+const ASKS = /(?<!\p{L})(?:ли|разве|неужели|что|кто|кого|кому|как|где|куда|откуда|почему|зачем|доколе|сколько|чи|хіба|невже|що|хто|як|де|куди|чому|навіщо|доки|how|what|who|whom|where|why|when|shall|will|is|are|do|does|did|hath|have)(?!\p{L})/u;
+const REASON = /,(?=\s(?:потому,? что|тому,? що|because)\s)/gu;
+/** «…своего, а не того, что угодно Христу»: a phrase never ends on a word that waits for the next one. */
+const WAITS = /(?<!\p{L})(?:то|того|тому|тем|том|тот|та|те|тех|тих|тим|той|those|such)$/u;
 const CONDITION = /(?<!\p{L})(?:если|ежели|якщо|коли б|if|unless|except)(?!\p{L})/u;
+const PURPOSE = /,\s(?:чтобы|чтоб|дабы|ибо|потому что|щоб|бо|тому що|that ye|that you|so that|because)(?!\p{L})/u;
 /** What follows and limits or sets against: «все мне позволительно, но не все полезно». */
 /** A part that opens on the other side of a contrast: «а о другом нерадеть» answers the clause before it. */
 const OTHER_SIDE = /^[\s«"„“]*(?:но|а|однако|зато|але|проте|but|yet)(?!\p{L})/u;
 const LIMITS = /^[\s,;:—–-]*(?:но|а|однако|если|только|кроме|разве|пока|доколе|але|та не|проте|якщо|тільки|крім|хіба|but|if|unless|except|only|until)(?!\p{L})/u;
 
+/** The words as they compare, letter under letter: only then a place found in them is a place of the text. */
+const lettersAsKeys = (text: string): string => Array.from(text, (letter) => { const key = wordKey(letter); return key.length === letter.length ? key : letter.toLowerCase(); }).join('');
+
 /** Where a sentence of a verse ends: after its mark, before a capital — «Господи! пошли другого» goes on. */
 const SENTENCE_END = /[.!?…]+["»”)]*(?=\s+["«“„(]*\p{Lu}|\s*$)/gu;
 type Span = [start: number, end: number];
+/** What a condition brings is said with it when no more words than this are left in the sentence. */
+const CONSEQUENCE_WORDS = 6;
+/** «Не всякий, говорящий Мне: Господи! Господи! войдет…»: a call after a colon does not close the sentence it stands in. */
+const CALLED = /:\s*["«“„]?\p{Lu}[^.:;!?]{0,40}!$/u;
+const GOES_ON = /^\s*\p{Lu}[^.:;!?]{0,40}!["»”]?,?\s+\p{Ll}/u;
+
+function sentencesOf(text: string): Span[] {
+  const sentences: Span[] = [];
+  let opened = 0;
+  for (const match of text.matchAll(SENTENCE_END)) {
+    const end = (match.index ?? 0) + match[0].length;
+    if (CALLED.test(text.slice(opened, end)) && GOES_ON.test(text.slice(end))) continue;
+    sentences.push([opened, end]);
+    opened = end;
+  }
+  if (opened < text.length) sentences.push([opened, text.length]);
+  return sentences;
+}
+
+/** Where what limits a statement ends, when it follows at `closed`: «но не все полезно». */
+function limitAfter(text: string, closed: number, sentenceEnd: number): { limit: number; end: number } | null {
+  if (!LIMITS.test(wordKey(text.slice(closed, sentenceEnd)))) return null;
+  const stop = text.slice(closed, sentenceEnd).replace(/^[\s;]+/u, (marks) => ' '.repeat(marks.length)).indexOf(';');
+  const limit = stop < 0 ? sentenceEnd : closed + stop;
+  // «…, но преобразуйтесь обновлением ума вашего, чтобы…»: what it is for adds to the limit and does not change it.
+  const purpose = text.slice(closed + 1, limit).search(PURPOSE);
+  return { limit, end: purpose < 0 ? limit : closed + 1 + purpose };
+}
 
 /**
  * A part of a verse, widened until what is left out does not turn it round. To the left it takes in, up to the last
@@ -92,21 +131,18 @@ type Span = [start: number, end: number];
  * другом нерадеть» needs no more.
  */
 export function wholeSense(text: string, [from, to]: Span, verse = from, shown: readonly Span[] = []): Span {
-  const sentences: Span[] = [];
-  let opened = 0;
-  for (const match of text.matchAll(SENTENCE_END)) {
-    const end = (match.index ?? 0) + match[0].length;
-    sentences.push([opened, end]);
-    opened = end;
-  }
-  if (opened < text.length) sentences.push([opened, text.length]);
+  const sentences = sentencesOf(text);
   const at = (place: number) => Math.max(0, sentences.findIndex(([, end]) => place < end));
-  const edge = (place: number) => Math.max(sentences[at(place)][0], text.lastIndexOf(';', place - 1) + 1);
+  // «Не имею никого…, потому что все ищут своего»: the reason is a statement of its own, the denial before it is not its.
+  const reason = (place: number) => Array.from(text.slice(0, place).matchAll(REASON)).at(-1)?.index ?? -1;
+  const edge = (place: number) => Math.max(sentences[at(place)][0], text.lastIndexOf(';', place - 1) + 1, reason(place) + 1);
   const trimmed = (place: number) => place + (/^\s*/u.exec(text.slice(place))?.[0].length ?? 0);
 
   const unseen = (begin: number, end: number) => Array.from(text.slice(begin, end), (letter, at) => (shown.some(([a, b]) => begin + at >= a && begin + at < b) ? ' ' : letter)).join('');
-  const left = wordKey(unseen(edge(from), from));
-  let start = DENIES.test(left) || JUDGES.test(left) || CONDITION.test(left) || anothersWord(left) ? trimmed(edge(from)) : from;
+  // It is taken in from the word that governs it, not from the head of the sentence: «…не может служить двум господам».
+  const left = lettersAsKeys(unseen(edge(from), from));
+  const governor = Math.min(...[DENIES, JUDGES, CONDITION].map((word) => word.exec(left)?.index ?? Infinity));
+  let start = anothersWord(left) ? trimmed(edge(from)) : governor < Infinity ? edge(from) + governor : from;
   // «а о другом нерадеть» goes back to the clause it is set against.
   if (start === from && OTHER_SIDE.test(wordKey(text.slice(from, to)))) {
     const before = text.slice(edge(from), from).replace(/[\s,;:—–-]+$/u, '');
@@ -117,18 +153,29 @@ export function wholeSense(text: string, [from, to]: Span, verse = from, shown: 
 
   let last = at(Math.max(from, to - 1));
   let end = to;
+  // «если кто скажет вам: вот, здесь Христос» waits for «не верьте»: a short end of the sentence is said too.
+  const rest = text.slice(end, sentences[last][1]);
+  if (start < from && CONDITION.exec(left)?.index === governor && wordCount(rest) <= CONSEQUENCE_WORDS) end = sentences[last][1];
   const clauseEnd = (place: number) => { const stop = text.slice(place, sentences[last][1]).search(/[,;:—–]/u); return stop < 0 ? sentences[last][1] : place + stop; };
-  const rest = wordKey(text.slice(end, sentences[last][1]));
   // «Бога никто не видел»: the denial may come after the words it denies.
   if (DENIES.test(wordKey(text.slice(end, clauseEnd(end))))) end = clauseEnd(end);
-  if (LIMITS.test(rest)) {
-    const stop = text.slice(end, sentences[last][1]).replace(/^[\s;]+/u, (marks) => ' '.repeat(marks.length)).indexOf(';');
-    end = stop < 0 ? sentences[last][1] : end + stop;
+  if (WAITS.test(wordKey(text.slice(start, end))) && /^,\s*(?:что|кто|котор|когда|чтоб|що|хто|який|яка|яке|які|коли|that|which|who)/u.test(wordKey(text.slice(end)))) end = clauseEnd(end + 1);
+  // «…не хотел идти ныне, а придет, когда ему будет удобно»: what limits it may follow its clause, or be shown beside it.
+  const closed = clauseEnd(end);
+  const limited = limitAfter(text, closed, sentences[last][1]);
+  if (limited) {
+    // «…не хотел идти ныне, … когда ему будет удобно» without «а придет» would say that he refused to come at his ease.
+    const opens = clauseEnd(Math.min(closed + 1, sentences[last][1]));
+    if (!shown.some(([a, b]) => a < limited.limit && b > closed)) end = limited.end;
+    else if (wordCount(unseen(closed, opens)) > 1) end = opens;
   }
+  if (REASON_FIRST.test(`${left} ${wordKey(text.slice(start, end))}`)) end = Math.max(end, clauseEnd(Math.min(clauseEnd(end) + 1, sentences[last][1])));
   const asks = (index: number) => /\?["»”)]*$/u.test(text.slice(...sentences[index]));
   const own = text.slice(...sentences[at(from)]);
   for (let before = at(from) - 1; !asks(last) && !own.match(REPORT) && before >= 0 && sentences[before][0] >= verse && asks(before); before -= 1) start = trimmed(sentences[before][0]);
-  if (asks(last)) {
+  // «Долго ли вы будете нерадеть…» asks as it stands; with an answer after it, the question goes on to the answer.
+  const seenToAsk = last === sentences.length - 1 && start <= from && ASKS.test(wordKey(text.slice(start, end)).split(/\s+/u).slice(0, 3).join(' '));
+  if (asks(last) && !seenToAsk) {
     while (last + 1 < sentences.length && asks(last)) last += 1;
     end = sentences[last][1];
   }

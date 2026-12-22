@@ -1,9 +1,9 @@
-import { cutLine, hangsOnQuote, nameFrom, NAME_WORDS, onlySays } from '@/utils/planCut';
+import { cutLine, hangsOnQuote, isIdle, isKnownName, isPerson, nameFrom, NAME_WORDS, onlySays, subjectAhead } from '@/utils/planCut';
 import { judges } from '@/utils/planGovernors';
 import { STEP_PARTS, type PlanPart, type PlanSection } from '@/utils/planLaw';
 import { saidWhole, sayingsIn, type PlanSaying, type PlanSentence } from '@/utils/planThoughts';
 import { placeLabelsIn, withoutPlaces, type PlanVerseWriter } from '@/utils/planVerses';
-import { sameWords, shareFrom, wordCount } from '@/utils/planWords';
+import { holdsWords, sameWords, shareFrom, wordCount } from '@/utils/planWords';
 
 import type { PlanStyle } from '@/api/clients/planTypes';
 import type { PlanPointParts } from '@/config/schemas/zod/planPointParts.zod';
@@ -61,14 +61,14 @@ export const PLAN_PART_LINES: Record<PlanStyle, { most: number; support: boolean
 };
 
 type Weight = PlanPointParts['lines'][number]['weight'];
-/** A line that ends on its verse brings it in; `scrap`: it does nothing else. */
-type LeadsIn = { leadsIn?: true; scrap?: true };
+/** A line that ends on its verse brings it in; `scrap`: it does nothing else; `slight`: it is short enough to do nothing else. */
+type LeadsIn = { leadsIn?: true; scrap?: true; slight?: true };
 type Line = { part: PlanPart; text: string; order: number; thought: number; weight: Weight; list?: true; half?: true } & LeadsIn;
 type Reads = (order: number) => (quote: string) => boolean;
 type Place = { label: string; part: PlanPart | 'named'; words: string | null; sentences: number[] };
-type Draft = { names: string[]; subPoint: number; text: string | null; thoughts: Set<number>; stories: Set<number> };
+type Draft = { who: string | null; names: string[]; subPoint: number; text: string | null; thoughts: Set<number>; stories: Set<number> };
 
-const WEIGHT: Record<Weight, number> = { anchor: 0, support: 1, remark: 2 };
+const WEIGHT: Record<Weight, number> = { core: -1, anchor: 0, support: 1, remark: 2 };
 const byWeight = (a: Line, b: Line) => WEIGHT[a.weight] - WEIGHT[b.weight] || a.order - b.order;
 const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order;
 /** The names the model is given for the parts say what the preacher DOES there; the law's names follow. */
@@ -92,6 +92,8 @@ const tidy = (text: string): string => text.replace(/\s+/g, ' ').trim()
 /** A line opens with a capital: whether its first word is a name the code cannot tell, and a mix reads as carelessness. */
 const opened = (text: string): string => text.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (_, marks: string, letter: string) => `${marks}${letter.toUpperCase()}`);
 
+const SAID_IN_IT = /^(?:именно\s+|саме\s+)?(?:в этом|у цьому|в цьому|in this)\s+(?:\p{L}+\s+)?(?:заключа|состо|поляга|lies|consists)/iu;
+const AND_FIRST = /^(?:и|і|й|та|and)\s+/iu;
 /** What joined a repetition to the one before it: each stands on a line of its own. */
 const JOINED_TO_LAST = /^(?:итак|и ещё|и еще|и наконец|также|поэтому|однако|отже|і ще|і нарешті|також|тому|проте|so|and also|also|therefore|however|finally)(?!\p{L}),?\s+/iu;
 /** What he says of a verse after quoting it needs the quotation: «Он сказал: «…», но это ложь». */
@@ -124,9 +126,12 @@ function asLine(text: string, cue: string, language: AppLocale, read: (quote: st
   const own = quoted && !/\p{L}/u.test(after) ? before : null;
   // A cue taken from the verse itself says that the sentence only brings the verse in, however long it is.
   const ofVerse = own !== null && /\p{L}/u.test(cue) && shareFrom(own, cue) < POINTED_SHARE;
-  const scrap = Boolean(quoted) && (onlySays(before, after) || ofVerse || (own !== null && wordCount(own) <= SCRAP_WORDS && !judges(own)));
+  const scrap = Boolean(quoted) && (onlySays(before, after) || ofVerse);
+  const slight = own !== null && wordCount(own) <= SCRAP_WORDS && !judges(own);
   const line = cutLine(tidy(withoutVerse(bare, read)), tidy(withoutVerse(withoutPlaces(cue, language), read)), half);
-  return { text: /[\p{L}\p{N}]/u.test(line.text) ? tidy(line.text) : '', ...(own !== null && { leadsIn: true as const }), ...(scrap && { scrap: true as const }) };
+  // «…, и реакция детей оказывается разной»: cut from the middle of his sentence, it opens on no «и».
+  const written = AND_FIRST.test(said) ? line.text : line.text.replace(AND_FIRST, '');
+  return { text: /[\p{L}\p{N}]/u.test(written) ? tidy(written) : '', ...(own !== null && { leadsIn: true as const }), ...(scrap ? { scrap: true as const } : slight && { slight: true as const }) };
 }
 
 /** The place of a thought he put under no sub-point: the cell of the point itself. */
@@ -134,8 +139,8 @@ export const POINT_ITSELF = -1;
 /** Each thought at its one step; a thought the answer left out stays with the one before it. */
 function draftSteps(answer: PlanPointParts, { section, sentences, language }: Sayings, ownSubPoint: (source: number) => number, subPoints: number): Draft[] {
   const within = (subPoint: number | null) => Math.min(Math.max((subPoint ?? 1) - 1, 0), Math.max(0, subPoints - 1));
-  const blank = (subPoint: number): Draft => ({ names: [], subPoint, text: null, thoughts: new Set(), stories: new Set() });
-  const drafts: Draft[] = answer.steps.map(({ names, subPoint, text }) => ({ ...blank(within(subPoint)), names: names.map((name) => tidy(withoutPlaces(name, language)).replace(/[*`]/g, '')), text }));
+  const blank = (subPoint: number): Draft => ({ who: null, names: [], subPoint, text: null, thoughts: new Set(), stories: new Set() });
+  const drafts: Draft[] = answer.steps.map(({ who, names, subPoint, text }) => ({ ...blank(within(subPoint)), who: who ?? null, names: names.map((name) => tidy(withoutPlaces(name, language)).replace(/[*`]/g, '')), text }));
   if (!drafts.length) drafts.push(blank(0));
   let before = drafts[0];
   for (const [thought, source] of new Map(sentences.map((sentence) => [sentence.thought, sentence.source]))) {
@@ -273,7 +278,11 @@ function chosenLines(lines: Line[], style: PlanStyle, always: (line: Line) => bo
   const { most, support } = PLAN_PART_LINES[style] ?? PLAN_PART_LINES.memory;
   const chosen = new Set(lines.filter(always));
   const taken = new Map<PlanPart, number>();
-  for (const line of [...lines].sort(byWeight)) {
+  // The sentence a thought was told for stands at every length; the places left go to each thought in turn, so that the
+  // first thought of a part does not take them all (owner, 2026-12-21: «третий сын: Он сказал и пошёл» fell out).
+  for (const line of lines) if (line.weight === 'core') { chosen.add(line); taken.set(line.part, (taken.get(line.part) ?? 0) + 1); }
+  const turn = (line: Line) => lines.filter((other) => other.thought === line.thought && other.part === line.part && byWeight(other, line) < 0).length;
+  for (const line of [...lines].sort((a, b) => WEIGHT[a.weight] - WEIGHT[b.weight] || turn(a) - turn(b) || a.order - b.order)) {
     const count = taken.get(line.part) ?? 0;
     if (chosen.has(line) || line.weight === 'remark' || (line.weight === 'support' && !support) || count >= most) continue;
     taken.set(line.part, count + 1);
@@ -294,28 +303,87 @@ function chosenLines(lines: Line[], style: PlanStyle, always: (line: Line) => bo
   return chosen;
 }
 
+/** Whom the step tells of, in no more words than this. */
+const WHO_WORDS = 3;
+/** The names in a sentence, past its first word: a capital there says nothing. */
+const namesIn = (sentence: string): string[] => Array.from(sentence.matchAll(/(?<=[\p{L}\p{N},;:»)–—-]\s+[«"(]?)\p{Lu}\p{Ll}+/gu), ([word]) => word);
+/**
+ * «Епафрас: человек, в котором горит ревность»: a step about somebody says about whom, or its name fits three of his steps.
+ * It is somebody he names himself in these thoughts, in whatever case («об Епафрасе»), he is not named twice, and nobody
+ * else is named between him and the words of the name: «Ефесская церковь: Господь призывает…» was said of Laodicea.
+ */
+function withWho(name: string, who: string | null, said: readonly string[]): string {
+  const about = tidy(who ?? '').replace(/["«»“”„*`]/g, '');
+  const isHe = (word: string) => shareFrom(about, word) === 1;
+  const tellsOfHim = (sentence: string) => Array.from(sentence.matchAll(/(?<!\p{L})\p{Lu}\p{Ll}+/gu)).some(([word]) => isHe(word));
+  // «Пётр проявил милосердие»: a capital that opens a sentence is a name unless he also writes the word with a small letter.
+  const usual = said.flatMap((sentence) => sentence.match(/(?<!\p{L})\p{Ll}+/gu) ?? []);
+  const isName = (word: string) => isPerson(word) || !(isKnownName(word) || usual.some((other) => shareFrom(other, word) === 1));
+  const subject = (sentence: string) => [subjectAhead(sentence)].flatMap((word) => (word && isName(word) ? [word] : []));
+  const others = (sentence: string) => [...namesIn(sentence).filter((word) => !isKnownName(word)), ...subject(sentence)].filter((word) => !isHe(word));
+  // «Слуга», «народ» say no more than the verse does: only one who has a name of his own.
+  if (!about || wordCount(about) > WHO_WORDS || name.includes(':') || shareFrom(name, about) > 0 || !said.some((sentence) => namesIn(sentence).some(isHe) && shareFrom(sentence, about) === 1)) return name;
+  const from = said.reduce((best, sentence, at) => (shareFrom(sentence, name) > shareFrom(said[best], name) ? at : best), 0);
+  const nearest = said.slice(0, from + 1).findLast((sentence) => tellsOfHim(sentence) || others(sentence).length > 0);
+  if (nearest === undefined || !tellsOfHim(nearest)) return name;
+  const rest = name.replace(/^(?:он|она|оно|они|він|вона|воно|вони|he|she|it|they)\s+/iu, '');
+  const [first] = rest.split(/[\s,]/u);
+  const keepsCapital = isKnownName(first) || said.some((sentence) => namesIn(sentence).includes(first));
+  return `${opened(about)}: ${keepsCapital ? rest : rest.charAt(0).toLowerCase() + rest.slice(1)}`;
+}
+/** «Это напоминает ситуацию в переполненном транспорте» — what is «это»? Over a step nothing was said yet. */
+const POINTS_BACK = /^(?:это|этот|эта|эти|такое|такая|це|цей|ця|ці|this|that|these|it)\s/iu;
 /** Rather a long name than a step without one. */
 const LONGEST_NAME = 10;
 /**
  * THE NAMES A STEP MAY HAVE, «имя-суть живыми словами проповедника», the best first: those of the answer that are made of
- * his words from one sentence of the step, or of one sentence of its verses, and turn neither round («Слуга выбирает
- * господина» of «никто не может служить двум господам» is neither his nor true); then his own shortest line; then a
- * clause of the verse itself.
+ * his words from one sentence of the step and do not turn it round («Слуга выбирает господина» of «никто не может служить
+ * двум господам» is neither his nor true); then his own shortest line; and only where he says nothing short, the words of
+ * its verses — they stand right under the name («Дабы и я» over «дабы и я, узнав о ваших обстоятельствах…»).
  */
-function namesFor({ names, text }: Draft, lines: readonly Line[], said: readonly string[], scripture: readonly string[], verses: PlanVerseWriter, wordsOf: ReadonlyMap<string, string | null>): string[] {
-  const made = (most: number) => names.filter((name) => wordCount(name) >= NAME_WORDS.least).flatMap((name) => [...said.flatMap((sentence) => nameFrom(sentence, name, most) ?? []), ...scripture.flatMap((sentence) => nameFrom(sentence, name, most, true) ?? [])]);
-  const own = lines.filter((line) => !line.list && !line.half && !line.leadsIn && !line.text.endsWith('?') && line.weight !== 'remark').map((line) => line.text).sort((a, b) => wordCount(a) - wordCount(b));
+function namesFor({ names, text }: Draft, lines: readonly Line[], said: readonly string[], scripture: readonly string[], verses: PlanVerseWriter, wordsOf: ReadonlyMap<string, string | null>): { his: string[]; ofVerse: string[] } {
+  const made = (sentences: readonly string[], most: number, ofVerse = false) => names.filter((name) => wordCount(name) >= NAME_WORDS.least).flatMap((name) => sentences.flatMap((sentence) => nameFrom(sentence, name, most, ofVerse) ?? []));
+  // The words he quotes are the verse's: they stand under the name already.
+  const his = said.map((sentence) => tidy(sentence.replace(QUOTATION, (whole, leads: string | undefined, quote: string) => (isQuotation(leads, quote) ? '' : whole)))).filter(Boolean);
+  const own = lines.filter((line) => !line.list && !line.half && !line.leadsIn && !line.text.endsWith('?') && line.weight !== 'remark' && !POINTS_BACK.test(line.text))
+    .sort((a, b) => WEIGHT[a.weight] - WEIGHT[b.weight] || wordCount(a.text) - wordCount(b.text)).map((line) => line.text);
   const short = (most: number) => own.filter((line) => wordCount(line) <= most);
   const clause = text && verses.clause(text, wordsOf.get(text) ?? null, NAME_WORDS);
-  return [...made(NAME_WORDS.most), ...short(NAME_WORDS.most), ...(clause ? [clause] : []), ...made(LONGEST_NAME), ...short(LONGEST_NAME)];
+  return {
+    his: [...made(his, NAME_WORDS.most), ...short(NAME_WORDS.most), ...made(his, LONGEST_NAME), ...short(LONGEST_NAME)],
+    ofVerse: [...made(scripture, NAME_WORDS.most, true), ...(clause ? [clause] : []), ...made(scripture, LONGEST_NAME, true)],
+  };
 }
 
-/** A step under its name: the line that became the name is not said again, so a name that is all he says here comes last. */
-function underName(names: readonly string[], parts: PlanStep['parts']): Pick<PlanStep, 'name' | 'parts'> {
-  const under = (name: string) => parts.map(({ part, items }) => ({ part, items: items.filter((item) => !item.text || !sameWords(item.text, name) || item.verse || item.named.length) })).filter(({ items }) => items.length);
-  const best = names.find((name) => under(name).length === parts.length || under(name).some(({ part }) => part !== 'text'));
-  if (best) return { name: opened(best), parts: under(best) };
-  return { name: names.length ? opened(names[0]) : null, parts };
+/** Verbs that only say that a thing is there: «в этом проявляется…», «апостол свидетельствует…». */
+const ONLY_THERE = /^(?:проявля|выявля|виявля|прояви|заключа|состоит|являет|є$|полягає|видн|видим|засвидетельствова|свидетельству|свідч|означа|значит|lies$|consists?$|shows?$|means?$|appears?$)/iu;
+/** «В этом проявляется начало духовного охлаждения» under «Начало духовного охлаждения»: nothing is added. */
+function saysNoMore(text: string, name: string): boolean {
+  const own = (said: string) => (said.match(/[\p{L}\p{N}-]+/gu) ?? []).filter((word) => !isIdle(word) && !ONLY_THERE.test(word)).join(' ');
+  return sameWords(text, name) || (!judges(text) && own(text) !== '' && sameWords(own(text), own(name)));
+}
+/** Words that say nothing without what stands before them. */
+const HANGS_ON = /^(?:что|чтобы|если|котор\p{L}+|как|где|потому|ибо|и|а|но|що|щоб|якщо|як\p{L}*|де|бо|та|й|і|але|that|if|which|who|because|and|but)(?!\p{L})/iu;
+/**
+ * A step under its name: the line that became the name is not said again. A name that is all he says here stands alone
+ * over its verse, which is the shortest a step can be; the verse names a step only where he says nothing short of it.
+ */
+function underName({ his, ofVerse }: ReturnType<typeof namesFor>, parts: PlanStep['parts'], written: (name: string) => string): Pick<PlanStep, 'name' | 'parts'> {
+  // «Именно такое сердце ищет Господь: когда верующий приносит дар добровольно» — under its first half only the second is new.
+  const afterName = (text: string, name: string) => {
+    if (!text.toLowerCase().startsWith(`${name.toLowerCase()}: `)) return text;
+    const rest = text.slice(name.length + 2);
+    return wordCount(rest) < NAME_WORDS.least || HANGS_ON.test(rest) ? text : opened(rest);
+  };
+  const under = (name: string) => parts.map(({ part, items }) => ({
+    part,
+    items: items.filter((item) => !item.text || !saysNoMore(item.text, name) || item.verse || item.named.length)
+      .map((item) => (item.text ? { ...item, text: item.verse && saysNoMore(item.text, name) ? null : afterName(item.text, name) } : item)),
+  })).filter(({ items }) => items.length);
+  const leavesHisWords = (name: string) => under(name).length === parts.length || under(name).some(({ part }) => part !== 'text');
+  const best = his.find(leavesHisWords) ?? his.find((name) => under(name).length) ?? ofVerse[0];
+  if (best) return { name: opened(written(best)), parts: under(best) };
+  return { name: his.length ? opened(written(his[0])) : null, parts };
 }
 
 /** The longest run of words he and the verse share: the phrase he leans on when the answer names none. */
@@ -341,7 +409,8 @@ function partsOf(draft: Draft, lines: Line[], places: Place[], answer: PlanPoint
   };
   // «Есть люди, которые откликаются — *Ис 6:8…*» leads to a verse on its line; under the verse the same words are a scrap.
   const followed = (line: Line) => read.some((place) => place.part === line.part && place.part !== 'text' && place.sentences.includes(line.order));
-  const idle = (line: Line) => line.scrap && !spoken(line.part) && !followed(line);
+  // «Для нас важны все три качества: „…“» — short, but what the thought was told for.
+  const idle = (line: Line) => (line.scrap || (line.slight && line.weight !== 'core')) && !spoken(line.part) && !followed(line);
   const fresh = lines.map(serving).filter((line) => !idle(line)).sort(byWeight).filter((line, index, sorted) => line.list || spoken(line.part)
     || (!read.some(({ label, words }) => verses.shows(label, words, line.text)) && !sorted.slice(0, index).some((earlier) => sameWords(earlier.text, line.text))));
 
@@ -394,13 +463,31 @@ const withListedPlaces = (answer: PlanPointParts, verses: PlanVerseWriter): Plan
 
 /**
  * A place the answer gave no key phrases is printed by the words he quotes of it. Where it did, its phrases are printed,
- * and his line keeps the quotation they leave out (owner, 2026-12-20: key phrases, not the whole verse).
+ * and his line keeps the quotation they leave out (owner, 2026-12-20: key phrases, not the whole verse) — but where that
+ * line does not stand, words he never quoted do not take the place of the few he did: «царственное священство»
+ * (1 Пет. 2:9) is not «народ святой».
  */
-function withHisQuotations(answer: PlanPointParts, sentences: readonly PlanSaying[], { language, verses }: PlanStepsInput): PlanPointParts {
+const FEW_QUOTED = 6;
+function withHisQuotations(answer: PlanPointParts, sentences: readonly PlanSaying[], { language, verses, style }: PlanStepsInput): PlanPointParts {
   const words = new Map(answer.places.map((place) => [place.place, place.words]));
+  const { support } = PLAN_PART_LINES[style] ?? PLAN_PART_LINES.memory;
   for (const { text } of sentences) for (const [, leads, quotation] of text.matchAll(QUOTATION)) for (const label of placeLabelsIn(text, language)) {
     if (!words.has(label) || words.get(label) || !isQuotation(leads, quotation)) continue;
     words.set(label, verses.quotedPart(label, quotation));
+  }
+  // «…все три качества: «Любовь долготерпит, милосердствует, не завидует»» — the quotation of his main sentence leaves the
+  // line for the verse, so the verse holds all of it, not the first of the three.
+  const within = (quotation: string, chosen: string) => chosen.split(/…|\.{3}/).filter((piece) => wordCount(piece)).every((piece) => holdsWords(quotation, piece));
+  const isCore = ({ ids }: PlanSaying) => answer.lines.some(({ sentence, weight }) => weight === 'core' && ids.includes(sentence.trim()));
+  const stands = ({ ids }: PlanSaying) => answer.lines.some(({ sentence, weight }) => weight !== 'remark' && (weight !== 'support' || support) && ids.includes(sentence.trim()));
+  for (const { place: label, words: chosen } of answer.places) {
+    const quoted = chosen ? sentences.flatMap((saying) => (placeLabelsIn(saying.text, language).includes(label) && !stands(saying) ? Array.from(saying.text.matchAll(QUOTATION), ([, , quotation]) => quotation) : []))
+      .filter((quotation) => wordCount(quotation) > 1 && verses.quotedPart(label, quotation)) : [];
+    if (quoted.length && quoted.every((quotation) => wordCount(quotation) <= FEW_QUOTED && !verses.reads(label, chosen, quotation))) words.set(label, [...new Set(quoted.map((quotation) => verses.quotedPart(label, quotation)))].join(' … '));
+    const longer = chosen && sentences.filter((saying) => placeLabelsIn(saying.text, language).includes(label) && isCore(saying))
+      .flatMap(({ text }) => Array.from(text.matchAll(QUOTATION), ([, , quotation]) => quotation))
+      .find((quotation) => wordCount(quotation) <= FEW_QUOTED && wordCount(quotation) > wordCount(chosen) && within(quotation, chosen));
+    if (longer) words.set(label, verses.quotedPart(label, longer) ?? chosen);
   }
   return { ...answer, places: answer.places.map((place) => ({ ...place, words: words.get(place.place) ?? null })) };
 }
@@ -457,6 +544,11 @@ export function planSteps(given: PlanPointParts, asked: PlanStepsInput, subPoint
       deeds ||= part === 'application';
       return text ? [{ part, text, order: at, thought: sentences[at].thought, weight, ...(sentences[at].half && { half: true as const }), ...leads }] : [];
     });
+  // «Именно в этом заключается Его послушание» — in what? The point of the thought is the sentence before it.
+  for (const line of answered.filter(({ weight, text }) => weight === 'core' && SAID_IN_IT.test(text))) {
+    const before = answered.filter((other) => other.thought === line.thought && other.order < line.order && other.weight !== 'remark' && !other.scrap && !other.slight).at(-1);
+    if (before) [before.weight, line.weight] = ['core', 'support'];
+  }
   // A thought the answer passed by entirely speaks with its own first sentence.
   const silent = [...new Set(sentences.map(({ thought }) => thought))].filter((thought) => !answered.some((line) => line.thought === thought));
   const lines = joinLists([...answered, ...silent.flatMap((thought): Line[] => {
@@ -493,9 +585,13 @@ export function planSteps(given: PlanPointParts, asked: PlanStepsInput, subPoint
     const places = placesOf(draft, named, answer, input, spoken, section === 'main' ? elsewhere : new Set());
     places.forEach(({ label }) => readBefore[index].add(label));
     const said = sentences.filter(({ thought }) => draft.thoughts.has(thought)).map(({ text }) => tidy(withoutPlaces(text, language)));
+
+    // «Я хочу поговорить о ревности» only announces: a name is what he tells.
+    const announces = new Set(own.filter(({ weight, scrap }) => weight === 'remark' || scrap).map(({ order: at }) => at));
+    const tells = sentences.flatMap(({ thought, text }, at) => (draft.thoughts.has(thought) && !announces.has(at) ? [tidy(withoutPlaces(text, language))] : []));
     const several = section === 'main' && joined.filter(({ subPoint }) => subPoint === draft.subPoint).length > 1;
-    const names = several ? namesFor(draft, own, said, places.flatMap(({ label }) => verses.sentences(label)), verses, wordsOf) : [];
-    return { subPoint: draft.subPoint, ...underName(names, partsOf(draft, own, places, answer, input)) };
+    const names = several ? namesFor(draft, own, tells, places.flatMap(({ label }) => verses.sentences(label)), verses, wordsOf) : { his: [], ofVerse: [] };
+    return { subPoint: draft.subPoint, ...underName(names, partsOf(draft, own, places, answer, input), (name) => withWho(name, draft.who, said)) };
   }).filter(({ name, parts }) => name || parts.length);
   return { steps, entries };
 }

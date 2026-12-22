@@ -10,6 +10,8 @@ export const wordCount = (text: string): number => text.match(/[\p{L}\p{N}]+/gu)
 const words = (text: string): string[] => wordKey(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 /** The same words in the same order: only then are two lines one. */
 export const sameWords = (a: string, b: string): boolean => words(a).join(' ') === words(b).join(' ');
+/** Whether a run of words stands in a text whole and in its order. */
+export const holdsWords = (text: string, run: string): boolean => ` ${words(text).join(' ')} `.includes(` ${words(run).join(' ')} `);
 
 type Stem = { text: string; whole: boolean };
 /** A word cut short enough for its ending to fall off; a short word has none to lose: «что» is only «что». */

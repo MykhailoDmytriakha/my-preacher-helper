@@ -155,9 +155,9 @@ function quotedSpan(bible: string, said: string): [number, number] | null {
 }
 
 /** A place of no more words than this is read whole: it is one line of his printed plan, a «…» would save nothing. */
-const SHORT_PLACE_WORDS = 10;
-/** Words left out between two phrases, at most, that are read anyway: a «…» for a word or two only breaks the verse. */
-const GAP_WORDS = 2;
+const SHORT_PLACE_WORDS = 6;
+/** Words left out between two phrases, at most, that are read anyway: a «…» for one word only breaks the verse. */
+const GAP_WORDS = 1;
 /** How many of the words that mean something in a phrase not quite the Bible's must stand in one sentence of it to say where it is. */
 const NEAR_SHARE = 0.5;
 const MEANS = (key: string): boolean => key.length >= 4;
@@ -187,28 +187,36 @@ function phraseSpan(text: string, phrase: string, from: number): [number, number
 
 /** Marks a clause ends at: a part read aloud begins and ends at one of them. */
 const CLAUSE_MARK = /[.,;:!?…—–«»„“”"()]/u;
-/** A clause that runs further than this past the part named is not completed: the model named enough to read. */
-const CLAUSE_REACH_WORDS = 8;
-
-/** «…народ усердию их» opens in the middle of «И радовался народ усердию их»: the part is stretched to whole clauses. */
-function toClauses(text: string, [start, end]: [number, number], reach = CLAUSE_REACH_WORDS): [number, number] {
+/** The whole clauses a phrase stands in: «народ усердию их» stands in «И радовался народ усердию их». */
+function clausesAround(text: string, [start, end]: [number, number]): [number, number] {
   let from = start;
   while (from > 0 && !CLAUSE_MARK.test(text[from - 1])) from -= 1;
   let to = end;
   while (to < text.length && !CLAUSE_MARK.test(text[to])) to += 1;
-  const near = (words: string) => tokens(words).length <= reach;
+  return [from + (/^\s*/u.exec(text.slice(from, start))?.[0].length ?? 0), end + text.slice(end, to).trimEnd().length];
+}
+
+/** A phrase is completed by no more words than these: at its beginning, where the verb may stand, and at its end. */
+const COMPLETED_BY = { before: 2, after: 1 };
+/** «…народ усердию их» lost its verb by one word: «И радовался народ усердию их»; «…начальника и совершителя веры Иисуса». */
+function completed(text: string, span: [number, number]): [number, number] {
+  const [from, to] = clausesAround(text, span);
+  const [before, after] = [text.slice(from, span[0]), text.slice(span[1], to)];
+  // «…что он имеет великую ревность» opens on «он»; only the beginning of the place itself keeps its «И».
+  const joins = from === 0 ? 0 : /^(?:(?:и|но|а|ибо|итак|или|да|потому|что|чтобы|дабы|й|та|але|бо|отже|що|щоб|and|but|for|or|then|that)\s+)*/iu.exec(before)?.[0].length ?? 0;
   return [
-    near(text.slice(from, start)) ? from + (/^\s*/u.exec(text.slice(from, start))?.[0].length ?? 0) : start,
-    near(text.slice(end, to)) ? end + text.slice(end, to).trimEnd().length : end,
+    tokens(before.slice(joins)).length > COMPLETED_BY.before || (from > 0 && !tokens(before.slice(joins)).length) ? span[0] : from + joins,
+    tokens(after).length <= COMPLETED_BY.after ? to : span[1],
   ];
 }
 
 /** Whether a phrase may be taken out of the verse alone. */
-const takenAlone = (text: string, span: [number, number]): boolean => phraseStands(text, toClauses(text, span, Infinity), span);
+const takenAlone = (text: string, span: [number, number]): boolean => phraseStands(text, clausesAround(text, span), span);
 
 /**
- * The verses of the place cut to its key phrases, each as far as its sense goes: «Никакой слуга не может служить двум
- * господам, … или одному станет усердствовать, а о другом нерадеть». The marks that close a phrase go with it.
+ * The verses of the place cut to its KEY WORDS (owner, 2026-12-21: «мне не нужны полные тексты, целые стихи, мне нужны
+ * только выжимки ключевых слов»): «…не хотел идти … придет, когда ему будет удобно». They stand as they were named and
+ * grow only by what would turn them round were it left out (`wholeSense`). The marks that close a phrase go with it.
  */
 function cutToPart(place: PlanPlace, part: string): VerseForCopy[] | null {
   const text = placeWords(place);
@@ -223,7 +231,7 @@ function cutToPart(place: PlanPlace, part: string): VerseForCopy[] | null {
   const starts = place.verses.reduce<number[]>((all, _, at) => [...all, at ? all[at - 1] + place.verses[at - 1].words.length + 1 : 0], []);
   // A question before the phrase in its own verse is its question.
   const verseOf = (at: number) => starts.filter((start) => start <= at).pop() ?? 0;
-  const widened = found.map((span) => wholeSense(text, toClauses(text, span), verseOf(span[0]), found.filter((other) => other !== span)))
+  const widened = found.map((span) => wholeSense(text, completed(text, span), verseOf(span[0]), found.filter((other) => other !== span)))
     .map(([start, end]): [number, number] => [start - (/[^\s\p{L}\p{M}\p{N}]*$/u.exec(text.slice(0, start))?.[0].length ?? 0), end + (/^[^\s\p{L}\p{M}\p{N}]*/u.exec(text.slice(end))?.[0].length ?? 0)])
     .sort((a, b) => a[0] - b[0]);
   const spans = widened.reduce<[number, number][]>((joined, span) => {
@@ -297,8 +305,18 @@ export function planVerseWriter(places: readonly PlanPlace[], language: AppLocal
   return {
     /** The place as the plan shows it. */
     shown: (written: string): string => { const place = find(written); return place ? shownPlace(place) : written; },
-    /** Whether his quotation stands in the words the plan prints of the place: only then it need not be said twice. */
-    reads: (written: string, part: string | null, words: string): boolean => { const place = find(written); return place !== null && quotedSpan(placeWords({ verses: shownVerses(place, part) }), words) !== null; },
+    /**
+     * Whether his quotation is the verse the plan prints beside: its key words stand there, and the whole of it is not
+     * said again in his line. A quotation of other words of the place is his own, and stays.
+     */
+    reads(written: string, part: string | null, words: string): boolean {
+      const place = find(written);
+      if (!place) return false;
+      const [text, printed] = [placeWords(place), placeWords({ verses: shownVerses(place, part) })];
+      const quoted = quotedSpan(text, words);
+      if (!quoted) return false;
+      return printed.split('…').some((piece) => { const shown = tokens(piece).length ? quotedSpan(text, piece) : null; return shown !== null && shown[0] < quoted[1] && shown[1] > quoted[0]; });
+    },
     /** The words he quotes of a place, in the Bible's letters: its key phrase where the answer named none. */
     quotedPart(written: string, quotation: string): string | null {
       const place = find(written);
