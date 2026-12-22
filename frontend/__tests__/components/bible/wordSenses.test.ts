@@ -41,11 +41,12 @@ describe('the map of words, kept by sense', () => {
     await learnSense(zeal);
     const question = ask.mock.calls[0][0];
     expect(question).toMatchObject({ bible: 'rst', verse: 'Revelation 3:19', term: 'ревностен', shown: 'ревностен' });
-    expect(question.others).toHaveLength(78);
+    expect(question.others).toHaveLength(82); // All 83 verses except the one being read.
+    expect(question.others).toEqual(expect.arrayContaining([15, 18, 25, 29].map(verse => 'Numbers 5:' + verse)));
     expect(question.others).not.toContain('Revelation 3:19');
     // The word's own forms are judged first.
     expect(question.others[0]).toBe('2 Chronicles 31:4');
-    expect(kept()).toEqual([{ bible: 'rst', verse: 'Revelation 3:19', term: 'ревностен', sense: 'усердное стремление', same: ['Titus 2:14', 'John 2:17'], other: ['Numbers 5:14'], close: ['усердие'], asked: 78, at: expect.any(Number) }]);
+    expect(kept()).toEqual([{ bible: 'rst', verse: 'Revelation 3:19', term: 'ревностен', sense: 'усердное стремление', same: ['Titus 2:14', 'John 2:17'], other: ['Numbers 5:14'], close: ['усердие'], asked: question.others.length, at: expect.any(Number) }]);
   });
 
   it('the same word of the same verse is not asked twice, nor while the question is on its way', async () => {
