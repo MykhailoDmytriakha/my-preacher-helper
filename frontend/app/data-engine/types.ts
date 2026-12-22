@@ -469,6 +469,9 @@ export interface JournalEntry {
 }
 
 export interface JournalStore {
+  /** Publish the committed view from the same transaction that checked and changed the entry. */
+  enqueue?(entry: JournalEntry): Promise<{ entries: JournalEntry[]; inserted: boolean }>;
+  retire?(owner: string, operationId: string, check: (entry: JournalEntry) => void): Promise<void>;
   put(entry: JournalEntry): Promise<void>;
   remove(owner: string, operationId: string): Promise<void>;
   list(owner: string): Promise<JournalEntry[]>;

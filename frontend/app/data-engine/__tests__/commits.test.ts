@@ -3211,6 +3211,19 @@ describe('Durable commit requests', () => {
     expect(fullRows).toBeLessThanOrEqual(4 * commands.length);
   });
 
+  it('uses the durable end-of-pass journal for each successor without polling it again for answers or cancellation', async () => {
+    const s = setup({ nativeChoice: true });
+    const { queue } = s.makeQueue();
+    const count = 16;
+    const { operations } = await captureSermonChains(s, queue, [count, 0]);
+    s.journal.list.mockClear();
+    await queue.drain(true);
+    expect(jest.mocked(s.transport.send).mock.calls.map(([command]) => command.operationId)).toEqual(operations.get('sermon-a'));
+    expect(s.entries.size).toBe(0);
+    // Custom stores need submit + two drain snapshots + two retirement snapshots, plus the final sweeps.
+    expect(s.journal.list.mock.calls.length).toBeLessThanOrEqual(count * 5 + 6);
+  });
+
   it('finishes the other chain after losing an exact reply and retries only the unresolved command', async () => {
     const s = setup({ nativeChoice: true });
     const { queue } = s.makeQueue();

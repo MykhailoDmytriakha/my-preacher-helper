@@ -25,7 +25,7 @@ export function createEngineStorageTransaction(): CancellableStorageTransaction 
 }
 
 /** The values and primary keys are read in the same native transaction. */
-export function readIndexEntries<Row>(index: Pick<IDBIndex, 'getAllKeys' | 'getAll'>, range: IDBKeyRange, read: StorageRead,
+export function readIndexEntries<Row>(index: Pick<IDBIndex, 'getAllKeys' | 'getAll'>, range: IDBKeyRange | undefined, read: StorageRead,
   done: (entries: Array<[IDBValidKey, Row]>) => void, limit?: number): void {
   let keys: IDBValidKey[] | undefined, rows: Row[] | undefined;
   const finish = () => {

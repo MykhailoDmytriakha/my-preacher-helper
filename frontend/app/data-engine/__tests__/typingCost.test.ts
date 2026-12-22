@@ -513,7 +513,9 @@ it('retains all participants and dependent requests required for a choice across
     index.set(saved, records.get(saved.id));
     records.set(saved.id, saved);
   };
+  expect(index.hasDecision()).toBe(false);
   [unrelated, other, tail, answered, root].forEach(remember);
+  expect(index.hasDecision()).toBe(true);
   remember({ ...other, revision: 1 });
   const select = () => cancellationScope(index.forChoice(records, 'owner', [answered.id]), '', [answered.id]);
   expect(select()).toEqual(cancellationScope([...records.values()], '', [answered.id]));
@@ -525,7 +527,15 @@ it('retains all participants and dependent requests required for a choice across
   index.delete(other);
   records.delete(other.id);
   expect(select).toThrow('Incomplete atomic commit ownership');
+  remember({ ...answered, state: 'cancelled', revision: 1 });
+  expect(index.hasDecision()).toBe(false);
+  remember({ ...tail, state: 'conflict', revision: 1 });
+  expect(index.hasDecision()).toBe(true);
+  index.delete(tail);
+  expect(index.hasDecision()).toBe(false);
+  remember(answered);
   index.clear(); records.clear();
+  expect(index.hasDecision()).toBe(false);
   expect(index.forChoice(records, 'owner', [answered.id], answered.editorId)).toEqual([]);
 });
 

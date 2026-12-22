@@ -428,6 +428,7 @@ export class DataEngine {
   private pendingByOperation = new OpenEditorJournal([]);
   private pendingVersion = 0;
   private readonly pendingListeners = new Set<() => void>();
+  private readonly commitViews = new Set<(request: CommitRequest) => void>();
   private openAnswers: readonly ResourceRef[] = Object.freeze([]);
   private readonly openAnswerListeners = new Set<() => void>();
   private openAnswerScopes: readonly OpenDocumentAnswer[] = Object.freeze([]);
@@ -470,13 +471,21 @@ export class DataEngine {
     this.stopCommits = this.commits.subscribe(({ request }) => {
       if (request.owner !== this.owner || this.disposed) return;
       this.rememberCommit(request);
+      // These private predicates only schedule invalidation. Share the engine's
+      // isolated copy instead of cloning every paragraph for every open view.
+      for (const notify of this.commitViews) {
+        try { notify(request); } catch { /* A view cannot interrupt a receipt. */ }
+      }
       const manual = [...this.manualForms.values()].find(item => item.scopeId === request.editorId && !item.parent.closed);
       if (manual?.parent.controller && request.state !== 'cancelled') {
         try { this.background(manual.parent.controller.adoptManualCommit(request, manual.selection), request.owner, this.generation, request.baseline.resource); }
         catch (error) { this.reportFailure(error, request.baseline.resource); }
         manual.emit();
       }
-      if (['acknowledged', 'cancelled'].includes(request.state) && this.options.manualScopes) {
+      // A note page has its own checkpoint. Only its separate forms can own a
+      // manual scope. Keep the lookup for opaque addresses from older clients.
+      if (['acknowledged', 'cancelled'].includes(request.state) && this.options.manualScopes
+        && !(request.baseline.resource.collection === 'studyNotes' && isDocumentEditor(request.editorId, request.baseline.resource))) {
         this.background(this.options.manualScopes.compact(request.owner, request.editorId), request.owner, this.generation, request.baseline.resource);
       }
       if (request.result?.kind === 'acknowledged' && (this.projectedCommitEvents.get(request.id) ?? -1) < request.revision) {
@@ -799,7 +808,7 @@ export class DataEngine {
   }
 
   private canReplaceOpenIntent(owner: string, editorId: string, ids: readonly string[]): boolean {
-    if (!ids.length) return false;
+    if (!ids.length || !this.editorRequests.hasDecision()) return false;
     const requests = this.requestsForChoice(owner, ids, editorId);
     return canReplaceDocumentIntent(owner, editorId, ids, requests, this.journalForRequests(requests));
   }
@@ -842,8 +851,16 @@ export class DataEngine {
       listener(this.projectCollection(owner, collection, latest));
     };
     const stopRead = reader.watch(collection, state => { latest = state; emit(); });
-    const stopCommits = this.subscribeCommitViewChanges(emit, request =>
-      request.owner === owner && request.baseline.resource.collection === collection);
+    // A new Save changes the words immediately. Preparing and acknowledging
+    // already queued words only advances delivery. Bound the list's lag even
+    // when the next network call stalls. The document still sees every event.
+    const { progress, cancel } = this.deliveryProgress(emit, 200);
+    const stopCommits = this.subscribeCommitViewChanges(emit, request => {
+      if (request.owner !== owner || request.baseline.resource.collection !== collection) return false;
+      if (request.state === 'queued' || !isNoteProgress(request) || !this.commits.deliveryInProgress) return true;
+      progress();
+      return false;
+    });
     this.background(this.commits.listForCollection(collection).then(requests => {
       if (!active || !this.current(owner, generation)) return;
       requests.forEach(request => this.rememberCommit(request));
@@ -851,7 +868,7 @@ export class DataEngine {
     }), owner, generation);
     const projectsJournal = collection === 'studyNoteShareLinks' || collection === 'occasionTopics' || collection === 'occasionPlaces';
     const stopPending = projectsJournal ? this.subscribePending(emit) : () => undefined;
-    return () => { active = false; stopRead(); stopCommits(); stopPending(); };
+    return () => { active = false; cancel(); stopRead(); stopCommits(); stopPending(); };
   }
 
   refreshCollection(collection: string): Promise<CollectionState> {
@@ -3382,23 +3399,31 @@ export class DataEngine {
     return () => { stopPending(); stopCommits(); };
   }
 
-  private deliveryProgress(listener: () => void) {
+  private deliveryProgress(listener: () => void, maxWait?: number) {
     let scheduled: Promise<void> | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancel = () => {
+      scheduled = null;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    };
     const progress = () => {
       const pass = this.commits.deliveryInProgress;
       if (!pass) return listener();
       if (scheduled === pass) return;
+      cancel();
       scheduled = pass;
       const generation = this.generation;
       const finish = () => {
         if (scheduled !== pass) return;
-        scheduled = null;
+        cancel();
         if (generation !== this.generation || this.disposed) return;
         try { listener(); } catch { /* Rendering never changes delivery state. */ }
       };
+      if (maxWait !== undefined) timer = setTimeout(finish, maxWait);
       void pass.then(finish, finish);
     };
-    return { progress, cancel: () => { scheduled = null; } };
+    return { progress, cancel };
   }
 
   /** The series and passage recovery panels have no work for each individual
@@ -3495,7 +3520,7 @@ export class DataEngine {
 
   private subscribeCommitViewChanges(listener: () => void, includes?: (request: CommitRequest) => boolean): () => void {
     let scheduled: number | undefined;
-    const stopCommits = this.commits.subscribe(({ request }) => {
+    const notify = (request: CommitRequest) => {
       const owner = request.owner, generation = this.generation;
       if (!this.current(owner, generation) || scheduled === generation || (includes && !includes(request))) return;
       scheduled = generation;
@@ -3507,8 +3532,9 @@ export class DataEngine {
         if (!this.current(owner, generation)) return;
         try { listener(); } catch { /* Rendering never changes delivery state. */ }
       });
-    });
-    return () => { scheduled = undefined; stopCommits(); };
+    };
+    this.commitViews.add(notify);
+    return () => { scheduled = undefined; this.commitViews.delete(notify); };
   }
 
   dispose(): void {
@@ -3519,6 +3545,7 @@ export class DataEngine {
     this.stopRuntime();
     this.stopCommits();
     this.commits.setOwner(null);
+    this.commitViews.clear();
     this.pendingListeners.clear();
     this.openAnswerListeners.clear();
     this.openAnswerScopeListeners.clear();

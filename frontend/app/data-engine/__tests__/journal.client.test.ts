@@ -2,6 +2,7 @@ import { waitFor } from '@testing-library/react';
 import { createStore, entries } from 'idb-keyval';
 
 import { createIndexedDbJournal } from '../journal.client';
+import { DataEngineRuntime } from '../runtime';
 import { installStorageHarness } from './storageHarness';
 
 import type { JournalEntry } from '../types';
@@ -29,6 +30,48 @@ function setup() {
 
 describe('IndexedDB journal boundary', () => {
   beforeEach(() => { jest.clearAllMocks(); });
+
+  it('publishes an unknown outcome saved by another tab before the retirement completion event', async () => {
+    const { journal, disk, putOld } = setup();
+    const runtime = new DataEngineRuntime({ journal, transport: { send: jest.fn(), read: jest.fn() } });
+    runtime.setOwner('owner');
+    const published: JournalEntry[][] = [];
+    runtime.subscribe(event => { if (event.kind === 'journal') published.push(event.entries); });
+    putOld({ ...entry(), state: 'acknowledged' });
+    disk.holdCompletionAfterCommit = (_, mode) => mode === 'readwrite';
+    const retiring = runtime.finalize('op');
+    await waitFor(() => expect(disk.rows.size).toBe(0));
+    const arrived = { ...evidence, state: 'unknown' as const };
+    putOld(arrived);
+    disk.finishCompletion();
+    await retiring;
+    expect(published).toEqual([[arrived]]);
+  });
+
+  it('enqueues and checks retirement atomically with only the post-commit refresh', async () => {
+    const { journal, disk, putOld } = setup();
+    const runtime = new DataEngineRuntime({ journal, transport: { send: jest.fn(), read: jest.fn() } });
+    runtime.setOwner('owner');
+    const published: JournalEntry[][] = [];
+    runtime.subscribe(event => { if (event.kind === 'journal') published.push(event.entries); });
+    putOld(entry('other'));
+    const command = { ...entry().command, resource: { collection: 'studyNotes', id: 'one' }, kind: 'create' as const, value: { content: 'mine' } };
+    await runtime.submit(command);
+    expect(published[0]).toEqual([expect.objectContaining({ command, state: 'queued' })]);
+    await expect(runtime.finalize('op')).rejects.toThrow('unacknowledged');
+    const receipt = { ...entry(), command, state: 'acknowledged' as const };
+    putOld(receipt);
+    await runtime.submit(command);
+    expect(published[1]).toEqual([receipt]);
+    putOld(evidence);
+    const before = disk.counts.transactions;
+    await runtime.finalize('op');
+    expect(disk.counts.transactions - before).toBe(1);
+    expect(published[2]).toEqual([evidence]);
+    expect(entries).toHaveBeenCalledTimes(1);
+    expect(await journal.list('other')).toEqual([entry('other')]);
+    expect(await journal.list('owner')).toEqual([evidence]);
+  });
 
   it('awaits the durable commit and rejects identity reuse atomically', async () => {
     const { journal, disk } = setup();

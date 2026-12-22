@@ -332,7 +332,7 @@ export interface CommitStore {
   /** Read the current rows for a known operation without opening the rest of the queue. */
   readByIds?(owner: string, ids: readonly string[]): Promise<CommitRequest[]>;
   /** Return exact rows only while the snapshot contains every current request identity. */
-  readChainStep?(owner: string, knownIds: ReadonlySet<string>, ids: readonly string[]): Promise<CommitRequest[] | null>;
+  readChainStep?(owner: string, knownIds: ReadonlySet<string>, expected: readonly CommitRequest[]): Promise<CommitRequest[] | null>;
   /** Atomically unique by owner/editor/generation. Repeats return the original request. */
   create(request: CommitRequest): Promise<CommitRequest>;
   /**
@@ -1739,13 +1739,12 @@ export class CommitQueue {
       return null;
     }
     // Include a just-finished chain for its last journal retirement, even without a successor.
-    const previousIds = groups.flatMap(group => group[next - 1]?.id ?? []);
-    const ids = [...previousIds, ...successors.map(expected => expected.id)];
-    const step = await this.options.store.readChainStep?.(owner, knownIds, ids);
-    if (!step || step.slice(0, previousIds.length).some(prior => prior.state !== 'acknowledged'
+    const previous = groups.flatMap(group => group[next - 1] ?? []);
+    const step = await this.options.store.readChainStep?.(owner, knownIds, [...previous, ...successors]);
+    if (!step || step.slice(0, previous.length).some(prior => prior.state !== 'acknowledged'
       || prior.result?.kind !== 'acknowledged')) return null;
     for (const [index, expected] of successors.entries()) {
-      const current = step[previousIds.length + index];
+      const current = step[previous.length + index];
       if (current.revision !== expected.revision) return null;
       assertCommitCapture(current, expected);
     }
@@ -1803,13 +1802,15 @@ export class CommitQueue {
     ready: ReturnType<typeof referenceReadiness>, scope: BatchScope, submitted: ReadonlyMap<string, unknown>, records: readonly CommitRequest[]) {
     // A reconnect while advancing the head requests another pass. Never send against a partial view.
     if (scope === 'offline-head') return [];
+    let snapshot: Awaited<ReturnType<DataEngineRuntime['list']>> | undefined;
     await this.options.runtime.drain(attempted, this.options.canDeliver ?? (() => true), command => {
       const references = commandReferenceResources(command);
       if (hasPendingOccasionTopicWrites(command, records)) return false;
       return (scope === 'full' || (submitted.has(command.operationId) && !references.length)) && ready(references, command.operationId);
-    });
+    }, entries => { snapshot = entries; });
     this.assertCurrent(owner, generation);
-    const journal = await this.options.runtime.list();
+    // Joining a drain already in progress requires our own fresh read.
+    const journal = snapshot ?? await this.options.runtime.list();
     this.assertCurrent(owner, generation);
     return journal;
   }

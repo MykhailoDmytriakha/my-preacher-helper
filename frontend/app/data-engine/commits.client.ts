@@ -424,12 +424,25 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
     readByIds: (owner, ids) => transaction('readonly', (store, read, done) => {
       readCommitIdentities(store, read, owner, ids, requests => done([...requests.values()]));
     }),
-    readChainStep: (owner, knownIds, ids) => transaction('readonly', (store, read, done) => {
-      // Every request kind already shares this durable identity index, including older writers.
+    readChainStep: (owner, knownIds, expected) => transaction('readonly', (store, read, done) => {
+      // The preceding pass already knows the addresses. Issue all reads together,
+      // but accept no body until this transaction has checked its identity too.
+      const rows: CommitRequest[] = [];
+      let remaining = 1 + 2 * expected.length, valid = true;
+      const finish = (matches: boolean) => {
+        valid = valid && matches;
+        if (!--remaining) done(valid ? rows : null);
+      };
       read(store.getAllKeys(engineOwnerRange('identity', owner)), keys => {
-        if (keys.some(key => !Array.isArray(key) || typeof key[2] !== 'string' || !knownIds.has(key[2]))) { done(null); return; }
-        readCommitIdentities(store, read, owner, ids, requests => {
-          done(requests.size === ids.length ? ids.map(id => requests.get(id)!) : null);
+        finish(keys.every(key => Array.isArray(key) && typeof key[2] === 'string' && knownIds.has(key[2])));
+      });
+      expected.forEach((item, i) => {
+        const address = commitRowKey(item);
+        read(store.get(['identity', owner, item.id]), stored => finish(equalValues(stored, address)));
+        read(store.get(address), (row: CommitRequest | undefined) => {
+          if (!row || row.owner !== owner || row.id !== item.id) return finish(false);
+          rows[i] = readDraftActionTimes(row, 'commit');
+          finish(true);
         });
       });
     }),
