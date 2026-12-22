@@ -15,18 +15,18 @@ function matches(key: IDBValidKey, owner: string, editorId: string, generation: 
 /** In one fresh transaction, prove that every successor is still blocked by a pending predecessor.
  * Only the head can advance. Its current command still has to see any answer in the journal. */
 export function readWaitingNoteRoot(store: IDBObjectStore, read: StorageRead, owner: string, candidate: WaitingNoteQueue,
-  done: (root: CommitRequest | null) => void, purpose: 'prepare' | 'capture' = 'prepare'): void {
+  done: (root: CommitRequest | null, mixed?: boolean) => void, purpose: 'prepare' | 'capture' = 'prepare'): void {
   const index = purpose === 'capture' ? REQUEST_STATE_REVISION_INDEX : REQUEST_STATE_INDEX;
-  if (!store.indexNames?.contains(index)) { done(null); return; }
+  const indexed = store.indexNames?.contains(index);
   const { editorId, rows } = candidate;
   const requested = new Map(rows.map(({ id, generation }, i) => [id, { generation, i }]));
   if (rows.length < 2 || requested.size !== rows.length) { done(null); return; }
 
   const first = rows[0];
-  let checks = 4, valid = true, head: CommitRequest | null = null;
+  let checks = 4, valid = true, mixed = false, head: CommitRequest | null = null;
   const checked = (ok: boolean) => {
     valid = valid && ok;
-    if (!--checks) done(valid ? head : null);
+    if (!--checks) done(valid ? head : null, mixed);
   };
   read(store.get(['request', owner, editorId, first.generation]), (raw: CommitRequest | undefined) => {
     const root = readDraftActionTimes(raw, 'commit');
@@ -37,28 +37,35 @@ export function readWaitingNoteRoot(store: IDBObjectStore, read: StorageRead, ow
 
   // The identity table includes every request kind, including requests made by other tabs.
   readIndexEntries<IDBValidKey>(store, engineOwnerRange('identity', owner), read, entries => {
-    checked(entries.length === rows.length && entries.every(([identity, primary]) => {
+    const own = entries.filter(([key]) => Array.isArray(key) && typeof key[2] === 'string' && requested.has(key[2]));
+    mixed = own.length !== entries.length;
+    checked((!mixed || purpose === 'capture') && own.length === rows.length && own.every(([identity, primary]) => {
       const id = Array.isArray(identity) && identity.length === 3 ? identity[2] : undefined;
       const target = typeof id === 'string' ? requested.get(id) : undefined;
       return !!target && matches(primary, owner, editorId, target.generation);
     }));
-  }, rows.length + 1);
+  }, purpose === 'capture' ? undefined : rows.length + 1);
 
-  // Equal index values are ordered by primary key, here the strictly increasing editor generations.
-  // A queued request can change in place. Only revision zero still has the captured
-  // history. IndexedDB updates this index even for writes from an older tab.
+  // IndexedDB keeps these keys current even for a write by an older tab.
   const scope = purpose === 'capture' ? [owner, 'queued', 0] : [owner, 'queued'];
-  read(store.index(index).getAllKeys(IDBKeyRange.bound(scope, scope), rows.length), keys => {
-    checked(keys.length === rows.length - 1 && keys.every((key, i) => matches(key, owner, editorId, rows[i + 1].generation)));
+  const keys = indexed ? store.index(index).getAllKeys(IDBKeyRange.bound(scope, scope))
+    : store.getAllKeys(engineOwnerRange('request', owner, editorId));
+  read(keys, all => {
+    const own = all.filter(key => Array.isArray(key) && key[2] === editorId);
+    const expected = indexed ? rows.slice(1) : rows;
+    checked(own.length === expected.length && own.every((key, i) => matches(key, owner, editorId, expected[i].generation)));
   });
 
-  // A plain Save drops this link on initialization, even when its state is still queued.
-  readIndexEntries<{ commitReferences?: string[] }>(store, engineOwnerRange('reference', owner, 'dependency'), read, entries => {
-    checked(entries.length === rows.length - 1 && entries.every(([key, envelope]) => {
+  // Without the index the link witnesses a fresh capture. Every transition replaces or
+  // deletes it in the same transaction, including older writers which omit the witness.
+  readIndexEntries<{ commitReferences?: string[]; waitingNoteGeneration?: number }>(store, engineOwnerRange('reference', owner, 'dependency'), read, entries => {
+    const own = entries.filter(([key]) => Array.isArray(key) && typeof key[3] === 'string' && requested.has(key[3]));
+    checked(own.length === rows.length - 1 && own.every(([key, envelope]) => {
       const id = Array.isArray(key) && key.length === 4 ? key[3] : undefined;
       const target = typeof id === 'string' ? requested.get(id) : undefined;
       const links = envelope?.commitReferences;
-      return !!target && target.i > 0 && Array.isArray(links) && links.length === 1 && links[0] === rows[target.i - 1].id;
+      return !!target && target.i > 0 && (indexed || envelope?.waitingNoteGeneration === target.generation)
+        && Array.isArray(links) && links.length === 1 && links[0] === rows[target.i - 1].id;
     }));
-  }, rows.length);
+  }, purpose === 'capture' ? undefined : rows.length);
 }

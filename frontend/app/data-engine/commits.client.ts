@@ -33,6 +33,7 @@ import { projectServiceOrderInput, serviceOrderInputKey } from './serviceOrderIn
 import { createEngineStorageTransaction, engineOwnerRange, validateCommitReferences, type StorageRead } from './storage.client';
 import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
 
+import type { WaitingNoteCapture } from './blockedNoteQueue';
 import type { EditorRecord } from './controller';
 import type { OrdinaryEditorLease, OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
 import type { ResourceRef } from './types';
@@ -84,7 +85,9 @@ function retainPredecessor(store: IDBObjectStore, request: CommitRequest): void 
     }
     for (const id of request.deleteAfter ?? []) references.add(id);
   }
-  if (references.size) store.put({ commitReferences: [...references] }, key);
+  const waitingNote = request.revision === 0 && request.state === 'queued' && !request.initialized
+    && !request.command && !request.atomic && request.predecessor && request.baseline.resource.collection === 'studyNotes';
+  if (references.size) store.put({ commitReferences: [...references], ...(waitingNote && { waitingNoteGeneration: request.editGeneration }) }, key);
   else store.delete(key);
 }
 
@@ -384,23 +387,29 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
     const requests = await reading;
     return await isolateLegacyHardQuestionRequests(transaction, owner, requests) ? list(owner) : requests;
   };
+  const readHistory = (store: IDBObjectStore, read: StorageRead, owner: string, done: (rows: CommitRequest[]) => void,
+    history?: WaitingNoteCapture | null) => {
+    if (!history) return readCommitRows(store, read, owner, done);
+    readWaitingNoteRoot(store, read, owner, history.hint, (root, mixed) => {
+      if (!root) return readCommitRows(store, read, owner, done);
+      const verified = [root, ...history.successors];
+      if (!mixed) return done(verified);
+      readCommitRows(store, read, owner, done, undefined, verified);
+    }, 'capture');
+  };
   return {
     validatesClosedManualSource: true,
     validatesMembershipChoiceSource: true,
     list: owner => listWithLegacyRepair(owner, list(owner)),
     readWaitingNoteRoot: (owner, hint) => transaction('readonly', (store, read, done) =>
       readWaitingNoteRoot(store, read, owner, hint, done)),
-    listForNoteCapture: (owner, { hint, successors }) => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
-      readWaitingNoteRoot(store, read, owner, hint, root => {
-        if (root) done([root, ...successors]);
-        else readCommitRows(store, read, owner, done);
-      }, 'capture');
-    })),
+    listForNoteCapture: (owner, history) => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly',
+      (store, read, done) => readHistory(store, read, owner, done, history))),
     mayHaveDocumentAnswers: owner => transaction('readonly', (store, read, done) =>
       hasDocumentAnswerCandidates(store, read, owner, done)),
-    listForAcceptedProjections: owner => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
+    listForAcceptedProjections: (owner, history) => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
       hasAcceptedProjectionCandidates(store, read, owner, possible => {
-        if (possible) readCommitRows(store, read, owner, done);
+        if (possible) readHistory(store, read, owner, done, history?.());
         else done([]);
       });
     })),

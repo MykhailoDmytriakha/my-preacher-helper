@@ -91,11 +91,28 @@ export const commitDependencyKey = (owner: string, id: string): IDBValidKey => [
 
 /** Each capability has its own range so older bundles cannot prepare unsupported participants. */
 export function readCommitRows(store: IDBObjectStore, read: StorageRead, owner: string, done: (requests: CommitRequest[]) => void,
-  remember?: (key: IDBValidKey, request: CommitRequest) => void): void {
+  remember?: (key: IDBValidKey, request: CommitRequest) => void, verified?: readonly CommitRequest[]): void {
   const batches: CommitRequest[][] = [];
   let remaining = COMMIT_ROW_KINDS.length;
   COMMIT_ROW_KINDS.forEach((kind, position) => {
     const range = engineOwnerRange(kind, owner);
+    if (kind === 'request' && verified?.length) {
+      // Preserve native order, including unrelated rows that have no identity entry.
+      const known = new Map(verified.map(row => [JSON.stringify(commitRowKey(row)), row]));
+      read(store.getAllKeys(range), keys => {
+        const values: CommitRequest[] = [];
+        batches[position] = values;
+        let left = keys.length;
+        const finish = () => { if (!left && !--remaining) done(batches.flat()); };
+        keys.forEach((key, i) => {
+          const row = known.get(JSON.stringify(key));
+          if (row) { values[i] = row; left--; }
+          else read(store.get(key), value => { values[i] = readDraftActionTimes(value, 'commit'); left--; finish(); });
+        });
+        finish();
+      });
+      return;
+    }
     read(store.getAll(range), (values: CommitRequest[]) => {
       const decoded = values.map(value => readDraftActionTimes(value, 'commit'));
       batches[position] = decoded;

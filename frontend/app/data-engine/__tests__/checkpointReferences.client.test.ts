@@ -2,7 +2,9 @@ import { record, request, seedRequest } from '@test-utils/checkpointFixtures';
 
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { studyNoteReturnKey } from '../checkpointStorage.client';
-import { commitProjectionKey, commitRowKey, commitSnapshotKey } from '../retention.client';
+import { packPendingNoteText } from '../pendingNoteText';
+import { checkpointCommitReferences, commitProjectionKey, commitRowKey, commitSnapshotKey, createCommitCollectionWindow } from '../retention.client';
+import { snapshotSchema } from '../transport.client';
 
 import { installStorageHarness } from './storageHarness';
 
@@ -93,6 +95,68 @@ it.each(['editor', 'reopened'])('persists a letter without loading the previous 
   const saved = await createIndexedDbCheckpoints().read('owner', editorId);
   expect(saved?.checkpoint.draft?.content).toBe('latest words');
   expect(Object.keys(saved!.checkpoint.pending)).toEqual(saves.map(save => save.id));
+});
+
+it('persists the letter without loading a previous draft when another note is waiting', async () => {
+  const { storage, checkpoints, type } = setup(1);
+  await type();
+  const reads: unknown[] = [];
+  storage.onGet = (key, keyOnly) => {
+    if (!keyOnly && Array.isArray(key) && key[0] === 'checkpoint') reads.push(key);
+  };
+  await checkpoints.put(record('last letter', 'editor', saves));
+  expect(reads).toEqual([]);
+  expect((await checkpoints.read('owner', 'editor'))?.checkpoint.draft?.content).toBe('last letter');
+});
+
+it('does not move a mixed queue scan from typing to the maintenance pass after every pause', async () => {
+  const { storage } = setup(1);
+  const window = createCommitCollectionWindow();
+  const checkpoints = createIndexedDbCheckpoints(window.collect);
+  const sizes: number[] = [];
+  storage.onFullRead = (kind, _mode, count) => { if (kind === 'request') sizes.push(count); };
+  for (let i = 0; i < 6; i++) {
+    const finish = window.begin('owner');
+    await checkpoints.put(record('latest words ' + i, 'editor', saves));
+    await finish();
+  }
+  expect(sizes).toEqual([61]);
+});
+
+it('stores the common text once across many pauses and recovers every exact action including clocks and undo', async () => {
+  const { storage, checkpoints } = setup();
+  const text = 'Слово 🙌 '.repeat(1600);
+  const draft = record(text + '!', 'editor', saves);
+  let previous = text;
+  for (const [index, { id }] of saves.entries()) {
+    const words = index === 31 ? text : text.slice(0, 401) + index + text.slice(401);
+    const intent = draft.checkpoint.pending[id];
+    intent.value = { ...intent.value, content: words };
+    if (index !== 17) intent.studyNoteContentAction = {
+      before: { exists: true, value: previous }, after: { exists: true, value: words },
+      observedRevision: 1, time: { earliestMs: 1800000000000 + index, latestMs: 1800000000001 + index, provisionalOffsetMs: 5 },
+      ...(index > 0 && { predecessorOperationId: saves[index - 1].id }),
+    };
+    previous = words;
+  }
+  const expected = JSON.parse(JSON.stringify(draft.checkpoint.pending));
+  const linked = { ...draft, recoveryOrigins: [{ id: 'previous-editor', version: 'initial' }] };
+  expect(packPendingNoteText(linked)).toBe(linked);
+  await checkpoints.put(draft);
+  const raw = storage.rows.get(JSON.stringify(['checkpoint', 'owner', 'editor']));
+  expect((await createIndexedDbCheckpoints().read('owner', 'editor'))?.checkpoint.pending).toEqual(expected);
+  expect(draft.checkpoint.pending).toEqual(expected);
+  expect(JSON.stringify(raw).length).toBeLessThan(text.length * 10);
+  expect(checkpointCommitReferences(raw)).toEqual(saves.map(save => save.id));
+  const disk = raw as typeof draft;
+  const packed = disk.checkpoint.pending[saves[1].id].value;
+  // The previous reader uses this schema. It must never accept a partial document.
+  expect(snapshotSchema.safeParse({ ...draft.checkpoint.confirmed, value: packed }).success).toBe(false);
+  expect(disk.checkpoint.draft).toEqual(draft.checkpoint.draft);
+  if (!Array.isArray(packed)) throw new Error('Expected a packed change');
+  packed[1] = 'wrong-opening';
+  await expect(checkpoints.read('owner', 'editor')).rejects.toThrow('Unreadable pending note change');
+  expect(checkpointCommitReferences(raw)).toHaveLength(60);
 });
 
 it('notices a reference released after another tab adds a Save between letters', async () => {

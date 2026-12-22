@@ -6,6 +6,7 @@ import { shareNoteOpenings } from './checkpointCopy';
 import { checkpointKey, protectedCheckpointReference } from './checkpointKeys';
 import { readAnsweredProjections, validateCheckpointReferences } from './checkpointReferences.client';
 import { orderCommitRequests } from './commits';
+import { packPendingNoteText } from './pendingNoteText';
 import { equalValues } from './protocol';
 import { isResumableStudyNoteReturn, reconcileRecoveryRecord, recoveryCheckpointEditorId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
 import { recoveryChoiceFingerprint } from './recoveryChoice';
@@ -40,16 +41,18 @@ function deviceCheckpointRecord(record: EditorRecord) {
 /** Reuse the same validation and retention rules inside an existing native transaction. */
 export function writeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record: EditorRecord,
   creating: boolean, done: () => void, collect: CommitCollector = collectCommitRows, mode: 'collect' | 'defer' | 'quiet' = 'collect'): void {
-  placeCheckpointRecord(store, read, record, creating, versionRecoveryRecord, released => {
+  placeCheckpointRecord(store, read, record, creating, versionRecoveryRecord, (released, uncertain) => {
     // A letter remains a local write. If it dropped the last reference, the next maintenance pass must know.
     if (mode === 'defer') {
-      if (released) collect.released?.(record.owner);
+      // A collector with bounded quiet passes rechecks unknown releases on its
+      // regular sweep, just like releases by other tabs. Known releases stay eager.
+      if (released || (uncertain && !collect.quiet)) collect.released?.(record.owner);
       done();
       return;
     }
     const run = !released && mode === 'quiet' ? collect.quiet ?? collect : collect;
     run(store, read, record.owner, done);
-  });
+  }, mode !== 'collect');
 }
 
 /** Store the deciding copy and any later work it leaves for recovery in the same transaction. */
@@ -148,14 +151,15 @@ function whenAcceptedCopiesReleased(store: IDBObjectStore, read: StorageRead, ow
 
 /** The editor's rule for its own copy — kept while it holds the person's work, otherwise removed — without collecting rows. */
 function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record: EditorRecord,
-  creating: boolean, version: (record: EditorRecord) => EditorRecord, done: (released: boolean) => void): void {
+  creating: boolean, version: (record: EditorRecord) => EditorRecord, done: (released: boolean, uncertain?: boolean) => void,
+  allowQuiet = false): void {
   const frozen = validateRecoveryRecord(record, record.owner, record.editorId);
   const completed = frozen.completedCommits ?? [];
   const { resource } = frozen.checkpoint.confirmed;
   const witness = resource.collection === 'studyNotes' ? studyNoteReturnKey(frozen.owner, resource.id, frozen.editorId) : undefined;
   const references = checkpointCommitReferences(frozen);
   const key = checkpointKey(record.owner, record.editorId);
-  const place = (current: EditorRecord | undefined, projections: readonly string[], refreshMarker = false) => {
+  const place = (current: EditorRecord | undefined, projections: readonly string[], refreshMarker = false, mayRelease = false) => {
     if (witness) {
       const refresh = refreshMarker || current?.checkpoint?.studyNoteContentReturn || current?.checkpoint?.studyNoteContentDraft?.noteReturn;
       if (refresh || frozen.checkpoint.studyNoteContentReturn || frozen.checkpoint.studyNoteContentDraft?.noteReturn) {
@@ -168,7 +172,7 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
     const released = completed.length > 0 || (!keeps && Boolean(frozen.recoveryOrigins?.length))
       || (retained !== undefined && checkpointCommitReferences(current).some(id => !retained.has(id)));
     if (keeps) {
-      store.put(storeDraftActionTimes(deviceCheckpointRecord(version(frozen)), 'checkpoint'), key);
+      store.put(packPendingNoteText(storeDraftActionTimes(deviceCheckpointRecord(version(frozen)), 'checkpoint')), key);
       // An older tab can deliver a request without being able to read the protected checkpoint.
       const reference = protectedCheckpointReference(record.owner, record.editorId);
       if (reference) {
@@ -182,7 +186,7 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
       if (editorId === null || editorId === frozen.editorId) return null;
       return { key: checkpointKey(frozen.owner, editorId), remove: () => deleteCheckpointRecord(store, frozen.owner, editorId), owns: value => Boolean(validateRecoveryRecord(value,
         frozen.owner, editorId, frozen.checkpoint.confirmed.resource)) };
-    }, () => done(released));
+    }, () => done(released, mayRelease));
   };
   const validate = () => validateCheckpointReferences(store, read, record.owner, references, completed.length, coversOwner => {
     if (creating) return place(undefined, completed);
@@ -190,6 +194,10 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
     // there is nothing to release. Neither case needs a copy of the previous draft.
     if (witness && completed.length) return readAnsweredProjections(store, read, frozen.owner, completed, ids => place(undefined, ids, true));
     if (witness && coversOwner) return read(store.getKey(witness), existing => place(undefined, completed, existing !== undefined));
+    // A mixed queue cannot prove that no hold was dropped. A later sweep can
+    // check this without cloning the previous note on every letter and pause.
+    if (witness && allowQuiet && references.length >= 12) return read(store.getKey(witness), existing =>
+      place(undefined, completed, existing !== undefined, true));
     read(store.get(key), current => place(current, completed));
   });
   if (!creating) return validate();

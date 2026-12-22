@@ -319,7 +319,7 @@ export interface CommitStore {
   /** The full current queue, using borrowed history only after a native revision check. */
   listForNoteCapture?(owner: string, candidate: WaitingNoteCapture): Promise<CommitRequest[]>;
   /** Return no rows only when the store can prove that there is no accepted projection work. */
-  listForAcceptedProjections?(owner: string): Promise<CommitRequest[]>;
+  listForAcceptedProjections?(owner: string, history?: () => WaitingNoteCapture | null): Promise<CommitRequest[]>;
   /** False only when a fresh read rules out both conflicts and refusals. */
   mayHaveDocumentAnswers?(owner: string): Promise<boolean>;
   /** Screen editors use fresh IDs. A one-shot tag creation can resume the exact stored draft. */
@@ -805,6 +805,7 @@ export class CommitQueue {
   private requested = false;
   private deliveryRequested = false;
   private waitingNote: WaitingNoteQueue | null = null;
+  private offlineHistory: { hint: WaitingNoteQueue; noteId: string } | null = null;
 
   constructor(private readonly options: {
     store: CommitStore;
@@ -821,6 +822,7 @@ export class CommitQueue {
   setOwner(owner: string | null): void {
     if (owner === this.owner) return;
     this.waitingNote = null;
+    this.offlineHistory = null;
     this.receipts.reset();
     this.emittedRevisions.clear();
     this.owner = owner;
@@ -835,7 +837,7 @@ export class CommitQueue {
     const owner = this.owner, generation = this.generation;
     if (!owner) return [];
     const records = await (options?.acceptedProjection && this.options.store.listForAcceptedProjections
-      ? this.options.store.listForAcceptedProjections(owner) : this.options.store.list(owner));
+      ? this.options.store.listForAcceptedProjections(owner, () => this.borrowOfflineHistory(owner)) : this.options.store.list(owner));
     if (!this.current(owner, generation)) return [];
     records.forEach(request => this.receipts.observe(request));
     return orderCommitRequests(records);
@@ -1499,8 +1501,17 @@ export class CommitQueue {
 
   private rememberOfflineChain(owner: string, generation: number, records: CommitRequest[], saved: CommitRequest): void {
     if (!this.current(owner, generation)) return;
-    this.waitingNote = this.options.store.readWaitingNoteRoot && this.options.canDeliver?.() === false
+    const hint = this.options.store.readWaitingNoteRoot && this.options.canDeliver?.() === false
       ? waitingNoteQueue(records, saved) : null;
+    this.waitingNote = hint && hint.rows.length === records.length + 1 ? hint : null;
+    this.offlineHistory = hint ? { hint, noteId: saved.baseline.resource.id } : null;
+  }
+
+  private borrowOfflineHistory(owner: string) {
+    const { knownRequests, canDeliver } = this.options;
+    if (!this.offlineHistory || !knownRequests || canDeliver?.() !== false) return null;
+    const { hint, noteId } = this.offlineHistory;
+    return waitingNoteCapture(owner, hint.editorId, noteId, hint.rows.map(row => row.id), knownRequests);
   }
 
   /** A hint is good for just the next pass. Keep ordinary reads on their original
@@ -1543,7 +1554,9 @@ export class CommitQueue {
         const checked = checking && await checking;
         this.assertCurrent(owner, generation);
         const partial = this.partialBatch(step, checked);
-        const records: CommitRequest[] = partial?.records ?? await this.options.store.list(owner);
+        const history = !partial && !this.deliveryRequested && this.borrowOfflineHistory(owner);
+        const records: CommitRequest[] = partial?.records ?? await (history && this.options.store.listForNoteCapture
+          ? this.options.store.listForNoteCapture(owner, history) : this.options.store.list(owner));
         const scope = partial?.scope ?? 'full';
         this.assertCurrent(owner, generation);
         const deliveryStep = scope === 'delivery-step';

@@ -13,7 +13,8 @@ const minimumLength = 32;
 /** Only a candidate for the next offline pass. Retain no document bodies across transactions. */
 export function waitingNoteQueue(before: readonly CommitRequest[], saved: CommitRequest): WaitingNoteQueue | null {
   if (before.length + 1 < minimumLength || saved.baseline.resource.collection !== 'studyNotes') return null;
-  return describeChain([...before, saved]);
+  const own = before.filter(row => row.editorId === saved.editorId);
+  return own.length + 1 < minimumLength ? null : describeChain([...own, saved]);
 }
 
 /** Borrow only this editor's already remembered revisions for one read. The storage

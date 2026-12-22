@@ -78,7 +78,7 @@ it.each([true, false])('keeps the body history across a title edit and restart (
     expect(h.transport.send).toHaveBeenCalledTimes(32);
     expect(errors).toEqual([]);
     if (indexed) expect(scans).toEqual([31]);
-    else expect(scans).toContain(32);
+    else expect(scans).toEqual([31]);
   } finally { if (reopened) reopened.dispose(); else tab.dispose(); }
 });
 
@@ -117,6 +117,10 @@ it.each(['previous', 'revised'] as const)('loads the queue when waiting revision
     await firstSaves(type);
     await type({ content: 'Penultimate words' });
     const rows = (await h.commits.list('owner')).sort((a, b) => a.editGeneration - b.editGeneration);
+    if (reason === 'previous') {
+      // A previous writer replaces the link without the fresh capture witness.
+      h.storage.rows.set(JSON.stringify(commitDependencyKey('owner', rows[17].id)), { commitReferences: [rows[16].id] });
+    }
     if (reason === 'revised') {
       // Another tab writes the same generation. Neither its state nor its dependency changes.
       const other = createIndexedDbCommitStore();
@@ -132,6 +136,31 @@ it.each(['previous', 'revised'] as const)('loads the queue when waiting revision
     const next = (await h.commits.list('owner')).find(row => row.predecessor === rows[31].id);
     expect(next?.studyNoteContentAction?.predecessorOperationId).toBe(rows[31].id);
     expect(errors).toEqual([]);
+  } finally { tab.dispose(); }
+});
+
+it.each([true, 'previous', false] as const)('reads other editors freshly without reloading the waiting note (indexes: %s)', async indexed => {
+  const { h, tab, type, errors } = await fixture(indexed);
+  try {
+    await firstSaves(type);
+    await type({ content: 'First long chain' });
+    const [first] = await h.commits.list('owner');
+    const other = { ...first, id: 'another-save', editorId: 'another-editor', state: 'refused' as const, command: null,
+      result: { kind: 'refused' as const, operationId: 'another-save', code: 'not-allowed' } };
+    const key = commitRowKey(other);
+    h.storage.rows.set(JSON.stringify(key), other);
+    h.storage.rows.set(JSON.stringify(['identity', 'owner', other.id]), key);
+    const scans: number[] = [], bodies: unknown[] = [];
+    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') scans.push(count); };
+    h.storage.onGet = (address, keyOnly) => {
+      if (!keyOnly && Array.isArray(address) && address[0] === 'request') bodies.push(address);
+    };
+    await type({ content: 'Last words' });
+    expect(errors).toEqual([]);
+    expect(scans).toEqual([]);
+    expect(bodies.filter(address => JSON.stringify(address) === JSON.stringify(key)).length).toBeGreaterThanOrEqual(2);
+    expect(bodies.length).toBeLessThan(12);
+    expect((await h.commits.list('owner')).find(row => row.id === other.id)?.state).toBe('refused');
   } finally { tab.dispose(); }
 });
 

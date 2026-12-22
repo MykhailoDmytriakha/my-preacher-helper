@@ -21,6 +21,7 @@ import { editorResourceFromIdentity, isListActionEditor, isSermonChoiceRecoveryI
 import { recoverExegeticalPointProofs } from './exegeticalPointCapture';
 import { readField } from './fieldValues';
 import { outlinePlacementField } from './outlinePlacementResource';
+import { unpackPendingNoteText } from './pendingNoteText';
 import { diffFields, equalValues, getResourcePolicy, isValidIdentifier, matchesOutlinePointPlacement, validServiceOrderPlacementGap, validServiceOrderStepGap, validateCommand } from './protocol';
 import { recoverySources } from './recoveryPresence';
 import { recoveryOrigins } from './recoverySource';
@@ -457,7 +458,7 @@ function recoverSermonPointRetry(checkpoint: Fields, confirmed: Fields, hadRetry
 
 /** Validate recovered disk data before it can enter a controller or another account. */
 export function validateRecoveryRecord(value: unknown, owner: string, editorId: string, resource?: ResourceRef): EditorRecord {
-  value = readDraftActionTimes(value, 'checkpoint');
+  value = readDraftActionTimes(unpackPendingNoteText(value), 'checkpoint');
   const dropped: string[] = [];
   let checked = value;
   if (isFields(value) && isFields(value.checkpoint)) {
