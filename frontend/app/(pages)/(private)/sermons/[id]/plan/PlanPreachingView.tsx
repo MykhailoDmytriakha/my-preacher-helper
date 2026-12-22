@@ -5,6 +5,7 @@ import Breadcrumbs from "@/components/navigation/Breadcrumbs";
 import PreachingTimer from "@/components/PreachingTimer";
 import { Sermon } from "@/models/models";
 import { sermonLanguage } from "@/utils/documentLanguage";
+import { FULL_BLEED } from '@/utils/phoneWidth';
 import { TOP_BAR_SURFACE } from "@/utils/themeColors";
 import { thoughtsForPreaching } from "@/utils/thoughtsForPreaching";
 
@@ -50,7 +51,7 @@ export default function PlanPreachingView({
   return (
     <>
       <PlanMarkdownGlobalStyles variant="preaching" />
-      <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900">
+      <div className={`${FULL_BLEED} break-words min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900`}>
         <div ref={timerBarRef} className={`page-gesture-follow fixed top-0 left-0 right-0 z-40 border-b border-gray-200 dark:border-gray-700 shadow-sm ${TOP_BAR_SURFACE}`}>
           <PreachingTimer
             initialDuration={preachingDuration !== null ? preachingDuration : 0}
@@ -71,6 +72,7 @@ export default function PlanPreachingView({
                 <Breadcrumbs forceShow={true} />
               </div>
               <FullPlanContent
+                ownerId={sermon.userId}
               sermonWrittenIn={sermonLanguage(sermon)}
                 sermonTitle={sermon.title}
                 sermonVerse={sermon.verse}

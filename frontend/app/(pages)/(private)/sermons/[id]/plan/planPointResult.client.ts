@@ -3,12 +3,13 @@ import { readDraftAddress } from '@/utils/draftAddress';
 import { clearDraftIfMatches, draftKey, findDraftCopies, readDraft, saveDraft } from '@/utils/durableDraft';
 
 import type { PlanStyle } from '@/api/clients/planTypes';
+import type { PlanPointAnswer } from '@/utils/planPointMarkdown';
 import type { PlanResultOrigin } from '@/utils/planResultOrigin';
 
 type Attempt = { id: string; style: PlanStyle; openingKey?: string; contextKey?: string; inboxOrigin?: PlanResultOrigin };
 export type PlanPointResult = Attempt & (
   { kind: 'pending'; receiptMissing?: boolean }
-  | { kind: 'ready'; content: string; basisCheck?: 'checking' | 'changed' }
+  | { kind: 'ready'; basisCheck?: 'checking' | 'changed' } & PlanPointAnswer
   | { kind: 'failed'; message: string }
 );
 

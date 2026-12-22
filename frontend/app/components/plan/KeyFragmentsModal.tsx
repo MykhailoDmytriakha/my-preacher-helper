@@ -8,6 +8,7 @@ import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { SermonPoint, Thought } from "@/models/models";
+import { INNER_FRAME_SIDE, OUTER_FRAME_SIDE, WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { announceIfPersisted, awaitAcceptance, type WriteSubmission } from '@/utils/recoverableWrite';
 import { writeFailureTranslationKey } from '@/utils/writeRecovery';
 import { useTranslation } from "@locales/useTranslation";
@@ -242,7 +243,7 @@ const KeyFragmentsModal: React.FC<KeyFragmentsModalProps> = ({
         </div>
 
         {/* Modal Content */}
-        <div className="p-4 overflow-y-auto flex-grow">
+        <div className={`py-4 ${OUTER_FRAME_SIDE[4]} overflow-y-auto flex-grow`}>
           {/* Collapsible instructions */}
           <div className="mb-6 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800">
             <div 
@@ -275,12 +276,12 @@ const KeyFragmentsModal: React.FC<KeyFragmentsModalProps> = ({
             )}
           </div>
 
-          <p className="mb-4 text-sm text-gray-600 dark:text-gray-300">
+          <p className={`mb-4 ${WORDS_IN_OUTER_FRAME} text-sm text-gray-600 dark:text-gray-300`}>
             {t("plan.selectTextToMarkAsKeyFragment")}
           </p>
 
           {localThoughts.length === 0 ? (
-            <p className="text-gray-500">{t("plan.noThoughtsAssigned")}</p>
+            <p className={`${WORDS_IN_OUTER_FRAME} text-gray-500`}>{t("plan.noThoughtsAssigned")}</p>
           ) : (
             <div
               data-testid="thoughts-container"
@@ -288,14 +289,14 @@ const KeyFragmentsModal: React.FC<KeyFragmentsModalProps> = ({
               onMouseUp={handleMouseUp}
             >
               {localThoughts.map((thought) => (
-                <div key={thought.id} className="border rounded-lg p-4 dark:border-gray-700">
+                <div key={thought.id} className={`border rounded-lg py-4 ${INNER_FRAME_SIDE[4]} dark:border-gray-700`}>
                   <h3 className="font-medium mb-2 text-gray-800 dark:text-white">
                     {t("plan.thought")}:
                   </h3>
                   
                   {/* Thought Text - Selectable */}
                   <div
-                    className="mb-4 p-3 bg-gray-50 dark:bg-gray-900 rounded text-gray-800 dark:text-gray-200 user-select-text whitespace-pre-wrap cursor-text hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors duration-200 border-2 border-transparent hover:border-blue-200 dark:hover:border-blue-700"
+                    className={`mb-4 py-3 ${INNER_FRAME_SIDE[3]} bg-gray-50 dark:bg-gray-900 rounded text-gray-800 dark:text-gray-200 user-select-text whitespace-pre-wrap cursor-text hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors duration-200 border-2 border-transparent hover:border-blue-200 dark:hover:border-blue-700`}
                     data-thought-id={thought.id}
                     data-testid={`thought-text-${thought.id}`}
                     style={{ userSelect: "text" }}

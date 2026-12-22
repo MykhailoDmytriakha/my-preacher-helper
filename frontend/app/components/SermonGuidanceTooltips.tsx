@@ -2,6 +2,7 @@ import { InformationCircleIcon } from "@heroicons/react/24/outline";
 import React from "react";
 
 import { usePanelPosition } from "@/hooks/usePanelPosition";
+import { STEP_PARTS } from "@/utils/planLaw";
 
 type PopoverAlignment = 'left' | 'right';
 
@@ -133,11 +134,9 @@ export const OutlinePointGuidanceTooltip: React.FC<{
               {t('structure.outlineHelp.title')}
             </div>
             <ul className="list-disc pl-4 space-y-1 text-gray-700 dark:text-gray-200">
-              <li>{t('structure.outlineHelp.verse')}</li>
-              <li>{t('structure.outlineHelp.explanation')}</li>
-              <li>{t('structure.outlineHelp.illustration')}</li>
-              <li>{t('structure.outlineHelp.argumentation')}</li>
-              <li>{t('structure.outlineHelp.application')}</li>
+              {STEP_PARTS.map((part) => (
+                <li key={part}>{`${t(`plan.law.${part}.name`)}: ${t(`plan.law.${part}.meaning`)}`}</li>
+              ))}
             </ul>
           </div>
         </div>

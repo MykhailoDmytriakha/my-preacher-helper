@@ -5,6 +5,7 @@ import React from 'react';
 
 import '@locales/i18n';
 
+import { BOX_OF_BOXES } from '@/utils/phoneWidth';
 import { UI_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -26,7 +27,7 @@ const TextContextStepContent: React.FC<TextContextStepContentProps> = ({ fields 
   return (
     <div id="step-textcontext-panel" className="space-y-3">
       {/* Section 1: Select passage */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-2">
           <BookOpen className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.textContext.actions.selectPassage')}</h4>
@@ -40,7 +41,7 @@ const TextContextStepContent: React.FC<TextContextStepContentProps> = ({ fields 
       </div>
 
       {/* Section 1.5: Passage summary in own words */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <BookOpen className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.textContext.passageSummary.title')}</h4>
@@ -54,7 +55,7 @@ const TextContextStepContent: React.FC<TextContextStepContentProps> = ({ fields 
       </div>
 
       {/* Section 2: Read whole book once */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <CheckCircle className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.textContext.actions.readWholeBookOnce')}</h4>
@@ -72,7 +73,7 @@ const TextContextStepContent: React.FC<TextContextStepContentProps> = ({ fields 
       </div>
 
       {/* Section 3: Find context */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <Search className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.textContext.actions.findContext')}</h4>
@@ -86,7 +87,7 @@ const TextContextStepContent: React.FC<TextContextStepContentProps> = ({ fields 
       </div>
 
       {/* Section 4: Repeated words */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <Repeat className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.textContext.actions.findRepeatedWords')}</h4>

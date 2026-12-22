@@ -91,3 +91,14 @@ it('uses canonical legacy text only when a working field is absent', () => {
   expect(cells.map(cell => cell.current)).toEqual(['Stored the old way', '']);
   expect(cells.map(cell => cell.name)).toEqual(['1 · Grace', '1.1 · Given freely']);
 });
+
+/**
+ * BUG-20261221-plan-answer-offered-again-after-taken: the text from last time is a plan text, and it reads like the plan —
+ * a generated point came back as `**Объяснение:**` and quoted verse marks, raw Markdown no one reads on the plan itself.
+ */
+it('shows the waiting words and the words in the plan as the plan shows them, not as Markdown marks', () => {
+  const recovered = '*Luke 15:18:* "I will arise"\n\n**Explanation:**\n- the son decides';
+  render(<PlanDraftRecoveryBar cells={recoveredCells({ p1: recovered }, sermon)} onRestore={jest.fn()} onDiscard={jest.fn()} />);
+  // Both go through the plan's own Markdown reader (react-markdown is stubbed in Jest as `data-testid="markdown"`).
+  expect(screen.getAllByTestId('markdown').map(node => node.textContent)).toEqual([recovered, 'Newer text written on the phone']);
+});

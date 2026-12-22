@@ -52,6 +52,20 @@ export const STRUCTURE_SUGGESTION_COLORS = {
   revert: 'border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100 hover:text-orange-800 dark:border-orange-700 dark:bg-orange-900/30 dark:text-orange-400 dark:hover:bg-orange-900/50 dark:hover:text-orange-300',
 } as const;
 
+/**
+ * The name of a plan's part where the preacher has no tag of that name; his own tag's colour comes first
+ * (`components/plan/PlanPartNames.tsx`). Each carries white or black words at 4.5:1 or more.
+ */
+export const PLAN_PART_COLORS = {
+  explanation: '#0f766e',
+  example: '#b45309',
+  argument: '#6d28d9',
+  application: '#15803d',
+  bridge: '#475569',
+  recap: '#475569',
+  keyPhrase: '#1d4ed8',
+} as const;
+
 export const PLAN_REFINEMENT_COLORS = {
   panel: 'border-blue-200 bg-blue-50/40 dark:border-blue-800/60 dark:bg-blue-950/20',
   heading: 'text-gray-900 dark:text-gray-100',
@@ -520,6 +534,21 @@ export type CareCardTone = keyof typeof CARE_CARD_TONES;
  * `count` the colour of a number the chip carries after its label: a note's tag another note also carries shows how
  * many (`count`), a tag of this note only is outlined (the owner, 2026-11-30, board «Теги заметки — где ещё»).
  */
+/**
+ * The words taken from a verse for a search, each with a colour of its own (the owner, 2026-12-20: «мне нравится, когда разные
+ * цвета есть»): on its chip, under it in every found verse, and under the finger as it is taken (`::highlight(bible-word-taken-…)`
+ * in `globals.css`, the same order). Dark letters on the full colour hold 4.5:1 in both themes. Rose is left out: it is the
+ * colour of the words of Christ. A sixth word begins the colours again.
+ */
+export const FOUND_WORD_TONES = [
+  { chip: 'bg-amber-400 text-gray-950 hover:bg-amber-300', dot: 'bg-amber-400', line: 'decoration-amber-500 dark:decoration-amber-400', near: 'border-amber-600 dark:border-amber-400' },
+  { chip: 'bg-sky-400 text-gray-950 hover:bg-sky-300', dot: 'bg-sky-400', line: 'decoration-sky-500 dark:decoration-sky-400', near: 'border-sky-600 dark:border-sky-400' },
+  { chip: 'bg-emerald-400 text-gray-950 hover:bg-emerald-300', dot: 'bg-emerald-400', line: 'decoration-emerald-500 dark:decoration-emerald-400', near: 'border-emerald-600 dark:border-emerald-400' },
+  { chip: 'bg-fuchsia-400 text-gray-950 hover:bg-fuchsia-300', dot: 'bg-fuchsia-400', line: 'decoration-fuchsia-500 dark:decoration-fuchsia-400', near: 'border-fuchsia-600 dark:border-fuchsia-400' },
+  { chip: 'bg-orange-400 text-gray-950 hover:bg-orange-300', dot: 'bg-orange-400', line: 'decoration-orange-500 dark:decoration-orange-400', near: 'border-orange-600 dark:border-orange-400' },
+] as const;
+export const foundWordTone = (word: number) => FOUND_WORD_TONES[word % FOUND_WORD_TONES.length];
+
 export const CHIP_TONES = {
   emerald: {
     base: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200',

@@ -19,6 +19,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { hardCap } from '@/services/usageLimits';
 import { refusalWords, saidError, sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { apiClient } from '@/utils/apiClient';
+import { PAGE_SIDE } from '@/utils/phoneWidth';
 import { EMERALD_SURFACE } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 import '@locales/i18n';
@@ -714,7 +715,7 @@ function AdminScreen({
   return (
     <>
       <LanguageInitializer />
-      <main className="mx-auto max-w-screen-2xl px-4 py-7 md:px-5 md:py-8">
+      <main className={`mx-auto max-w-screen-2xl ${PAGE_SIDE[4]} py-7 md:px-5 md:py-8`}>
         {readOnly && <p className="mb-4 rounded-lg bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">{t('admin.offlineReadOnly')}</p>}
         <div className="grid gap-5 md:grid-cols-[15rem_minmax(0,1fr)] md:items-start md:gap-8">
           <aside className="md:sticky" style={{ top: stickyTopBelowNav(navHeight) }}>
@@ -800,7 +801,7 @@ function entitlementChange(draft: EntitlementDraft): { patch: EntitlementPatch }
 
 function AdminLoading() {
   const { t } = useTranslation();
-  return <main className="mx-auto flex min-h-[60vh] max-w-3xl items-center justify-center px-4 text-slate-600 dark:text-slate-300"><p role="status">{t('admin.loading')}</p></main>;
+  return <main className={`mx-auto flex min-h-[60vh] max-w-3xl items-center justify-center ${PAGE_SIDE[4]} text-slate-600 dark:text-slate-300`}><p role="status">{t('admin.loading')}</p></main>;
 }
 
 export default function AdminPage() {
@@ -1055,7 +1056,7 @@ function AdminWorkspace({ owner }: { owner: string }) {
   if (access === 'unavailable' || (readOnly && !offlineUsers && !offlineModels)) {
     const title = readOnly ? 'admin.offlineUnavailableTitle' : 'admin.accessUnavailableTitle';
     const description = readOnly ? 'admin.offlineUnavailableDescription' : 'admin.accessUnavailableDescription';
-    return <main className="mx-auto max-w-3xl px-4 py-10">
+    return <main className={`mx-auto max-w-3xl ${PAGE_SIDE[4]} py-10`}>
       <section className="rounded-xl border border-slate-200 bg-slate-50 p-6 dark:border-slate-700 dark:bg-slate-900">
         <h1 className="text-xl font-semibold">{t(title)}</h1>
         <p className="mt-2">{t(description)}</p>
@@ -1063,7 +1064,7 @@ function AdminWorkspace({ owner }: { owner: string }) {
       </section>
     </main>;
   }
-  if (access === 'unauthorized') return <main className="mx-auto max-w-3xl px-4 py-10"><section className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100"><h1 className="text-xl font-semibold">{t('admin.notAuthorizedTitle')}</h1><p className="mt-2">{t('admin.notAuthorizedDescription')}</p><Link className="mt-4 inline-block font-medium underline" href="/">{t('admin.backHome')}</Link></section></main>;
+  if (access === 'unauthorized') return <main className={`mx-auto max-w-3xl ${PAGE_SIDE[4]} py-10`}><section className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100"><h1 className="text-xl font-semibold">{t('admin.notAuthorizedTitle')}</h1><p className="mt-2">{t('admin.notAuthorizedDescription')}</p><Link className="mt-4 inline-block font-medium underline" href="/">{t('admin.backHome')}</Link></section></main>;
 
   return (
     <>

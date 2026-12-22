@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from 'react';
 
 import { BookNavigator, BookOnList, PickerWindow, SearchPicker } from '@/components/bible/BiblePicker';
 import { panelVerticalPlacement, type PanelSide } from '@/utils/panelPlacement';
+import { UNSELECTABLE } from '@/utils/systemSelection';
 
 
 jest.mock('@/components/bible/search/BibleSearch', () => ({
@@ -137,6 +138,17 @@ describe('anchored Bible picker viewport', () => {
       view.unmount();
       trigger.remove();
     }
+  });
+
+  // What the class says to Safari: `__tests__/styles/systemSelectionCss.test.ts`.
+  it('gives iPadOS no label to select on a button that is held: the book and its chapters', async () => {
+    render(<BookOnList bookId="Psalms" bible="kjv" locale="en" wide here={{ chapter: 119, verse: 1 }} onOpen={jest.fn()} />);
+    const book = screen.getByRole('button', { name: 'Psalms' });
+    expect(book).toHaveClass(...UNSELECTABLE.split(' '));
+    await userEvent.click(book);
+    const held = screen.getByRole('dialog', { name: 'bible.chooseChapter' }).querySelectorAll('[data-long-press]');
+    expect(held.length).toBeGreaterThan(100);
+    held.forEach((button) => expect(button).toHaveClass(...UNSELECTABLE.split(' ')));
   });
 
   it('moves BookOnList above its frozen low anchor after the viewport height is reduced', async () => {

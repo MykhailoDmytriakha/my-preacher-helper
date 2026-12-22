@@ -691,3 +691,36 @@ it('captures current selected draft content with a revision and closes the compo
   await act(async () => { view.result.current.accept('sub'); });
   expect(view.cells).toEqual({ p: 'Parent', sub: '- Refined' });
 });
+
+/**
+ * BUG-20261221-plan-result-left-running-asks-to-check-by-hand: the plan asked the server once when it opened; if the
+ * answer was still being written, it said «try again in a few seconds» and waited for a press. It waits by itself.
+ */
+describe('an answer still being written when the plan reopens', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('keeps asking for the stored answer by itself until it comes — never a new paid request', async () => {
+    jest.mocked(generateNotePlanContent).mockRejectedValueOnce(new TypeError('Network offline'));
+    const original = setup({ p: 'Original' });
+    await act(async () => { await original.result.current.generate(point); });
+    const [, , operation] = jest.mocked(generateNotePlanContent).mock.calls[0];
+    original.unmount();
+
+    const stillWriting = Object.assign(new Error('Still running'), { code: 'ai-result-pending', status: 504 });
+    jest.mocked(generateNotePlanContent).mockRejectedValueOnce(stillWriting).mockResolvedValueOnce(generated);
+    const reopened = setup({ p: 'Original' });
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(reopened.result.current.pending).toHaveLength(1);
+    // The point's button spins while the screen waits: there is nothing for him to press.
+    expect(reopened.result.current.generatingIds.p).toBe(true);
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+
+    const checks = jest.mocked(generateNotePlanContent).mock.calls.slice(1);
+    expect(checks).toHaveLength(2);
+    expect(checks.every(([, , check]) => check?.recoverOnly === true && check.operationId === operation?.operationId)).toBe(true);
+    expect(reopened.result.current.proposals.p.contentByNodeId).toEqual(generated.contentByNodeId);
+    expect(reopened.result.current.generatingIds.p).toBeFalsy();
+  });
+});

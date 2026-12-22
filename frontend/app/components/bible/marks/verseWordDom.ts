@@ -34,6 +34,23 @@ export function mapVerseText(container: Element): VerseTextMap {
   return { pieces, words };
 }
 
+/** The longest run of letters in what is printed between two spaces: «daughter» of "daughter-in-law,". */
+export function longestPart(printed: string): { text: string; at: number } | null {
+  let best: { text: string; at: number } | null = null;
+  for (const part of printed.matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’ʼ]*/gu)) {
+    const text = part[0].replace(/['’ʼ]+$/u, '');
+    if (!best || text.length > best.text.length) best = { text, at: part.index ?? 0 };
+  }
+  return best;
+}
+
+/** The verse's text as its pieces stand, a line break as one sign. */
+function textOf({ pieces }: VerseTextMap): string {
+  let text = '';
+  pieces.forEach(({ node, start }) => { text = text.padEnd(start, '\n') + node.data; });
+  return text;
+}
+
 /** The word at a character of the verse; in the space between words, the word before it. */
 export function wordIndexAt(map: VerseTextMap, char: number): number | null {
   if (map.words.length === 0) return null;
@@ -65,6 +82,21 @@ export function wordsRange(map: VerseTextMap, first: number, last: number): Rang
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset);
   return range;
+}
+
+/**
+ * The letters of one word of a verse that a search takes: without the comma or the quote printed with it, and of a word joined by
+ * hyphens its longest part alone — what is lit is what is searched.
+ */
+export function wordLettersRange(container: Element, index: number): Range | null {
+  const map = mapVerseText(container);
+  const word = map.words[index];
+  if (!word) return null;
+  const printed = textOf(map).slice(word[0], word[1]);
+  const letters = longestPart(printed);
+  if (!letters) return null;
+  const from = word[0] + letters.at;
+  return wordsRange({ pieces: map.pieces, words: [[from, from + letters.text.length]] }, 0, 0);
 }
 
 type CaretDocument = Document & {

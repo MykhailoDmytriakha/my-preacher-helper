@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 
 import { useDiscardQuestion } from '@/hooks/useConfirm';
 import { useModalLayer } from '@/hooks/useModalLayer';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { FORM_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -175,9 +176,9 @@ export default function FormDialog({ title, titleAction, cornerAction, eyebrow, 
   if (banded) {
     const bands = (
       <div className="flex min-h-0 flex-col">
-        <div className="shrink-0 border-b border-gray-200 px-5 py-4 dark:border-gray-800">{head}</div>
-        <div ref={bodyRef} className={`${bodyHeight} flex-1 space-y-6 overflow-y-auto px-5 py-5`}>{children}</div>
-        <div className="shrink-0 border-t border-gray-200 px-5 py-4 dark:border-gray-800">{footer}</div>
+        <div className={`shrink-0 border-b border-gray-200 ${CARD_SIDE[5]} py-4 dark:border-gray-800`}>{head}</div>
+        <div ref={bodyRef} className={`${bodyHeight} flex-1 space-y-6 overflow-y-auto ${CARD_SIDE[5]} py-5`}>{children}</div>
+        <div className={`shrink-0 border-t border-gray-200 ${CARD_SIDE[5]} py-4 dark:border-gray-800`}>{footer}</div>
       </div>
     );
     return createPortal(
@@ -200,7 +201,7 @@ export default function FormDialog({ title, titleAction, cornerAction, eyebrow, 
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}
         className={`flex h-[100dvh] w-full flex-col overflow-hidden border border-gray-200/70 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-900 sm:h-auto sm:max-h-[85vh] sm:rounded-2xl ${width}`}>
         <div className={`h-1 w-full shrink-0 bg-gradient-to-r ${FORM_COLORS[tone].gradient}`} />
-        <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-7">
+        <div className={`min-h-0 flex-1 overflow-y-auto py-5 sm:py-7 ${CARD_SIDE[7]}`}>
           {head}
           {children}
         </div>

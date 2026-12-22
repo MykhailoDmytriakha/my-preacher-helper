@@ -1,6 +1,8 @@
-import { generateNotePlanPoint, generatePlanPointContent } from '@/api/clients/openAI.client';
+import { generateNotePlanPoint } from '@/api/clients/openAI.client';
+import { generatePlanPointContent } from '@/api/clients/planPoint.structured';
 import { NotePlanResponseSchema } from '@/config/schemas/zod/notePlan.zod';
-import { PlanCueGroupSchema } from '@/config/schemas/zod/planPointContent.zod';
+import { PlanPointMainSchema } from '@/config/schemas/zod/planPointParts.zod';
+import { PLAN_PART_LINES } from '@/utils/planSteps';
 
 import type { NotePlanInput } from '@/config/prompts/user/notePlanTemplate';
 import type { PlanStyle } from '@/api/clients/planTypes';
@@ -10,32 +12,18 @@ jest.mock('@clients/structuredOutput', () => ({
 }));
 
 /**
- * ONLY THE PLAN LENGTH SETTING MAY SAY HOW MANY CUES TO PRODUCE.
+ * ONLY THE PLAN LENGTH SETTING MAY SAY HOW MUCH TO PRODUCE, AND IN ONE PLACE.
  *
- * "Plan volume" (SHORT / MEDIUM / DETAILED) asks for 2-4, 4-7 and 10-18 cue lines. It was
- * reaching the model — measured: the POST body carried `style: "exegetical"` and the style
- * block was in the system prompt — and it changed nothing, because the SAME request also
- * said "2-5 cues" twice: in the `cues` schema description and in the cue line of the plan
- * point system prompt. A field description is part of the JSON contract and outweighs a
- * sentence in the prompt, so every style landed on 5 cues: Short gave 5 (710 chars),
- * Detailed gave 5 (546 chars).
+ * "Plan volume" once reached the model and changed nothing, because the SAME request also said "2-5 cues" in a field
+ * description, which outweighs a sentence of the prompt: every length landed on 5 cues.
  *
- * The prompt file already knew the rule — its own DENSITY section says the plan length
- * instructions control how many cues per group. It just contradicted itself one line above.
- *
- * So the invariant is not "the style is passed" (it was) but: the count is stated in ONE
- * place. These tests read the prompt that actually gets sent.
+ * Since 2026-12-20 a point made from thoughts does not ask the model for a number at all: it sorts every sentence and
+ * weighs it, and the code keeps as many lines as the length allows (`PLAN_PART_LINES`, `utils/planSteps.ts`;
+ * `planPointMarkdown.test`). The plan made from a note still states its count in the prompt's length block.
  */
 
 const structuredOutput = () =>
   jest.requireMock('@clients/structuredOutput') as { callWithStructuredOutput: jest.Mock };
-
-/** The volume ranges each style asks for — see `getStyleInstructions`. */
-const STYLE_TARGET: Record<PlanStyle, string> = {
-  memory: '2-4',
-  narrative: '4-7',
-  exegetical: '10-18',
-};
 
 /**
  * A plan from a note changes only its leaves with the length: thoughts per step (`notePlanLengthInstructions`);
@@ -76,14 +64,6 @@ beforeEach(() => {
 });
 
 describe('the plan length setting is the only thing that states cue volume', () => {
-  it('does not put a cue count in the schema field description', () => {
-    const description = PlanCueGroupSchema.shape.cues.description ?? '';
-
-    expect(description).not.toBe('');
-    // The valuable half — "in the author's own words" — must stay; only the number goes.
-    expect(ranges(description)).toEqual([]);
-  });
-
   it.each(['memory', 'narrative', 'exegetical'] as const)(
     'sends the %s target, and no competing count of thoughts outside the length block, to the note editor',
     async (style) => {
@@ -102,84 +82,26 @@ describe('the plan length setting is the only thing that states cue volume', () 
     }
   );
 
-  it.each(['memory', 'narrative', 'exegetical'] as const)(
-    'sends the %s target, and no competing count on the cue line, to the paired editor',
-    async (style) => {
-      structuredOutput().callWithStructuredOutput.mockResolvedValue({
-        success: true,
-        data: { groups: [{ heading: null, cues: ['a'], refs: [] }], turn: null },
-        refusal: null,
-      });
-
-      await generatePlanPointContent(
-        'A sermon in progress',
-        '1 Chronicles 4:9-10',
-        'Who stood out',
-        ['A thought about who stood out'],
-        'introduction',
-        [],
-        undefined,
-        style,
-        undefined,
-        'user-1'
-      );
-      const systemPrompt = capturedSystemPrompt();
-
-      expect(systemPrompt).toContain(STYLE_TARGET[style]);
-
-      /**
-       * The line that tells the model what `cues` is must carry no number of its own. Other
-       * ranges in this prompt are about different things and stay: "5-7 key words" describes
-       * one reference, and "Еф. 2:20-22" is a Bible reference inside an example.
-       */
-      const cueLines = systemPrompt
-        .split('\n')
-        .filter((line) => /^-\s*cues:/.test(line.trim()));
-
-      expect(cueLines.length).toBeGreaterThan(0);
-      cueLines.forEach((line) => expect(ranges(line)).toEqual([]));
+  it('asks the model of a point made from thoughts for no count, at any length: the code keeps the lines', async () => {
+    structuredOutput().callWithStructuredOutput.mockResolvedValue({ success: true, data: { places: [], steps: [], lines: [] }, refusal: null });
+    const prompts: string[] = [];
+    for (const style of Object.keys(PLAN_PART_LINES) as PlanStyle[]) {
+      structuredOutput().callWithStructuredOutput.mockClear();
+      await generatePlanPointContent({
+        sermonTitle: 'A sermon in progress', sermonVerse: '1 Chronicles 4:9-10', point: 'Who stood out', section: 'main',
+        thoughts: [{ content: 'A thought about who stood out among them' }], style,
+      }, 'user-1');
+      prompts.push(capturedSystemPrompt());
     }
-  );
-
-  /**
-   * A cap does not have to be a number. The note prompt opened with "short concrete memory
-   * anchors, not an essay" — unconditional, on every style — and that alone held DETAILED
-   * down to 6 cues after the numeric caps were gone. So each prompt must name the plan
-   * length block as the authority on volume, out loud.
-   */
-  it.each([
-    ['note editor', async () => { await generateNotePlanPoint(noteInput(), 'exegetical', 'user-1'); }],
-    ['paired editor', async () => {
-      await generatePlanPointContent(
-        'A sermon in progress', '1 Chronicles 4:9-10', 'Who stood out',
-        ['A thought about who stood out'], 'introduction', [], undefined, 'exegetical', undefined, 'user-1'
-      );
-    }],
-  ] as const)('tells the %s that volume is set by the plan length block', async (_name, run) => {
-    await run();
-
-    expect(capturedSystemPrompt()).toMatch(/PLAN LENGTH/);
+    expect(new Set(prompts).size).toBe(1);
+    expect(prompts[0]).toMatch(/every sentence, in turn, none passed by/);
+    expect(ranges(PlanPointMainSchema.shape.lines.description ?? '')).toEqual([]);
+    expect(ranges(PlanPointMainSchema.shape.steps.description ?? '')).toEqual([]);
   });
 
-  /**
-   * The examples show what the FIELDS look like, not how much to write. Each carries 3-5
-   * cues, which quietly pulls DETAILED back down to SHORT, so the prompt has to say out
-   * loud that their length is not the target.
-   */
-  it('tells the model the examples show shape, not volume', async () => {
-    await generatePlanPointContent(
-      'A sermon in progress',
-      '1 Chronicles 4:9-10',
-      'Who stood out',
-      ['A thought about who stood out'],
-      'introduction',
-      [],
-      undefined,
-      'exegetical',
-      undefined,
-      'user-1'
-    );
+  it('names the plan length block as the authority on volume for the note editor', async () => {
+    await generateNotePlanPoint(noteInput(), 'exegetical', 'user-1');
 
-    expect(capturedSystemPrompt()).toMatch(/examples?[^\n]*\bshape\b[^\n]*\bnot\b[^\n]*volume/i);
+    expect(capturedSystemPrompt()).toMatch(/PLAN LENGTH/);
   });
 });

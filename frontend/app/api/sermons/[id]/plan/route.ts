@@ -8,20 +8,22 @@ import { getRequiredAuthenticatedUid } from '@/api/auth/requireAuthenticatedUid.
 import { AiResultUnavailableError } from '@/api/errors/aiResultRecovery.server';
 import { usageCapResponse } from '@/api/errors/usageCapResponse';
 import { refuseLegacyWriteRoute } from '@/data-engine/legacyBoundary.server';
-import { ThoughtInStructure } from '@/models/models';
 import { AI_RESULT_RESPONSE_BUDGET_MS, aiResultRecoveryForRequest, aiResultRecoveryRefusal } from '@/services/recoverableAiResult.server';
 import { StoreUnavailableError, storeUnavailableResponse, withStore } from '@/services/storeAvailability.server';
 import { isUsageCapReachedError } from '@/services/usageLimits';
 import { AI_RESULT_NOT_STARTED, AI_RESULT_OPERATION_HEADER, AI_RESULT_RECOVERY_ONLY_HEADER } from '@/utils/aiResultOperation';
 import { requestLanguage } from '@/utils/appLocale';
+import { sermonLanguage } from '@/utils/documentLanguage';
 import { notePlanContextKey } from '@/utils/notePlan';
 import { PLAN_RESULT_OPENING_HEADER, planResultOrigin } from '@/utils/planResultOrigin';
 import { getVisualOrderedThoughtsForOutlinePoint } from '@/utils/sermonVisualOrder';
 import { buildSubPointRenderableEntries, flattenSubPointRenderableEntries, normalizeSubPointId } from '@/utils/subPoints';
-import { generatePlanPointContent, recoverPlanPointContent, PlanStyle } from '@clients/openAI.client';
+import { generatePlanPointContent, recoverPlanPointContent } from '@clients/planPoint.structured';
 import { sermonsRepository } from '@repositories/sermons.repository';
 
 import { handleNotePlanProposal, NotePlanRefusal } from './notePlanProposal.server';
+
+import type { PlanStyle } from '@clients/planTypes';
 
 export const dynamic = 'force-dynamic';
 const PLAN_POINT_MODEL_BUDGET_MS = 45_000;
@@ -108,25 +110,14 @@ async function generateSermonPointContent(
     }) : undefined;
     if (request.headers?.get(AI_RESULT_RECOVERY_ONLY_HEADER) === '1') {
       if (!operation) return jsonNoStore({ error: 'An operation ID is required to recover a plan result' }, { status: 400 });
-      return jsonNoStore({ content: await recoverPlanPointContent(operation.recovery) });
+      return jsonNoStore(await recoverPlanPointContent(operation.recovery));
     }
 
-    // Find the outline point in the sermon structure
-    let outlinePoint;
-    let sectionName;
+    const section = (['introduction', 'main', 'conclusion'] as const)
+      .find((key) => sermon.outline?.[key].some((point) => point.id === outlinePointId));
+    const outlinePoint = section && sermon.outline?.[section].find((point) => point.id === outlinePointId);
 
-    if (sermon.outline?.introduction.some(op => op.id === outlinePointId)) {
-      outlinePoint = sermon.outline.introduction.find(op => op.id === outlinePointId);
-      sectionName = 'introduction';
-    } else if (sermon.outline?.main.some(op => op.id === outlinePointId)) {
-      outlinePoint = sermon.outline.main.find(op => op.id === outlinePointId);
-      sectionName = 'main';
-    } else if (sermon.outline?.conclusion.some(op => op.id === outlinePointId)) {
-      outlinePoint = sermon.outline.conclusion.find(op => op.id === outlinePointId);
-      sectionName = 'conclusion';
-    }
-
-    if (!outlinePoint || !sectionName) {
+    if (!outlinePoint || !section) {
       return jsonNoStore(
         { error: 'SermonOutline point not found in sermon structure' },
         { status: 404 }
@@ -134,7 +125,8 @@ async function generateSermonPointContent(
     }
 
     // Find thoughts related to this outline point in the shared visual order.
-    const relatedThoughts = getVisualOrderedThoughtsForOutlinePoint(sermon, outlinePointId);
+    // A thought begun and left empty says nothing: the model is not asked about it.
+    const relatedThoughts = getVisualOrderedThoughtsForOutlinePoint(sermon, outlinePointId).filter(({ text }) => /[\p{L}\p{N}]/u.test(text));
 
     if (relatedThoughts.length === 0) {
       return jsonNoStore(
@@ -143,13 +135,11 @@ async function generateSermonPointContent(
       );
     }
 
-    const relatedThoughtsForPrompt = flattenSubPointRenderableEntries(
-      buildSubPointRenderableEntries<ThoughtInStructure>(
-        relatedThoughts.map((thought) => ({
-          id: thought.id,
-          content: thought.text,
-          position: thought.position,
-          subPointId: normalizeSubPointId(thought.subPointId, outlinePoint.subPoints),
+    // The preacher's own marks travel with each thought: they say what he does there — reads, explains, applies.
+    const thoughts = flattenSubPointRenderableEntries(
+      buildSubPointRenderableEntries(
+        relatedThoughts.map(({ id, text, tags, position, subPointId }) => ({
+          id, content: text, tags, position, subPointId: normalizeSubPointId(subPointId, outlinePoint.subPoints),
         })),
         outlinePoint.subPoints
       )
@@ -165,19 +155,19 @@ async function generateSermonPointContent(
     const adjacentContext = await sermonsRepository.fetchAdjacentOutlinePoints(sermonId, outlinePointId);
 
     // Generate the content using the AI client
-    const { content, success } = await generatePlanPointContent(
-      sermon.title,
-      sermon.verse,
-      outlinePoint.text,
-      relatedThoughtsForPrompt,
-      sectionName,
-      keyFragments, // Pass combined key fragments
-      adjacentContext || undefined, // Pass context if available
+    const { success, ...answer } = await generatePlanPointContent({
+      sermonTitle: sermon.title,
+      sermonVerse: sermon.verse,
+      point: outlinePoint.text,
+      section,
+      thoughts,
+      keyFragments,
+      subPoints: outlinePoint.subPoints,
+      context: adjacentContext || undefined,
       style,
-      outlinePoint.subPoints, // Pass sub-points for structured generation
-      uid,
-      ...(operation ? [{ recovery: operation.recovery, deadline: startedAt + PLAN_POINT_MODEL_BUDGET_MS }] as const : []),
-    );
+      documentLanguage: sermonLanguage(sermon),
+      interfaceLanguage: requestLanguage(request),
+    }, uid, operation && { recovery: operation.recovery, deadline: startedAt + PLAN_POINT_MODEL_BUDGET_MS });
 
     if (!success) {
       return jsonNoStore(
@@ -186,7 +176,7 @@ async function generateSermonPointContent(
       );
     }
 
-    return jsonNoStore({ content });
+    return jsonNoStore(answer);
   } catch (error: unknown) {
     if (error instanceof AiResultUnavailableError && error.reason === 'missing') {
       return jsonNoStore({ code: AI_RESULT_NOT_STARTED, error: 'The plan generation has not registered yet' }, { status: 409 });

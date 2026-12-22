@@ -18,6 +18,7 @@ import { useDraftQuestion } from "@/hooks/useDurableDraft";
 import { useRouteId } from "@/hooks/useRouteId";
 import { sermonLanguage } from "@/utils/documentLanguage";
 import { notePlanFiledNotes, notePlanReminder } from "@/utils/notePlan";
+import { BOARD_EDGE, INNER_FRAME_SIDE, LEVEL_INDENT, OUTER_FRAME_SIDE, PAGE_SIDE, WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { legacySectionText, readPlanText, renderPlanForReading } from "@/utils/planText";
 import { useTranslation } from "@locales/useTranslation";
 
@@ -168,7 +169,7 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
   const isModified = nodeIds.some((id) => conspectus.modifiedNodeIds[id]);
 
   return (
-    <div className="h-full rounded-lg border bg-white p-4 shadow-sm dark:bg-gray-800">
+    <div className={`h-full rounded-lg border bg-white py-4 ${INNER_FRAME_SIDE[4]} shadow-sm dark:bg-gray-800`}>
       <h3 className={`mb-2 flex items-center justify-between gap-2 text-lg font-semibold ${tone.text} ${hoverActions.row}`}>
         <span className="flex min-w-0 flex-1 items-baseline gap-1">
           <span className="shrink-0 opacity-60">{index + 1}.</span>
@@ -215,7 +216,7 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
         {nodes.map((node) => (
           <div
             key={node.id}
-            className={node.kind === "subPoint" ? `ml-3 border-l-2 pl-4 ${tone.border}` : ""}
+            className={node.kind === "subPoint" ? `${LEVEL_INDENT} border-l-2 ${tone.border}` : ""}
           >
             {node.kind === "subPoint" && (
               // The sub-point's heading row has the point's own frame: title left, the same
@@ -266,7 +267,7 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
                   }}
                 />
               ) : (
-                <div className="flow-root rounded-md border border-gray-200 bg-gray-50/70 p-4 dark:border-gray-700/70 dark:bg-gray-900/20">
+                <div className={`flow-root rounded-md border border-gray-200 bg-gray-50/70 py-4 ${INNER_FRAME_SIDE[4]} dark:border-gray-700/70 dark:bg-gray-900/20`}>
                   {!readOnly && <PlanCellEditToggle editing={false} className="float-right -mr-2 -mt-2 ml-2"
                     takeFocus={switchedId === node.id} onToggle={() => setCellEditing(node.id, true)} />}
                   <MarkdownDisplay content={text[node.id] || t(NO_PLAN_CONTENT_KEY)} />
@@ -493,7 +494,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
   }
 
   return (
-    <div className="space-y-6 p-4">
+    <div className={`space-y-6 py-4 ${PAGE_SIDE[4]}`}>
       {unavailable && <RecordUnavailable presence={source.document.presence}
         onBack={() => router.push('/sermons')} onRetry={source.refreshSermon} />}
       <PlanOverlayPortal
@@ -568,10 +569,10 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
         const legacyText = readOnly ? legacySectionText(sermon, section, readPlanText(sermon)) : "";
 
         return (
-          <section key={section} className={`rounded-lg border p-3 ${tone.surface}`}>
-            <h2 className={`mb-3 text-xl font-semibold ${tone.text}`}>{t(`sections.${section}`)}</h2>
+          <section key={section} className={`${BOARD_EDGE} rounded-lg border py-3 ${OUTER_FRAME_SIDE[3]} ${tone.surface}`}>
+            <h2 className={`mb-3 ${WORDS_IN_OUTER_FRAME} text-xl font-semibold ${tone.text}`}>{t(`sections.${section}`)}</h2>
             {legacyText && (
-              <div data-testid="plan-legacy-section-text" className="mb-4 rounded-md border border-gray-200 bg-white p-4 dark:border-gray-700/70 dark:bg-gray-800">
+              <div data-testid="plan-legacy-section-text" className={`mb-4 rounded-md border border-gray-200 bg-white py-4 ${INNER_FRAME_SIDE[4]} dark:border-gray-700/70 dark:bg-gray-800`}>
                 <MarkdownDisplay content={legacyText} />
               </div>
             )}
@@ -595,7 +596,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
             </div>
 
             {!locked && <AddNodeButton
-              className="mt-3"
+              className={`mt-3 ${WORDS_IN_OUTER_FRAME}`}
               label={t("plan.addPoint")}
               placeholder={t("plan.addPointPlaceholder")}
               confirmLabel={t("plan.addConfirm")}

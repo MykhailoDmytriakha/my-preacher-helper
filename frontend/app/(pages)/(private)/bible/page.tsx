@@ -7,6 +7,7 @@ import { BibleBookList } from '@/components/bible/BibleBookList';
 import { BibleBookReader } from '@/components/bible/BibleBookReader';
 import { newEntryState, parsePlaceParam, readLastPlace, type LastPlace } from '@/components/bible/lastPlace';
 import { useReadingBible } from '@/components/bible/useReadingBible';
+import { catchUpOnReturn, catchUpSenses } from '@/components/bible/wordPick/senseStore.client';
 import { resolveAppLocale } from '@/utils/appLocale';
 import { bibleAssetFetch } from '@/utils/bibleAssetFetch';
 import { bibleHref, parsePassageEndpoint, wayBackPath } from '@/utils/bibleLink';
@@ -80,6 +81,8 @@ export default function BiblePage() {
         if (result.onDevice === result.total) reportedFailure = false;
         setStorageFailed(result.storageFailed);
       });
+      // The map of words catches up behind the books: a word known on another device is known here, with a network or without.
+      void catchUpSenses(bible);
     };
     const idleWindow = window as Window & {
       requestIdleCallback?: (callback: () => void) => number;
@@ -88,11 +91,13 @@ export default function BiblePage() {
     const idleHandle = idleWindow.requestIdleCallback?.(run);
     const timer = idleHandle === undefined ? window.setTimeout(run, 2000) : undefined;
     const stop = subscribeToReachableAgain(() => queueMicrotask(run));
+    const stopCatchingUp = catchUpOnReturn(bible);
     return () => {
       alive = false;
       if (idleHandle !== undefined) idleWindow.cancelIdleCallback?.(idleHandle);
       if (timer !== undefined) window.clearTimeout(timer);
       stop();
+      stopCatchingUp();
     };
   }, [bible]);
 

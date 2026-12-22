@@ -3,8 +3,10 @@ import { isTypingIn } from '@/utils/typingTarget';
 
 /**
  * THE SYSTEM'S SELECTION UNDER A FINGER OR A PENCIL. A finger's or a Pencil's hold on a verse is the app's: it chooses verses
- * and opens their menu. iPadOS starts its own long-press selection in the same moments and does not ask `user-select`
- * whether it may. What it selects is taken off here, never in a field where the person writes. Three places call it: the
+ * and opens their menu. iPadOS starts its own long-press selection in the same moments; it asks only whether what the finger
+ * touched at first can be selected, and the text must be (below). What it selects is taken off here, never in a field where
+ * the person writes — a few milliseconds late, so a frame of it can be painted: where that would show, the system is given
+ * nothing to show (`WORD_FOR_THE_SYSTEM` under the verse's menu, `UNSELECTABLE` on a button that is held). Three places call it: the
  * Bible's text (`VerseHoldSurface`), for a selection begun on the text; the verse's menu (`VerseMenu`), for one begun anywhere
  * while a finger's or a Pencil's menu is open; and a hold that put another screen under the finger (`useLongPress`
  * `changesScreen`: the place window opens a chapter the moment its square fills), for the rest of that touch.
@@ -36,6 +38,36 @@ export const inEditable = (node: Node | null): boolean => {
 };
 
 const inPoint = (node: Node | null): boolean => Boolean((node instanceof Element ? node : node?.parentElement)?.closest(`[${POINT}]`));
+
+/**
+ * A button that is held and whose label is never selected: iPadOS then starts no selection on it at all. Safari up to 27.2
+ * hears only the prefixed property — Tailwind's `select-none` alone does nothing there, and the CSS build adds no prefixes.
+ * Not for the Bible's text: WebKit paints no custom highlight on unselectable words (bug 278455), and the Pencil's lines are
+ * highlights — they went out for as long as a finger held the verse.
+ */
+export const UNSELECTABLE = 'select-none [-webkit-user-select:none] [-webkit-touch-callout:none]';
+
+/**
+ * THE BIBLE'S TEXT IS NOT SELECTED BY THE SYSTEM on a touch screen and while verses are chosen — in every browser but Safari
+ * (`font: -apple-system-body` is understood by WebKit on Apple's systems alone). WebKit paints no custom highlight on unselectable words (bug 278455), and
+ * the Pencil's lines and the lights of the words taken are highlights: with a bare `select-none` they go out on the whole text
+ * from Safari 27.3, the first to hear the plain property (WebKit 627.1.12: 813 pixels of a line without it, 0 with it). In
+ * Safari the surface's guard alone keeps a finger's and a Pencil's selection off, as it did up to 27.2 (`VerseHoldSurface`); a
+ * mouse and Select all reach the words there while verses are chosen, as they did. Chrome and Firefox keep the lines, and the class there also holds off what no
+ * event on the text announces: Select all, a pull begun outside it, Chrome's search of a tapped word. Never a bare
+ * `select-none` on the text or above it.
+ */
+export const TEXT_UNSELECTABLE = '[@supports_not_(font:-apple-system-body)]:select-none';
+export const TEXT_UNSELECTABLE_BY_TOUCH = '[@media(hover:none)]:[@supports_not_(font:-apple-system-body)]:select-none';
+
+/**
+ * A WORD FOR THE SYSTEM TO SELECT, off the screen and invisible, inside an empty full-screen backdrop that opens under a
+ * still-down finger. iPadOS's long press selects a word where the finger is; finding none in the backdrop, it selected from
+ * the last words of the book up to the backdrop, and the whole page was blue for a frame before the selection was taken off
+ * (the owner's iPad, 2026-12-20: choosing a verse blinks; simulator, iPadOS 26.1: 7 of 8 holds). With a word of its own in
+ * the backdrop the system selects that one, and there is nothing on the screen to paint.
+ */
+export const WORD_FOR_THE_SYSTEM = 'pointer-events-none fixed -left-[50px] -top-[50px] h-px w-px overflow-hidden opacity-0 select-text [-webkit-user-select:text]';
 
 /** Points whose time ran out while a selection the person made still reached them. */
 const stayingPoints = new Set<HTMLElement>();

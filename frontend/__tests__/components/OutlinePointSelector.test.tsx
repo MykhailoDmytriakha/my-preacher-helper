@@ -18,9 +18,9 @@ jest.mock('react-i18next', () => ({
         'editThought.noSermonPoint': 'No outline point selected',
         'editThought.noSermonPointAssigned': 'SermonOutline point not assigned',
         'editThought.selectSermonPoint': 'Select outline point',
-        'outline.introduction': 'Introduction',
-        'outline.mainPoints': 'Main Points',
-        'outline.conclusion': 'Conclusion',
+        'structure.introduction': 'Introduction',
+        'structure.mainPart': 'Main Part',
+        'structure.conclusion': 'Conclusion',
       };
       const translated = translations[key] || defaultValue || key;
       if (typeof defaultValue === 'object' && defaultValue !== null) {
@@ -339,7 +339,7 @@ describe('SermonPointSelector', () => {
                 />
               );
               fireEvent.click(screen.getByText('SermonOutline point not assigned'));
-              await waitFor(() => screen.getByText('Main Points'));
+              await waitFor(() => screen.getByText('Main Part'));
               expect(screen.queryByText('Opening statement')).toBeNull();
             }
           },

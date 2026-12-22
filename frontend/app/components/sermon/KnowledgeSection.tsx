@@ -16,6 +16,7 @@ import {
 } from "@/services/insights.service";
 import { isUsageCapReachedError } from '@/services/usageLimits';
 import { debugLog } from "@/utils/debugMode";
+import { BOX_IN_CARD } from '@/utils/phoneWidth';
 import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { RefreshIcon } from '@components/Icons';
 // Same reason as useSeriesDetail: the package default instance holds no resources,
@@ -604,7 +605,7 @@ const PlanSection = ({
             {visibleCards.map((card) => (
               <div
                 key={card.key}
-                className={`p-3 rounded-md border ${card.colors.bg} dark:${card.colors.darkBg} ${card.colors.border} dark:${card.colors.darkBorder}`}
+                className={`py-3 ${BOX_IN_CARD[3]} rounded-md border ${card.colors.bg} dark:${card.colors.darkBg} ${card.colors.border} dark:${card.colors.darkBorder}`}
               >
                 <h4 className={`font-medium mb-1 ${card.colors.text} dark:${card.colors.darkText}`}>
                   {card.title}
@@ -808,7 +809,7 @@ const KnowledgeSection: React.FC<KnowledgeSectionProps> = ({ sermon, updateSermo
               hideAllLabel={t(TRANSLATION_KNOWLEDGE_HIDE_ALL)}
               listClassName="space-y-2 text-gray-600 dark:text-gray-300 mt-2"
               renderItem={(topic) => (
-                <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded border border-gray-200 dark:border-gray-600">
+                <div className={`py-3 ${BOX_IN_CARD[3]} bg-gray-50 dark:bg-gray-700 rounded border border-gray-200 dark:border-gray-600`}>
                   <div className="font-medium">{topic}</div>
                 </div>
               )}
@@ -827,7 +828,7 @@ const KnowledgeSection: React.FC<KnowledgeSectionProps> = ({ sermon, updateSermo
               hideAllLabel={t(TRANSLATION_KNOWLEDGE_HIDE_ALL)}
               listClassName="space-y-2 text-gray-600 dark:text-gray-300 mt-2"
               renderItem={(verse) => (
-                <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded border border-gray-200 dark:border-gray-600">
+                <div className={`py-3 ${BOX_IN_CARD[3]} bg-gray-50 dark:bg-gray-700 rounded border border-gray-200 dark:border-gray-600`}>
                   <div className="font-medium mb-1">{verse.reference}</div>
                   {verse.relevance && <div className="text-sm">{verse.relevance}</div>}
                 </div>
@@ -847,7 +848,7 @@ const KnowledgeSection: React.FC<KnowledgeSectionProps> = ({ sermon, updateSermo
               hideAllLabel={t(TRANSLATION_KNOWLEDGE_HIDE_ALL)}
               listClassName="space-y-2 mt-2"
               renderItem={(direction) => (
-                <div className="p-3 bg-gray-50 dark:bg-gray-700 rounded border border-gray-200 dark:border-gray-600">
+                <div className={`py-3 ${BOX_IN_CARD[3]} bg-gray-50 dark:bg-gray-700 rounded border border-gray-200 dark:border-gray-600`}>
                   <div className="font-medium mb-1">{direction.area}</div>
                   <div className="text-sm">{direction.suggestion}</div>
                 </div>

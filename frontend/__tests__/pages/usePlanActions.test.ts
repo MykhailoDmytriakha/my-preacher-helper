@@ -252,11 +252,11 @@ describe("usePlanActions", () => {
     const originalOptions = mockGeneratePlanPointContent.mock.calls[0][1];
     original.unmount();
 
-    const reopened = open("narrative");
-    expect(reopened.result.current.recoveredResults.p1.kind).toBe("pending");
+    // Reopened, the screen asks for the stored answer by itself — nobody has to press "Check"
+    // (BUG-20261221-plan-result-left-running-asks-to-check-by-hand).
     mockGeneratePlanPointContent.mockResolvedValueOnce({ content: "The original generated answer" });
-
-    await act(async () => { await reopened.result.current.recoverPointResult("p1"); });
+    const reopened = open("narrative");
+    await waitFor(() => expect(reopened.result.current.recoveredResults.p1?.kind).toBe("ready"));
 
     expect(mockGeneratePlanPointContent).toHaveBeenCalledTimes(2);
     expect(mockGeneratePlanPointContent).toHaveBeenLastCalledWith(
@@ -283,12 +283,12 @@ describe("usePlanActions", () => {
     act(() => { request = original.result.current.generateSermonPointContent("p1"); });
     original.unmount();
 
-    const reopened = open({ ...outlineLookup, byPointId: { p2: outlineLookup.byPointId.p2 } });
+    // The reopened screen asks by itself and reaches the server before the original request.
     mockGeneratePlanPointContent.mockRejectedValueOnce(Object.assign(new Error("Receipt missing"), {
       code: "ai-result-not-started",
     }));
-    await act(async () => { await reopened.result.current.recoverPointResult("p1"); });
-    expect(reopened.result.current.recoveredResults.p1).toMatchObject({ kind: "pending", receiptMissing: true });
+    const reopened = open({ ...outlineLookup, byPointId: { p2: outlineLookup.byPointId.p2 } });
+    await waitFor(() => expect(reopened.result.current.recoveredResults.p1).toMatchObject({ kind: "pending", receiptMissing: true }));
 
     await act(async () => { finish({ content: "Answer for the removed point" }); await request; });
     const proposal = reopened.result.current.recoveredResults.p1;

@@ -1,7 +1,7 @@
 import { getAiModelDefaults } from '@/services/aiModelDefaults.server';
 import { resolveEffectiveTier } from '@/services/userEntitlement.server';
 
-import { getFunctionCatalog, getFunctionDefault } from './functionCatalog';
+import { getFunctionCatalog, getFunctionDefault, withStandIns } from './functionCatalog';
 
 import type { AiFunctionId } from './functionCatalog';
 import type { ModelTarget } from './routing';
@@ -153,8 +153,7 @@ export async function resolveUserTextTargets(
   // The chain is strictly the tier's allowed set (primary first). No out-of-allowance
   // fallback tail: a free user's chain stays a singleton — consistent with the
   // transcription resolver — so the failure path can never run a non-allowed model.
-  return [
-    primary,
-    ...policy.allowed.filter((target) => !isSameTarget(target, primary)),
-  ];
+  if (effectiveTier === 'free') return [primary];
+  const [first, ...rest] = withStandIns([primary, ...policy.allowed.filter((target) => !isSameTarget(target, primary))]);
+  return [first, ...rest];
 }

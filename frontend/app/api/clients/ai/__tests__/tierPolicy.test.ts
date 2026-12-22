@@ -6,7 +6,7 @@ jest.mock('@/services/aiModelDefaults.server', () => ({
   getAiModelDefaults: jest.fn(),
 }));
 
-import { getFunctionCatalog, getFunctionDefault } from '../functionCatalog';
+import { getFunctionCatalog, getFunctionDefault, withStandIns } from '../functionCatalog';
 import {
   TIER_LIMITS,
   getTierModelPolicy,
@@ -92,8 +92,17 @@ describe('resolveUserTextTargets', () => {
     const policy = await getTierModelPolicy();
     await expect(resolveUserTextTargets({ paidTier: 'tier2' }, preferred, now)).resolves.toEqual([
       preferred,
-      ...policy.tier2.allowed.filter((target) => target.providerId !== preferred.providerId || target.modelId !== preferred.modelId),
+      ...withStandIns(policy.tier2.allowed.filter((target) => target.providerId !== preferred.providerId || target.modelId !== preferred.modelId)),
     ]);
+  });
+
+  // 2026-12-20: the free day of the default model was spent, and the next of the chain answered later than a route may wait.
+  it('asks the free neighbour right after the default model, before any other', async () => {
+    const chain = await resolveUserTextTargets({ paidTier: 'tier1' }, undefined, now);
+    expect(chain.slice(0, 3).map((target) => target.modelId)).toEqual(['gemini-3.1-flash-lite-preview', 'gemini-3.5-flash-lite', 'qwen/qwen3.7-plus']);
+    // It is nobody's choice: Settings and the administrator are not offered it, and a free person's chain is the default alone.
+    expect((await getAllowedFunctionTargets('text', { paidTier: 'tier1' }, now)).map((target) => target.modelId)).not.toContain('gemini-3.5-flash-lite');
+    await expect(resolveUserTextTargets({ paidTier: 'free' }, undefined, now)).resolves.toEqual([catalogDefaults.text]);
   });
 
   it('uses the configured paid default when a full preference is not allowed', async () => {

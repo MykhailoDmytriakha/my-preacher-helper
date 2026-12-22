@@ -21,6 +21,7 @@ import { GroupFlowItem } from '@/models/models';
 import { startFromStep } from '@/utils/conductAddress';
 import { groupLanguage } from '@/utils/documentLanguage';
 import { normalizeFlow, stepsWithBlocks } from '@/utils/groupFlow';
+import { OUTSIDE_SHELL } from '@/utils/phoneWidth';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { RecordReadNotice } from '@/components/common/recordReadSummary';
@@ -183,12 +184,12 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
 
   // A meeting already running keeps its pinned blocks. Before Start, even an unanswered read has an exit.
   if (!group && phase === 'preflight') {
-    return <div {...workspace} className="page-gesture-follow fixed inset-0 z-[200] overflow-y-auto bg-white dark:bg-gray-950">
+    return <div {...workspace} className={`page-gesture-follow fixed inset-0 z-[200] overflow-y-auto bg-white ${OUTSIDE_SHELL} dark:bg-gray-950`}>
       <RecordUnavailable readNotice={readNotice} presence={presence} checking={loading} pageLoading={loading} loadingFallback={<GroupDetailSkeletonCards ariaHidden />} onBack={() => router.push('/groups')} onRetry={onRetry}>{feedback}</RecordUnavailable>
     </div>;
   }
   if (loading && phase === 'preflight') {
-    return <div {...workspace} className="page-gesture-follow fixed inset-0 z-[200] overflow-y-auto bg-white dark:bg-gray-950">
+    return <div {...workspace} className={`page-gesture-follow fixed inset-0 z-[200] overflow-y-auto bg-white ${OUTSIDE_SHELL} dark:bg-gray-950`}>
       <RecordUnavailable readNotice={readNotice} presence={presence} checking pageLoading loadingFallback={<GroupDetailSkeletonCards ariaHidden />} onBack={() => router.push('/groups')} onRetry={onRetry}>{feedback}</RecordUnavailable>
     </div>;
   }

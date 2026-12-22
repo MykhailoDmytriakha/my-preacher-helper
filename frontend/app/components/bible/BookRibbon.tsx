@@ -91,7 +91,7 @@ const FOUND_NUMBER_CLASSES = [
 const CHOSEN_CLASSES = [
   'after:pointer-events-none after:absolute after:-inset-1.5 after:-z-10 after:rounded-lg after:transition-[background-color] after:duration-150',
   '[[data-verse-chosen]+&]:after:rounded-t-none [&:has(+[data-verse-chosen])]:after:rounded-b-none',
-  'data-[verse-held]:after:bg-[#eef0fe] data-[verse-chosen]:after:bg-[#dfe3fc] dark:data-[verse-held]:after:bg-[#1f2547] dark:data-[verse-chosen]:after:bg-[#2c3566]',
+  'data-[verse-held]:after:bg-[#eef0fe] data-[verse-chosen]:after:bg-[#dfe3fc] data-[verse-words]:after:bg-[#dfe3fc] dark:data-[verse-held]:after:bg-[#1f2547] dark:data-[verse-chosen]:after:bg-[#2c3566] dark:data-[verse-words]:after:bg-[#2c3566]',
 ].join(' ');
 /**
  * Cross references drawn with the verses (`utils/crossReferences.ts` counts them): a verse that has

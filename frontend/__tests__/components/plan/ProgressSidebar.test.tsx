@@ -116,12 +116,22 @@ describe('ProgressSidebar', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('is a readout with nothing to press, so its width on a phone is no touch target', () => {
+    render(<ProgressSidebar outline={outline} filledPointIds={filledPointIds} />);
+
+    const map = screen.getByTestId('plan-progress-map');
+    expect(map.querySelector('button, a, input, [role], [tabindex]')).toBeNull();
+    screen.getAllByTestId('plan-progress-point').forEach(point => expect(point).toHaveClass('w-1.5', 'sm:w-3', 'h-3'));
+  });
+
   it('sits at the left edge, clear of the page flow', () => {
     render(<ProgressSidebar outline={outline} filledPointIds={filledPointIds} />);
 
+    // On a phone it stands in the 8px between the edge and the sections (`BOARD_EDGE` in `utils/phoneWidth.ts`).
     expect(screen.getByTestId('plan-progress-map')).toHaveClass(
       'fixed',
-      'left-4',
+      'left-px',
+      'sm:left-4',
       'top-1/2',
       '-translate-y-1/2'
     );

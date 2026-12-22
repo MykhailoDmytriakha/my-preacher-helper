@@ -77,7 +77,7 @@ describe('the verse just chosen, kept above the bar', () => {
     bar.getBoundingClientRect = () => box(652, 832);
     document.body.append(article, bar);
     const scrollTo = jest.fn();
-    const surface = { target: window, top: () => 1000, scrollTo, height: () => 844, contentHeight: () => 5000, edge: () => 0, bottom: () => 844, anchoring: () => undefined };
+    const surface = { target: window, top: () => 1000, scrollTo, height: () => 844, contentHeight: () => 5000, edge: () => 0, bottom: () => 844, anchoring: () => undefined, stopGlide: () => undefined };
     const props = { textRef: { current: article }, surfaceRef: { current: surface }, readingInsetRef: { current: 64 } };
 
     const { rerender } = renderHook(({ picked }) => useChosenVerseInSight({ picked, ...props }), { initialProps: { picked: null as { chapter: number; verse: number }[] | null } });

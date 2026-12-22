@@ -6,18 +6,15 @@ import { apiClient } from '@/utils/apiClient';
 import { APP_LANGUAGE_HEADER, type AppLocale } from '@/utils/appLocale';
 import { accountChangedError, getAuthenticatedRequestHeaders } from '@/utils/authenticatedRequest';
 import { NotePlanResultSchema, type NotePlanRequest, type NotePlanResult } from '@/utils/notePlan';
-import { PLAN_RESULT_OPENING_HEADER } from '@/utils/planResultOrigin';
+import { PLAN_RESULT_OPENING_HEADER, planPointGroups } from '@/utils/planResultOrigin';
 import { resolveOwnerUid } from '@/utils/queryKeys';
 
+import type { PlanPointAnswer } from '@/utils/planPointMarkdown';
 
 interface GeneratePlanPointContentParams {
   sermonId: string;
   outlinePointId: string;
   style: PlanStyle;
-}
-
-interface GeneratePlanPointContentResponse {
-  content: string;
 }
 
 type PlanOperation = { ownerId: string; operationId: string; recoverOnly?: boolean; openingKey?: string };
@@ -68,7 +65,7 @@ export async function generatePlanPointContent({
   operationId: string;
   openingKey?: string;
   recoverOnly?: boolean;
-}): Promise<GeneratePlanPointContentResponse> {
+}): Promise<PlanPointAnswer> {
   const path = `/api/sermons/${encodeURIComponent(sermonId)}/plan?${new URLSearchParams({ outlinePointId, style })}`;
   const authHeaders = await getAuthenticatedRequestHeaders(ownerId);
   assertPlanOwner(ownerId);
@@ -94,9 +91,10 @@ export async function generatePlanPointContent({
     });
   }
 
-  if (typeof data?.content !== "string") {
+  const groups = planPointGroups.optional().safeParse(data?.groups);
+  if (typeof data?.content !== "string" || !groups.success) {
     throw new Error("Failed to generate content: invalid response payload");
   }
 
-  return { content: data.content };
+  return { content: data.content, ...(typeof data.own === "string" && { own: data.own }), ...(groups.data && { groups: groups.data }) };
 }

@@ -8,6 +8,7 @@ import { useAppLocale } from '@/hooks/useAppLocale';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { ScriptureReference } from '@/models/models';
 import { getBooksForDropdown } from '@/utils/bibleBooks';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { verseEndChapter, referenceBibleFor, referenceIn, withStoredBible } from '@/utils/scriptureReferenceNumbering';
 import { STUDIES_ACTION } from '@/utils/themeColors';
 import { chapterCount, verseCount } from '@/utils/versification';
@@ -246,7 +247,7 @@ export default function ScriptureRefPicker({
       {/* Modal */}
       <div
         ref={containerRef}
-        className="relative z-10 w-full max-w-md mx-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-700 dark:bg-gray-800"
+        className={`relative z-10 w-full max-w-md mx-4 rounded-2xl border border-gray-200 bg-white py-5 ${CARD_SIDE[5]} shadow-2xl dark:border-gray-700 dark:bg-gray-800`}
         role="dialog"
         aria-modal="true"
         aria-label={mode === 'edit' ? t('studiesWorkspace.editReference') : t('studiesWorkspace.addReference')}

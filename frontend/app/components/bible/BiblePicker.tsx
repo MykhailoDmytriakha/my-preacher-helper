@@ -11,6 +11,7 @@ import { getLocalizedAbbrev, getLocalizedBookName } from '@/utils/bibleBooks';
 import { BIBLE_IDS, BIBLES, type BibleId } from '@/utils/bibles';
 import { verseWords, type BookText } from '@/utils/bibleText';
 import { panelVerticalRooms } from '@/utils/panelPlacement';
+import { UNSELECTABLE } from '@/utils/systemSelection';
 import { BOOK_PART_TONES } from '@/utils/themeColors';
 import { chapterCount, verseCount } from '@/utils/versification';
 import { useTranslation } from '@locales/useTranslation';
@@ -21,6 +22,7 @@ import { GroupBooks } from './GroupBooks';
 import { BibleSearch } from './search/BibleSearch';
 import { useBookTexts, useBookTextsState } from './useBookTexts';
 
+import type { FoundWordsSearch } from './search/foundInBible';
 import type { FoundSearch } from './search/foundInBible';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BibleSearchPlace as Place } from '@/utils/bibleSearch/place';
@@ -172,7 +174,7 @@ export function PickerWindow({ open, onClose, anchorRef, anchorLayoutHeight, ali
  * A button that a hold fills from the bottom: the moment it is full — half a second — the place opens, the finger or the
  * Pencil still down (the owner, 2026-12-18); the rest of that touch touches nothing (`useLongPress` `changesScreen`).
  */
-const HOLDABLE = 'relative overflow-hidden select-none touch-manipulation [-webkit-touch-callout:none]';
+const HOLDABLE = `relative overflow-hidden touch-manipulation ${UNSELECTABLE}`;
 
 type HoldFillProps = { state: LongPressState; label: string | number; fill?: string };
 
@@ -916,7 +918,7 @@ type SearchPickerProps = {
   anchorLayoutHeight?: number;
   onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void;
   /** A found verse opened with its search, for the found verses beside the text (`search/foundInBible.ts`). */
-  onOpenFound?: (search: { line: string; asWords: boolean }, bookId: string, place: Place) => void;
+  onOpenFound?: (search: { line: string; asWords: boolean; words?: FoundWordsSearch }, bookId: string, place: Place) => void;
   /** «К поиску»: the window opens on this search, then says it has (`onRequestTaken`) — a window made anew opens nothing. */
   request?: { line: string; asWords: boolean } | null;
   onRequestTaken?: () => void;

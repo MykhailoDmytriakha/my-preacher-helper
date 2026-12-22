@@ -14,6 +14,7 @@ import { LONG_PRESS_MS } from '@/hooks/useLongPress';
 import { diagnosticEvents } from '@/utils/appDiagnostics';
 import { verseWords, type BookText } from '@/utils/bibleText';
 import { forgetLoadedCrossRefs } from '@/utils/crossReferences';
+import { TEXT_UNSELECTABLE, TEXT_UNSELECTABLE_BY_TOUCH } from '@/utils/systemSelection';
 import { verseCopyText } from '@/utils/verseCopy';
 
 jest.mock('@/data-engine/react.client', () => ({
@@ -210,6 +211,26 @@ describe('a Pencil\'s hold and the system\'s selection (the owner\'s iPad, 31.10
     pointer(verseText('1:16'), 'pointerdown', 'mouse');
     expect(selectStart()).toBe(false);
     pointer(verseText('1:16'), 'pointerup', 'mouse');
+  });
+
+  // WebKit paints no highlight on unselectable words (bug 278455), and from 27.3 Safari hears the plain property too: one
+  // bare `select-none` on the text or above it would put out every line of the Pencil. What the classes say to Safari:
+  // `__tests__/styles/systemSelectionCss.test.ts`.
+  it('makes the text unselectable only by the classes Safari does not take, reading and choosing: the Pencil\'s lines are drawn on it', async () => {
+    await renderRuth();
+    const classes = () => {
+      const found: string[] = [];
+      for (let at: Element | null = verseText('1:16'); at; at = at.parentElement) {
+        found.push(...Array.from(at.classList).filter((name) => /select-none|user-select:none/.test(name)));
+        if ((at as HTMLElement).style.userSelect === 'none') found.push(`style of ${at.tagName}`);
+      }
+      return found.sort();
+    };
+    expect(classes()).toEqual([TEXT_UNSELECTABLE_BY_TOUCH]);
+    await hold(verseText('1:16'));
+    await dismiss();
+    expect(chosenKeys()).toEqual(['1:16']);
+    expect(classes()).toEqual([TEXT_UNSELECTABLE, TEXT_UNSELECTABLE_BY_TOUCH].sort());
   });
 });
 

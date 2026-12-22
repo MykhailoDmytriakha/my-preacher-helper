@@ -90,11 +90,6 @@ function quietTheRestOf(pointerId: number, pointerType: string): void {
     event.preventDefault();
     event.stopPropagation();
   };
-  /** The event is this contact's, as far as it says: a click or a menu call that names no pointer is taken for it. */
-  const ours = (event: Event) => {
-    const { pointerId: id, pointerType: type } = event as globalThis.PointerEvent;
-    return typeof id !== 'number' || !type || (id === pointerId && type === pointerType);
-  };
   const end = () => {
     timers.forEach((timer) => window.clearTimeout(timer));
     window.removeEventListener('pointerdown', onPointer, true);
@@ -128,10 +123,13 @@ function quietTheRestOf(pointerId: number, pointerType: string): void {
       timers.push(window.setTimeout(end, QUIET_AFTER_LIFT_MS));
     }
   }
-  /** A pointer's click or menu call of this contact: one that names its pointer, or, before another press, any. */
+  /**
+   * A pointer's click or menu call of this contact: one that names its pointer, or, before another press, any. By the id
+   * alone: WebKit's click of a touch has the touch's id and calls itself a mouse's (bug 282988; simulator, 2026-12-20).
+   */
   const contacts = (event: globalThis.MouseEvent) => {
-    const named = typeof (event as globalThis.PointerEvent).pointerId === 'number' && Boolean((event as globalThis.PointerEvent).pointerType);
-    return named ? ours(event) : !othersPressed;
+    const { pointerId: id, pointerType: type } = event as globalThis.PointerEvent;
+    return typeof id === 'number' && Boolean(type) ? id === pointerId : !othersPressed;
   };
   function onClick(event: globalThis.MouseEvent) {
     if (event.detail > 0 && contacts(event)) swallow(event);
@@ -166,7 +164,7 @@ function quietTheRestOf(pointerId: number, pointerType: string): void {
  * once the finger is off the screen, so the text that comes under it is not touched by the end of the hold,
  * and a hold can still be given up by sliding off. Moving (past a shake before the hold's time, past the drift of a
  * lifting hand after it), leaving the button or a scroll taking the touch cancels it, and the click a browser still sends after a press given up so is no press: moved away is changed mind. The system's own long press — Android's menu, Safari's callout — is off on the button; the
- * button's classes also turn off text selection and the callout (`select-none [-webkit-touch-callout:none]`).
+ * button's classes also turn off text selection and the callout (`UNSELECTABLE` in `utils/systemSelection.ts`).
  * Without `onLongPress` the button is an ordinary one.
  *
  * `openAt: 'hold'` does the long action the moment the hold's time runs, the pointer still down, as the system's own

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import FormDialog, { FormActions } from '@/components/ui/FormDialog';
+import { SHELL_SIDE, sideSpace } from '../../../test-utils/phoneWidth';
 
 jest.unmock('react-dom');
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -243,4 +244,10 @@ describe('the visible area available to footer dialogs', () => {
     const overlay = screen.getByRole('dialog').parentElement!;
     expect(overlay.style.height).toBe('');
   });
+});
+
+it.each([['with its actions in a band', <button key="save" type="button">Save</button>], ['without one', undefined]])('gives its words the width of a phone %s', (_, footer) => {
+  render(<FormDialog title="New note" onClose={jest.fn()} footer={footer}><p>Words of the form</p></FormDialog>);
+  // A window covers the page: its body alone is the margin.
+  expect(sideSpace(screen.getByText('Words of the form'))).toBeLessThanOrEqual(SHELL_SIDE);
 });

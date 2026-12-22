@@ -3,9 +3,13 @@
 import { ClockIcon, XMarkIcon } from '@heroicons/react/24/outline';
 
 import hoverActions from '@/components/ui/HoverActions.module.css';
-import { NEUTRAL_CAPTION } from '@/utils/themeColors';
+import { resolveAppLocale } from '@/utils/appLocale';
+import { BIBLES } from '@/utils/bibles';
+import { foundWordTone, NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
+import { foundPlaceOf, type FoundWordsSearch } from './foundInBible';
+import { verseRef } from './searchModel';
 import { HOVER_ROW, SELECTED_ROW } from './searchStyles';
 
 import type { SearchHistoryEntry } from '../searchHistoryStore';
@@ -41,6 +45,23 @@ type Props = {
   onClear: () => void;
   onUndo: () => void;
 };
+
+/** Words taken from a verse, each in its colour as in their list, and the verse: «● Аполлоса ● удобно · 1Кор 16:12». */
+function WordsOfVerse({ words, language }: { words: FoundWordsSearch; language: string }) {
+  const { language: interfaceLanguage } = useTranslation();
+  const taken = words.terms.map((term) => words.offered.find((word) => word.term === term) ?? { term, shown: term, verse: '' });
+  const { bookId, chapter, verse } = foundPlaceOf(taken[0].verse);
+  return (
+    <>
+      {taken.map((word, at) => (
+        <span key={word.term} lang={language} className="mr-2.5">
+          <span aria-hidden="true" className={`mr-1.5 inline-block h-2 w-2 rounded-full align-middle ${foundWordTone(at).dot}`} />{word.shown}
+        </span>
+      ))}
+      <span className={`text-[13px] font-normal ${NEUTRAL_CAPTION}`}>{verseRef(bookId, chapter, verse, resolveAppLocale(interfaceLanguage))}</span>
+    </>
+  );
+}
 
 export function SearchHistory({ rows, selected, touch, cleared, example, onPick, onTry, onRemove, onClear, onUndo }: Props) {
   const { t } = useTranslation();
@@ -89,7 +110,7 @@ export function SearchHistory({ rows, selected, touch, cleared, example, onPick,
             {group.rows.map((row) => {
               const isSelected = row.index === selected;
               return (
-                <li key={`${row.entry.at}-${row.entry.line}`} className={`flex items-center rounded-lg ${hoverActions.row} ${isSelected ? SELECTED_ROW : HOVER_ROW}`}>
+                <li key={`${row.entry.at}-${row.entry.words ? 'words-' : ''}${row.entry.line}`} className={`flex items-center rounded-lg ${hoverActions.row} ${isSelected ? SELECTED_ROW : HOVER_ROW}`}>
                   <button
                     type="button"
                     aria-current={isSelected ? 'true' : undefined}
@@ -99,7 +120,7 @@ export function SearchHistory({ rows, selected, touch, cleared, example, onPick,
                   >
                     <ClockIcon className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-gray-900 dark:text-gray-100">
-                      {row.entry.line.split(SIGNED).filter(Boolean).map((piece, index) => (SIGNED.test(piece)
+                      {row.entry.words ? <WordsOfVerse words={row.entry.words} language={BIBLES[row.entry.bible].language} /> : row.entry.line.split(SIGNED).filter(Boolean).map((piece, index) => (SIGNED.test(piece)
                         ? <span key={index} className="font-semibold text-indigo-600 dark:text-indigo-300">{piece}</span>
                         : <span key={index}>{piece}</span>))}
                     </span>

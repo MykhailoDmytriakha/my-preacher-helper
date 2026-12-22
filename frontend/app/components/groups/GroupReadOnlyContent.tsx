@@ -10,6 +10,7 @@ import StartMeetingButton from '@/components/groups/StartMeetingButton';
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { groupLanguage } from '@/utils/documentLanguage';
 import { normalizeFlow } from '@/utils/groupFlow';
+import { CARD_SIDE, FRAMES_IN_CARD, INNER_FRAME_SIDE } from '@/utils/phoneWidth';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -45,7 +46,7 @@ export function GroupReadOnlyContent({ group, allowConduct = true }: { group: Gr
   return (
     <ScriptureWrittenIn language={groupLanguage(group)}>
     <section className="space-y-6">
-      <header className="rounded-3xl border border-gray-200/70 bg-gradient-to-br from-emerald-600/10 via-cyan-600/10 to-blue-600/10 p-6 shadow-sm dark:border-gray-800 dark:from-emerald-500/10 dark:via-cyan-500/10 dark:to-blue-500/10">
+      <header className={`rounded-3xl border border-gray-200/70 bg-gradient-to-br from-emerald-600/10 via-cyan-600/10 to-blue-600/10 py-6 ${CARD_SIDE[6]} shadow-sm dark:border-gray-800 dark:from-emerald-500/10 dark:via-cyan-500/10 dark:to-blue-500/10`}>
         <Link href="/groups" className="mb-5 inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-sm font-medium text-gray-700 shadow-sm ring-1 ring-gray-200 transition hover:-translate-y-0.5 hover:shadow-md dark:bg-gray-900/80 dark:text-gray-200 dark:ring-gray-800">
           <ArrowLeftIcon className="h-4 w-4" />
           {t('navigation.groups', { defaultValue: 'Groups' })}
@@ -65,7 +66,7 @@ export function GroupReadOnlyContent({ group, allowConduct = true }: { group: Gr
         ))}
       </header>
 
-      <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+      <div className={`rounded-2xl border border-gray-200 bg-white py-5 ${CARD_SIDE[5]} shadow-sm dark:border-gray-800 dark:bg-gray-900`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t('groupFlow.title', { defaultValue: 'Group Flow' })}</h2>
           {allowConduct && flow.length > 0 && (
@@ -77,12 +78,12 @@ export function GroupReadOnlyContent({ group, allowConduct = true }: { group: Gr
             {t('groupFlow.emptyState', { defaultValue: 'No blocks yet' })}
           </p>
         ) : (
-          <ol className="space-y-2">
+          <ol className={`space-y-2 ${FRAMES_IN_CARD}`}>
             {flow.map((item, index) => {
               // A step whose template is gone still shows what it has: nothing of the group is hidden.
               const template = templatesById.get(item.templateId);
               return (
-                <li key={item.id} className="flex items-start gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-800">
+                <li key={item.id} className={`flex items-start gap-3 rounded-xl border border-gray-200 bg-white ${INNER_FRAME_SIDE[4]} py-3 dark:border-gray-700 dark:bg-gray-800`}>
                   <span className={`w-5 flex-shrink-0 pt-0.5 text-center text-xs font-bold tabular-nums ${NEUTRAL_CAPTION}`}>{index + 1}</span>
                   <FlowItemSummary flowItem={item} template={template} fullNotes>
                     {template && <BlockDetails template={template} />}
@@ -95,11 +96,11 @@ export function GroupReadOnlyContent({ group, allowConduct = true }: { group: Gr
       </div>
 
       {unplaced.length > 0 && (
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+        <div className={`rounded-2xl border border-gray-200 bg-white py-5 ${CARD_SIDE[5]} shadow-sm dark:border-gray-800 dark:bg-gray-900`}>
           <h2 className="mb-4 text-lg font-semibold text-gray-900 dark:text-gray-100">{t('workspaces.groups.templates.title', { defaultValue: 'Block templates' })}</h2>
-          <ul className="space-y-2">
+          <ul className={`space-y-2 ${FRAMES_IN_CARD}`}>
             {unplaced.map(template => (
-              <li key={template.id} className="rounded-xl border border-gray-200 px-4 py-3 dark:border-gray-700">
+              <li key={template.id} className={`rounded-xl border border-gray-200 ${INNER_FRAME_SIDE[4]} py-3 dark:border-gray-700`}>
                 <p className="break-words text-sm font-semibold text-gray-800 dark:text-gray-100"><ScriptureText text={template.title} /></p>
                 {template.content && <MarkdownDisplay content={template.content} compact className="!text-xs !text-gray-500 dark:!text-gray-400" />}
                 <BlockDetails template={template} />

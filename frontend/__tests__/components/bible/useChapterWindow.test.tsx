@@ -164,6 +164,25 @@ describe('the chapters of a big book around the place read', () => {
     expect(onDrawn).toHaveBeenCalled();
   });
 
+  // Codex review of BUG-20261219-found-column-jumps: the near jump landed at once, and the far one, still waiting for its
+  // chapters, landed after it.
+  it('a near jump asked for while a far one waits for its chapters is the one that lands', () => {
+    render(<Reader />);
+    const far = jest.fn();
+    const near = jest.fn();
+    act(() => {
+      windowNow.show({ chapter: 28 }, far);
+      expect(windowNow.jumping()).toBe(true);
+      windowNow.show({ chapter: 1 }, near);
+    });
+    expect(near).toHaveBeenCalledTimes(1);
+    expect(far).not.toHaveBeenCalled();
+    expect(windowNow.jumping()).toBe(false);
+    // Its chapter is in the page, not a box.
+    expect(section(1)).not.toHaveAttribute('data-box');
+    expect(section(28)).toHaveAttribute('data-box');
+  });
+
   it('lands a jump that waits for its chapter even when a new text size arrives in the same moment', () => {
     const landed = jest.fn();
     const view = render(<Reader />);

@@ -14,6 +14,8 @@ import { serializeContent } from "@/utils/contentFingerprint";
 import { findDraftCopies } from "@/utils/durableDraft";
 import { notePlanContextKey } from "@/utils/notePlan";
 
+import { planInboxItem } from "@/utils/planResultOrigin";
+
 import type { PlanOutlineLookup } from "@/(pages)/(private)/sermons/[id]/plan/planOutlineLookup";
 import type { PlanWriter } from "@/(pages)/(private)/sermons/[id]/plan/planWriter";
 import type { Sermon } from "@/models/models";
@@ -104,8 +106,50 @@ it("lays a generated point into its own cell and each sub-point's cell, guarding
 
   await act(async () => { await view.result.current.generateSermonPointContent("p1"); });
 
-  expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" });
+  expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" }, expect.any(Function));
   expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells: laidOut, section: "introduction" });
+});
+
+/**
+ * Two sub-points called the same: the words of the second went to the first, over what he had written there by hand.
+ */
+describe("two sub-points with one title", () => {
+  const twins = { ...point, subPoints: [{ id: "s1", text: "Forgiveness", position: 1 }, { id: "s2", text: "Forgiveness", position: 2 }] };
+  const lookup = { ...outlineLookup, byPointId: { ...outlineLookup.byPointId, p1: { section: "introduction", outlinePoint: twins } } } as unknown as PlanOutlineLookup;
+  const answer = { content: "### Forgiveness\n\nGod forgives today", groups: [{ subPointId: "s2", title: "Forgiveness", text: "God forgives today" }] };
+  const handwriting = { p1: "", s1: "My own words on the first" };
+  const cells = { p1: "", s2: "God forgives today" };
+
+  it("writes a new answer only into the cell of the sub-point it speaks for", async () => {
+    mockGenerate.mockResolvedValue(answer);
+    const onGenerated = jest.fn();
+    const view = renderHook(() => usePlanActions({
+      sermon, planStyle: "memory", outlineLookup: lookup, generatedContent: handwriting,
+      t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated, onSaved: jest.fn(),
+    }), { wrapper });
+
+    await act(async () => { await view.result.current.generateSermonPointContent("p1"); });
+
+    expect(writer.stagePlanText).toHaveBeenCalledWith(cells, { p1: "", s1: "My own words on the first", s2: "" }, expect.any(Function));
+    expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells, section: "introduction" });
+  });
+
+  it("writes an answer kept for later into the same cell, from the device and from the server", async () => {
+    const onGenerated = jest.fn();
+    retainPlanPointResult(planPointResultKey(sermon.userId, sermon.id, "p1"), { id: "kept", kind: "ready", style: "memory", ...answer });
+    const view = renderHook(() => usePlanActions({
+      sermon, planStyle: "memory", outlineLookup: lookup, generatedContent: handwriting,
+      t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated, onSaved: jest.fn(),
+    }), { wrapper });
+    await waitFor(() => expect(view.result.current.recoveredResults.p1).toMatchObject({ kind: "ready", groups: answer.groups }));
+
+    await act(async () => { await view.result.current.applyPointResult("p1", view.result.current.recoveredResults.p1); });
+
+    expect(writer.stagePlanText).toHaveBeenCalledWith(cells, expect.anything(), expect.any(Function));
+    const kept = ready("server", "p1", answer.content);
+    const item = planInboxItem.parse({ ...kept, value: { ...kept.value, groups: answer.groups } });
+    expect(item.state === "ready" && item.value.mode === "thoughts" && item.value.groups).toEqual(answer.groups);
+  });
 });
 
 it("does not lay the answer over a sub-point written while it was being generated", async () => {
@@ -180,7 +224,7 @@ it("is not held back by typing in a sub-point the answer does not write", async 
   await act(async () => { answer({ content: "**→ the route**\n\n### First\n- first cue" }); await request; });
 
   const cells = { p1: "**→ the route**", s1: "- first cue" };
-  expect(writer.stagePlanText).toHaveBeenCalledWith(cells, { p1: "", s1: "", s2: "" });
+  expect(writer.stagePlanText).toHaveBeenCalledWith(cells, { p1: "", s1: "", s2: "" }, expect.any(Function));
   expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells, section: "introduction" });
 });
 
@@ -226,7 +270,7 @@ it("takes an answer the previous app version fingerprinted over the point's own 
       && view.result.current.recoveredResults.p1.basisCheck).toBeUndefined());
 
     await act(async () => { await view.result.current.applyPointResult("p1", view.result.current.recoveredResults.p1); });
-    expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" });
+    expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" }, expect.any(Function));
     expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells: laidOut, section: "introduction" });
   } finally {
     if (previousSubtle) Object.defineProperty(globalThis.crypto, "subtle", previousSubtle);

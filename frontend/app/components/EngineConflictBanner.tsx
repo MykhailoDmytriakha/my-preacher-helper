@@ -27,6 +27,7 @@ import { DOCUMENT_BOOKKEEPING_FIELDS } from '@/utils/documentBookkeeping';
 import { documentScreenHref, isOnDocumentScreen } from '@/utils/documentScreenHref';
 import { occasionPlacePassages } from '@/utils/occasionPlacePassages';
 import { outlineRecoveryValue } from '@/utils/outlineRecovery';
+import { BOX_IN_CARD } from '@/utils/phoneWidth';
 import { formatScriptureReference, type ScriptureRefShape } from '@/utils/scriptureReference';
 import { fieldLabel } from '@/utils/storedFieldLabel';
 import { storedFieldValue } from '@/utils/storedFieldValue';
@@ -82,7 +83,7 @@ const SECONDARY_BUTTON = `${BUTTON} border border-amber-300 text-amber-900 hover
 const NOTICE_BOX = 'mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10';
 const NOTICE_TITLE = 'font-medium text-amber-900 dark:text-amber-200';
 const NOTICE_BODY = 'mt-0.5 text-amber-800/80 dark:text-amber-200/70';
-const NOTICE_TEXT = 'mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-white/70 px-3 py-2 text-gray-900 dark:bg-gray-900/40 dark:text-gray-100';
+const NOTICE_TEXT = `mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-white/70 ${BOX_IN_CARD[3]} py-2 text-gray-900 dark:bg-gray-900/40 dark:text-gray-100`;
 
 /**
  * A value as the person wrote it. Text kept per node (a plan's cells, keyed by node ids nobody ever

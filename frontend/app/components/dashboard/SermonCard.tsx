@@ -24,6 +24,7 @@ import { resolveAppLocale } from "@/utils/appLocale";
 import { shortDay } from "@/utils/cardDay";
 import { sermonLanguage } from "@/utils/documentLanguage";
 import { getExportContent } from "@/utils/exportContent";
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import {
   countPreachDatesByStatus,
   getEffectiveIsPreached,
@@ -245,7 +246,7 @@ export default function SermonCard({
 
   return (
     <div
-      className={`group relative flex h-full flex-col rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200 transition-shadow hover:shadow-md dark:bg-gray-800 dark:ring-gray-700 ${hoverActions.row}`}
+      className={`group relative flex h-full flex-col rounded-2xl bg-white py-5 ${CARD_SIDE[5]} shadow-sm ring-1 ring-gray-200 transition-shadow hover:shadow-md dark:bg-gray-800 dark:ring-gray-700 ${hoverActions.row}`}
       data-testid={`sermon-card-${sermon.id}`}
     >
       {/* The whole card is the way into the sermon; everything that does something else sits above it. */}

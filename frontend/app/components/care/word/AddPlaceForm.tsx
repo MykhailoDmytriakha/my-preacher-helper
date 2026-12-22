@@ -8,6 +8,7 @@ import { useBookTextsState } from '@/components/bible/useBookTexts';
 import { useRoomyHeader } from '@/hooks/useWideViewport';
 import { referenceForSearchPlace } from '@/utils/bibleSearch/place';
 import { CHAIN_PLACES_MAX, readTypedChain, searchableWords, withChosenPlace } from '@/utils/occasionChain';
+import { BOX_IN_CARD } from '@/utils/phoneWidth';
 import { placeShown } from '@/utils/placeText';
 import { formatScriptureReference } from '@/utils/scriptureReference';
 import { EMERALD_ACTION } from '@/utils/themeColors';
@@ -134,7 +135,7 @@ export function AddPlaceForm({ bible, readingBible, locale, isKnown, onAdd, onCl
         </button>
       </div>
       {(read.places.length > 0 || read.unread.length > 0) && (
-        <div className="mt-3 rounded-xl bg-gray-50 px-4 py-3 dark:bg-gray-800/60" aria-live="polite" data-testid="own-place-preview">
+        <div className={`mt-3 rounded-xl bg-gray-50 ${BOX_IN_CARD[4]} py-3 dark:bg-gray-800/60`} aria-live="polite" data-testid="own-place-preview">
           {read.places.length > 0 && (
             <>
               <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">

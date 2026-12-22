@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PlanStyle } from "@/api/clients/openAI.client";
+import { RUNNING_RESULT_CHECKS, useRunningResultWait } from "@/hooks/useRunningResultWait";
 import { Sermon, SermonPoint } from "@/models/models";
 import { isOfflineQueuedError, isStaleWriteError } from "@/services/conflictSafeUpdate.client";
 import { planTextConflictValues } from "@/services/sermons.client";
@@ -33,12 +34,20 @@ import type { PlanWriter } from "./planWriter";
 import type { SermonSectionKey } from "./types";
 
 const DRAFT_STORAGE_ERROR = 'draftStorage.title';
+/** Checks of a request the server said it never got, before continuing it is offered as his paid choice. */
+const UNREGISTERED_CHECKS = 3;
 const POINT_CHANGED = 'plan.generationTextChanged';
 
-/** The answer laid into the point's cells (`planPointContentCells`), each staged against what the screen showed. */
-function stagePointResult(writer: PlanWriter, cells: Record<string, string>, opening: Record<string, string>): Promise<void> {
-  if (!writer.stagePlanText) return Promise.reject(new Error('Plan draft storage is unavailable'));
-  return writer.stagePlanText(cells, opening);
+/**
+ * The answer laid into the point's cells (`planPointContentCells`), each staged against what the screen showed.
+ * Resolves `true` only when every cell took its words: a cell typed in while the device stored the draft keeps the typing,
+ * and the part of the answer it displaced must stay offered.
+ */
+async function stagePointResult(writer: PlanWriter, cells: Record<string, string>, opening: Record<string, string>): Promise<boolean> {
+  if (!writer.stagePlanText) throw new Error('Plan draft storage is unavailable');
+  let laid: Record<string, string> | undefined;
+  await writer.stagePlanText(cells, opening, published => { laid = published; });
+  return Object.entries(cells).every(([nodeId, text]) => laid?.[nodeId] === text);
 }
 
 type CellOpening = { point: SermonPoint; cells: Record<string, string>; authoring: Record<string, number | undefined> };
@@ -130,12 +139,32 @@ export default function usePlanActions({
   const requests = useRef(new Map<string, symbol>());
   const previousScope = useRef(scope);
   const [results, setResults] = useState<{ scope: symbol; points: Record<string, PlanPointResult> }>();
+  /**
+   * Requests this screen is awaiting right now. Their point's button spins; a card above the plan repeating it with
+   * «Ответ ещё обрабатывается… Попробуйте получить его через несколько секунд» and a dead «Проверить результат» said only
+   * that the request was running, in words that asked for something to be done
+   * (BUG-20261221-plan-result-left-running-asks-to-check-by-hand).
+   */
+  const [liveAttempts, setLiveAttempts] = useState<ReadonlySet<string>>(() => new Set());
+  /** Every request this screen sent: one it lost is asked for again a turn later, not the moment it was lost. */
+  const sentHere = useRef(new Set<string>());
   const ownerId = sermon?.userId;
   const sermonId = sermon?.id;
   const inbox = usePlanResultInbox(ownerId, sermonId, 'thoughts', () => ownerId && sermonId
     ? Object.values(listPlanPointResults(ownerId, sermonId)).filter(result => result.openingKey).map(result => result.id)
     : []);
   const { close: closeInbox, closed: closedInbox, waitForLookup } = inbox;
+  /**
+   * AN ANSWER LAID INTO THE CELLS IS TAKEN — the server stops offering it.
+   *
+   * The server keeps an answer for a reply that came after the person left. Once a screen has put it into the point,
+   * it is his unsaved text, like words he typed: the draft keeps it, and «Вернуть» / «Отклонить» / «Сохранить» decide it.
+   * Left open until a save matched it word for word, it came back on the next opening as a second card beside that
+   * same draft, again after he discarded the draft, and again after he rewrote and saved the point
+   * (BUG-20261221-plan-answer-offered-again-after-taken). The decision is kept on the device and sent again on the next
+   * opening if the server cannot be reached now (`recordPlanInboxClosure`).
+   */
+  const closeTakenAnswer = useCallback((id: string) => { void closeInbox(id).catch(() => undefined); }, [closeInbox]);
   const closedItems = useRef(closedInbox);
   closedItems.current = closedInbox;
   useEffect(() => {
@@ -174,7 +203,7 @@ export default function usePlanActions({
     const key = planPointResultKey(sermon.userId, sermon.id, outlinePointId);
     const priorOffer = (items = inboxItems.current) => items?.some(item => item.value.pointId === outlinePointId
       && (item.state === 'pending' || item.value.mode === 'thoughts' && !answerOnScreen(generatedContentRef.current, outlinePointId,
-        getPointFromLookup(currentGeneration.current.outlineLookup, outlinePointId), item.value.content,
+        getPointFromLookup(currentGeneration.current.outlineLookup, outlinePointId), item.value,
         appliedCells(stagedOffers.current.get(outlinePointId), scope, item.id))));
     if (readPlanPointResult(key) || priorOffer()) return;
     // The opening is what the screen showed when the person asked: words typed while the saved answers load are
@@ -206,7 +235,7 @@ export default function usePlanActions({
        * the screen where a plan gets written by hand. Answered before the request goes
        * out: no AI call spent, and the message names the reason and the way forward.
        */
-      if (getVisualOrderedThoughtsForOutlinePoint(sermon, outlinePointId).length === 0) {
+      if (!getVisualOrderedThoughtsForOutlinePoint(sermon, outlinePointId).some(({ text }) => /[\p{L}\p{N}]/u.test(text))) {
         toast.info(t("plan.noThoughtsToGenerate"));
         return;
       }
@@ -216,6 +245,9 @@ export default function usePlanActions({
         toast.error(t(DRAFT_STORAGE_ERROR));
         return;
       }
+      const live = attempt.id;
+      sentHere.current.add(live);
+      setLiveAttempts(previous => new Set(previous).add(live));
       // Persist the identity before hashing so navigation cannot lose a click.
       if (globalThis.crypto?.subtle) {
         const [openingKey, contextKey] = await Promise.all([
@@ -228,12 +260,12 @@ export default function usePlanActions({
         }
       }
       const openingKey = attempt.openingKey;
-      const { content } = await generatePlanPointContent({
+      const answer = await generatePlanPointContent({
         sermonId: sermon.id,
         outlinePointId,
         style: planStyle,
       }, { ownerId: sermon.userId, operationId: attempt.id, ...(openingKey && { openingKey }) });
-      const result = { ...attempt, kind: 'ready' as const, content };
+      const result = { ...attempt, kind: 'ready' as const, ...answer };
       const retainedAttempt = readPlanPointResult(key);
       if (retainedAttempt?.id !== attempt.id || retainedAttempt.kind === 'ready') return;
       // A completed generation is available offline even before the editor accepts it.
@@ -243,7 +275,7 @@ export default function usePlanActions({
       const current = currentGeneration.current;
       const currentSection = getPointSectionFromLookup(current.outlineLookup, outlinePointId);
       // Laid out by the structure the model was shown: a sub-point renamed or moved meanwhile keeps its id.
-      const cells = planPointContentCells(content, opening.point);
+      const cells = planPointContentCells(answer, opening.point);
       if (!mounted.current || current.scope !== scope || !currentSection || !untouchedSince(opening, cells,
         getPointFromLookup(current.outlineLookup, outlinePointId), generatedContentRef.current, current.cellAuthoringVersion)) {
         if (!mounted.current || current.scope !== scope) return;
@@ -251,20 +283,22 @@ export default function usePlanActions({
         await onAiSuccess?.();
         return;
       }
+      let whole: boolean;
       try {
-        await stagePointResult(planWriter, cells, opening.cells);
+        whole = await stagePointResult(planWriter, cells, opening.cells);
       } catch (error) {
         if (mounted.current && currentGeneration.current.scope === scope) toast.info(t(
           failureCode(error) === 'decision-changed' ? POINT_CHANGED : DRAFT_STORAGE_ERROR));
         return;
       }
-      if (mounted.current && currentGeneration.current.scope === scope
-        && notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion)) {
+      const untyped = notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion);
+      if (mounted.current && currentGeneration.current.scope === scope && untyped) {
         currentGeneration.current.onGenerated({ outlinePointId, cells, section: currentSection });
       }
       if (openingKey && currentGeneration.current.scope === scope) {
-        stagedOffers.current.set(outlinePointId, { id: result.id, content, cells, scope });
+        stagedOffers.current.set(outlinePointId, { id: result.id, answer, cells, scope });
       }
+      if (openingKey && whole && untyped) closeTakenAnswer(result.id);
       dismissPlanPointResult(key, result);
       await onAiSuccess?.();
 
@@ -278,6 +312,12 @@ export default function usePlanActions({
       // Out of time is not "failed": the 60 s ceiling cut it, and another try may fit.
       toast.error(t(ranOutOfTime(error) ? "errors.aiOutOfTime" : "errors.failedToGenerateContent"));
     } finally {
+      const ended = attempt?.id;
+      if (ended && mounted.current) setLiveAttempts(previous => {
+        const rest = new Set(previous);
+        rest.delete(ended);
+        return rest;
+      });
       if (mounted.current && currentGeneration.current.scope === scope) {
         requests.current.delete(outlinePointId);
         setGeneratingIds((prev) => {
@@ -286,46 +326,45 @@ export default function usePlanActions({
         });
       }
     }
-  }, [aiBlocked, cellAuthoringVersion, onAiSuccess, outlineLookup, planStyle, planWriter, scope, sermon, setGeneratingIds, t, waitForLookup]);
+  }, [aiBlocked, cellAuthoringVersion, closeTakenAnswer, onAiSuccess, outlineLookup, planStyle, planWriter, scope, sermon, setGeneratingIds, t, waitForLookup]);
 
   const localResults = results?.scope === scope ? Object.fromEntries(
     Object.entries(results.points).filter(([, item]) => !closedInbox?.has(item.id))) : {};
-  const { inboxResults, recoveredResults } = useRecoveredPlanPointResults(inbox.items, localResults, sermon, generatedContent,
+  const { inboxResults, recoveredResults: allResults } = useRecoveredPlanPointResults(inbox.items, localResults, sermon, generatedContent,
     (pointId, id) => appliedCells(stagedOffers.current.get(pointId), scope, id));
+  // A request this screen awaits is not a result left over: it has no card.
+  const recoveredResults: Record<string, PlanPointResult> = Object.fromEntries(Object.entries<PlanPointResult>(allResults).filter(([, result]) =>
+    !(result.kind === 'pending' && liveAttempts.has(result.id))));
+  /** Asks the server to settle an answer another visit or device left running there. */
+  const checkInboxResult = async (pointId: string, id: string) => {
+    requests.current.set(pointId, scope);
+    try {
+      await inbox.check(id);
+    } catch {
+      // Until settlement or expiry, the original operation remains available to check.
+    } finally {
+      if (mounted.current && currentGeneration.current.scope === scope) requests.current.delete(pointId);
+    }
+  };
   const recoverPointResult = async (pointId: string, resume = false) => {
     if (!ownerId || !sermonId || requests.current.get(pointId) === scope) return;
     const key = planPointResultKey(ownerId, sermonId, pointId);
     const local = readPlanPointResult(key);
-    if (!local && inboxResults[pointId]?.kind === 'pending' && !resume) {
-      requests.current.set(pointId, scope);
-      setGeneratingIds(previous => ({ ...previous, [pointId]: true }));
-      try {
-        await inbox.check(inboxResults[pointId].id);
-      } catch {
-        // Until settlement or expiry, the original operation remains available to check.
-      } finally {
-        if (mounted.current && currentGeneration.current.scope === scope) {
-          requests.current.delete(pointId);
-          setGeneratingIds(previous => {
-            const { [pointId]: _finished, ...remaining } = previous;
-            return remaining;
-          });
-        }
-      }
-      return;
-    }
+    // A check only asks for a stored answer, which is offered, never laid: it locks no cell and spins no button — the
+    // screen asks every few seconds while it waits (`useRunningResultWait`). A paid continuation does both.
+    if (!local && inboxResults[pointId]?.kind === 'pending' && !resume) return checkInboxResult(pointId, inboxResults[pointId].id);
     const attempt = local;
     if (attempt?.kind !== 'pending' || resume && !attempt.receiptMissing) return;
     requests.current.set(pointId, scope);
-    setGeneratingIds(previous => ({ ...previous, [pointId]: true }));
+    if (resume) setGeneratingIds(previous => ({ ...previous, [pointId]: true }));
     try {
-      const { content } = await generatePlanPointContent({
+      const answer = await generatePlanPointContent({
         sermonId, outlinePointId: pointId, style: attempt.style,
       }, {
         ownerId, operationId: attempt.id, recoverOnly: !resume,
         ...(resume && attempt.openingKey && { openingKey: attempt.openingKey }),
       });
-      retainPlanPointResult(key, { ...attempt, kind: 'ready', content }, attempt);
+      retainPlanPointResult(key, { ...attempt, kind: 'ready', ...answer }, attempt);
       if (mounted.current && currentGeneration.current.scope === scope) await onAiSuccess?.();
     } catch (error) {
       if ((error as { code?: string } | null)?.code === AI_RESULT_NOT_STARTED) {
@@ -336,12 +375,43 @@ export default function usePlanActions({
     } finally {
       if (mounted.current && currentGeneration.current.scope === scope) {
         requests.current.delete(pointId);
-        setGeneratingIds(previous => {
+        if (resume) setGeneratingIds(previous => {
           const { [pointId]: _finished, ...remaining } = previous;
           return remaining;
         });
       }
     }
+  };
+  /**
+   * An answer the server is still writing — a reload cut this tab's wait — is asked for by the screen itself
+   * (`useRunningResultWait`, `recoverOnly`: never a new paid request). One the server says it never got is asked a few
+   * more times, then left to the person: continuing it is a new paid request.
+   */
+  const running = Object.entries(recoveredResults).flatMap(([pointId, result]) =>
+    result.kind === 'pending' ? [JSON.stringify([pointId, result.id])] : []);
+  const runningWait = useRunningResultWait(running, entry => {
+    const [pointId] = JSON.parse(entry) as [string, string];
+    // A check of this point already on its way is not asked twice.
+    return requests.current.get(pointId) === scope ? Promise.resolve(false) : recoverPointResult(pointId);
+  }, {
+    sentHere: entry => sentHere.current.has((JSON.parse(entry) as [string, string])[1]),
+    // "Never got it" may come before a request sent just before a reload is registered: asked a few more times.
+    checks: entry => {
+      const result = recoveredResults[(JSON.parse(entry) as [string, string])[0]];
+      return result?.kind === 'pending' && result.receiptMissing ? UNREGISTERED_CHECKS : RUNNING_RESULT_CHECKS;
+    },
+  });
+  const waitingPointIds: Record<string, boolean> = Object.fromEntries(
+    [...runningWait.waiting].map(entry => [(JSON.parse(entry) as [string, string])[0], true]));
+  /** The person's check: an answer that stayed out of reach is waited for again; any other is asked once. */
+  const checkPointResult = (pointId: string, resume = false) => {
+    const result = recoveredResults[pointId];
+    const entry = result && JSON.stringify([pointId, result.id]);
+    if (!resume && entry && runningWait.late.has(entry)) {
+      runningWait.waitAgain(entry);
+      return Promise.resolve();
+    }
+    return recoverPointResult(pointId, resume);
   };
   const applyPointResult = async (pointId: string, result: PlanPointResult) => {
     if (!ownerId || !sermonId || result.kind !== 'ready' || result.basisCheck || requests.current.get(pointId) === scope) return;
@@ -354,7 +424,7 @@ export default function usePlanActions({
     const local = readPlanPointResult(key);
     if (!origin && local?.id !== result.id) return;
     const opening = takeOpening(point, generatedContentRef.current, currentGeneration.current.cellAuthoringVersion);
-    const cells = planPointContentCells(result.content, point);
+    const cells = planPointContentCells(result, point);
     const current = currentGeneration.current;
     const context = current.sermon && notePlanContextKey(current.sermon, pointId);
     const stillOffered = () => mounted.current && currentGeneration.current.scope === scope && !closedItems.current?.has(result.id)
@@ -377,20 +447,22 @@ export default function usePlanActions({
         return;
       }
     }
+    let whole: boolean;
     try {
-      await stagePointResult(planWriter, cells, opening.cells);
+      whole = await stagePointResult(planWriter, cells, opening.cells);
     } catch (error) {
       if (mounted.current && currentGeneration.current.scope === scope) toast.info(t(
         failureCode(error) === 'decision-changed' ? POINT_CHANGED : DRAFT_STORAGE_ERROR));
       return;
     }
-    if (mounted.current && currentGeneration.current.scope === scope
-      && notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion)) {
+    const untyped = notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion);
+    if (mounted.current && currentGeneration.current.scope === scope && untyped) {
       currentGeneration.current.onGenerated({ outlinePointId: pointId, cells, section });
     }
     if ((origin || result.openingKey) && currentGeneration.current.scope === scope) {
-      stagedOffers.current.set(pointId, { id: result.id, content: result.content, cells, scope });
+      stagedOffers.current.set(pointId, { id: result.id, answer: result, cells, scope });
     }
+    if ((origin || result.openingKey) && whole && untyped) closeTakenAnswer(result.id);
     if (local?.id === result.id) dismissPlanPointResult(key, result);
   };
   const discardPointResult = (pointId: string, result: PlanPointResult) => {
@@ -535,7 +607,9 @@ export default function usePlanActions({
   return {
     generateSermonPointContent,
     recoveredResults,
-    recoverPointResult,
+    /** Points whose answer the screen is waiting for by itself: their buttons spin, their cards say it is on its way. */
+    waitingPointIds,
+    recoverPointResult: checkPointResult,
     applyPointResult,
     discardPointResult,
     saveSermonPoint,

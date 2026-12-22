@@ -5,6 +5,7 @@ import React from 'react';
 
 import '@locales/i18n';
 
+import { BOX_IN_CARD, BOX_OF_BOXES } from '@/utils/phoneWidth';
 import { UI_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -38,7 +39,7 @@ const GoalsStepContent: React.FC<GoalsStepContentProps> = ({
   return (
     <div className="space-y-3">
       {/* Instruction block (collapsible) */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <Info className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.goals.title')}</h4>
@@ -51,7 +52,7 @@ const GoalsStepContent: React.FC<GoalsStepContentProps> = ({
           </button>
         </div>
         {showInstruction && (
-          <div className={`mt-2 p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+          <div className={`mt-2 py-3 ${BOX_IN_CARD[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
             <div className="space-y-4 text-sm">
               {/* Timeless Truth Guide */}
               <div>
@@ -78,7 +79,7 @@ const GoalsStepContent: React.FC<GoalsStepContentProps> = ({
                     </ul>
                   </li>
                 </ul>
-                <div className={`mt-2 p-3 rounded-md border ${UI_COLORS.accent.border} dark:${UI_COLORS.accent.darkBorder} ${UI_COLORS.accent.bg} dark:${UI_COLORS.accent.darkBg}`}>
+                <div className={`mt-2 py-3 ${BOX_IN_CARD[3]} rounded-md border ${UI_COLORS.accent.border} dark:${UI_COLORS.accent.darkBorder} ${UI_COLORS.accent.bg} dark:${UI_COLORS.accent.darkBg}`}>
                   <div className="flex items-center gap-2 mb-1">
                     <BookOpen className={`w-4 h-4 ${UI_COLORS.accent.text} dark:${UI_COLORS.accent.darkText}`} />
                     <h6 className="text-sm font-semibold">{t('wizard.steps.goals.instruction.tt.examplePhilip.title')}</h6>
@@ -96,7 +97,7 @@ const GoalsStepContent: React.FC<GoalsStepContentProps> = ({
                     </li>
                   </ul>
                 </div>
-                <div className={`mt-2 p-3 rounded-md border ${UI_COLORS.accent.border} dark:${UI_COLORS.accent.darkBorder} ${UI_COLORS.accent.bg} dark:${UI_COLORS.accent.darkBg}`}>
+                <div className={`mt-2 py-3 ${BOX_IN_CARD[3]} rounded-md border ${UI_COLORS.accent.border} dark:${UI_COLORS.accent.darkBorder} ${UI_COLORS.accent.bg} dark:${UI_COLORS.accent.darkBg}`}>
                   <div className="flex items-center gap-2 mb-1">
                     <BookOpen className={`w-4 h-4 ${UI_COLORS.accent.text} dark:${UI_COLORS.accent.darkText}`} />
                     <h6 className="text-sm font-semibold">{t('wizard.steps.goals.instruction.tt.example2Peter.title')}</h6>
@@ -156,7 +157,7 @@ const GoalsStepContent: React.FC<GoalsStepContentProps> = ({
         )}
       </div>
       {/* Timeless Biblical Truth */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <ScrollText className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.goals.timelessTruth.title')}</h4>
@@ -167,14 +168,14 @@ const GoalsStepContent: React.FC<GoalsStepContentProps> = ({
       </div>
 
       {/* Christ Connection */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <LinkIcon className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.goals.christConnection.title')}</h4>
         </div>
         <p className="text-sm text-gray-700 dark:text-gray-300 mb-2">{t('wizard.steps.goals.christConnection.instruction')}</p>
         {christConnection && <PreparationTextarea binding={christConnection} placeholder={t('wizard.steps.goals.christConnection.placeholder')} />}
-        <div className={`mt-2 p-2 rounded border text-xs ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder}`}>
+        <div className={`mt-2 py-2 ${BOX_IN_CARD[2]} rounded border text-xs ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder}`}>
           <div className="flex items-center gap-2">
             <Info className="w-4 h-4 text-gray-500" />
             <span className="text-gray-600 dark:text-gray-400">{t('wizard.steps.goals.christConnection.warning')}</span>
@@ -184,7 +185,7 @@ const GoalsStepContent: React.FC<GoalsStepContentProps> = ({
       </div>
 
       {/* Goal */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <Target className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.goals.goal.title')}</h4>
@@ -203,7 +204,7 @@ const GoalsStepContent: React.FC<GoalsStepContentProps> = ({
           {goalTypeHistory && <div className="sm:col-span-2 sm:col-start-2 empty:hidden">{goalTypeHistory}</div>}
         </div>
         {goalStatement && <PreparationTextarea binding={goalStatement} placeholder={t('wizard.steps.goals.goal.placeholder')} />}
-        <div className={`mt-2 p-2 rounded border text-xs ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder}`}>
+        <div className={`mt-2 py-2 ${BOX_IN_CARD[2]} rounded border text-xs ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder}`}>
           <div className="flex items-center gap-2">
             <Info className="w-4 h-4 text-gray-500" />
             <span className="text-gray-600 dark:text-gray-400">{t('wizard.steps.goals.goal.note')}</span>

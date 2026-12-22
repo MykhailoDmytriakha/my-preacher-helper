@@ -3,6 +3,7 @@ import { sermonConflictComparison } from '@/components/sermon/sermonConflictComp
 import { DocumentFieldHistory } from '@/components/ui/DocumentFieldHistory';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { isSermonPlanMode, readSermonOutlineReview, sermonSketchRecovery, useDataEngine, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { PAGE_SIDE } from '@/utils/phoneWidth';
 import { liveNodeIds } from '@/utils/planText';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -73,7 +74,7 @@ export function PlanModeStatus({ document, recovery }: { document: SermonDocumen
     await document.keepLocal(comparison ? checkpoint : undefined);
     if (cells?.length) await document.savePlanCells(cells);
   };
-  return <div className="px-4 pt-4 empty:hidden"><DataSyncStatus subject={document.recoveryIdentity}
+  return <div className={`${PAGE_SIDE[4]} pt-4 empty:hidden`}><DataSyncStatus subject={document.recoveryIdentity}
     status={document.status} error={document.error} errorWords={document.errorWords} onRetry={document.retry}
     comparison={comparison} onKeepLocal={keepLocal}
     onAcceptRemote={() => document.acceptRemote(comparison ? checkpoint : undefined)}

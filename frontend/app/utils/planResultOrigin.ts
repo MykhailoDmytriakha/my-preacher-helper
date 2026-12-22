@@ -16,11 +16,14 @@ export const planResultOrigin = z.object({
   contextKey: planResultKey,
 });
 
+/** What the answer says under each sub-point (`PlanPointGroup`, `utils/planPointMarkdown.ts`). */
+export const planPointGroups = z.array(z.object({ subPointId: z.string().min(1), title: z.string(), text: z.string() }));
+
 export type PlanResultOrigin = z.infer<typeof planResultOrigin>;
 export type PlanResultMode = z.infer<typeof planResultMode>;
 
 const readyPlanResult = z.discriminatedUnion('mode', [
-  planResultOrigin.extend({ mode: z.literal('thoughts'), content: z.string() }),
+  planResultOrigin.extend({ mode: z.literal('thoughts'), content: z.string(), own: z.string().optional(), groups: planPointGroups.optional() }),
   planResultOrigin.extend({ mode: z.literal('note'), proposal: NotePlanResultSchema }),
 ]);
 

@@ -32,6 +32,7 @@ import {
   PRAYER_STATUS_AGGREGATE,
 } from '@/services/prayerRequests.client';
 import { listReadState } from '@/utils/listReadState';
+import { PAGE_SIDE } from '@/utils/phoneWidth';
 import {
   filterPrayerRequests,
   getDefaultPrayerSortKey,
@@ -394,7 +395,7 @@ export default function PrayerPage() {
   const searchPrayersLabel = t('prayer.search.placeholder');
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+    <div className={`mx-auto max-w-3xl space-y-6 ${PAGE_SIDE[4]} py-6`}>
       {discardDialog}
       <Link
         href="/care"

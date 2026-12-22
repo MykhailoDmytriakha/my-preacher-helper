@@ -16,7 +16,7 @@ import { GroupBooks } from './GroupBooks';
 import { useTrailOnList } from './PlaceTrail';
 import { usePlaceTrail } from './placeTrailStore';
 import { BibleSearch } from './search/BibleSearch';
-import { openedAlone, showFound } from './search/foundInBible';
+import { askForList, openedAlone, showFound } from './search/foundInBible';
 
 import type { LastPlace } from './lastPlace';
 import type { BibleId } from '@/utils/bibles';
@@ -77,6 +77,7 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible }: Bible
         // search at every width (`search/useFoundInReader.tsx`; the owner's report from the open Fold, 2026-11-30: «Не
         // сработал поиск и жёлтая иконка» — the line on this page offered no yellow button).
         onOpenFound={(search, { bookId, chapter, verse }) => {
+          if (search.words) askForList();
           showFound({ bible, ...search });
           onOpen(bookSlug(bookId), { chapter, verse });
         }}

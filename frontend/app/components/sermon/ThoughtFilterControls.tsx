@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useId } from 'react';
 
+import { usePanelPosition } from '@/hooks/usePanelPosition';
 import { getSectionLabel } from '@/lib/sections';
 import { STRUCTURE_TAGS } from '@lib/constants';
 import { useTranslation } from '@locales/useTranslation';
@@ -42,6 +43,7 @@ const ThoughtFilterControls: React.FC<ThoughtFilterControlsProps> = ({
 }) => {
   const { t } = useTranslation();
   const filterRef = useRef<HTMLDivElement>(null);
+  usePanelPosition(filterRef, isOpen, '', { anchor: buttonRef, side: 'below', staysWithAnchor: true });
   const uid = useId(); // Unique per instance to isolate radio groups
 
   // Debug helper removed

@@ -43,6 +43,9 @@
     "services/conflictSafeUpdate.client.ts#get": 1,
     "services/conflictSafeUpdate.client.ts#runTransaction": 1,
     "services/conflictSafeUpdate.client.ts#update": 1,
+    "services/bibleWordSenses.server.ts#get": 3,
+    "services/bibleWordSenses.server.ts#runTransaction": 1,
+    "services/bibleWordSenses.server.ts#set": 1,
     "services/rateLimit.server.ts#get": 1,
     "services/rateLimit.server.ts#runTransaction": 1,
     "services/rateLimit.server.ts#set": 1,
@@ -140,6 +143,7 @@
     "services/outboxReplay.client.ts#database-runtime:config/firebaseClientDb.ts#getClientDb": 1,
     "services/outboxReplay.client.ts#sdk-runtime:*": 1,
     "services/outboxReplay.client.ts#sdk-runtime:doc": 1,
+    "services/bibleWordSenses.server.ts#database-runtime:config/firebaseAdminConfig.ts#adminDb": 1,
     "services/rateLimit.server.ts#database-runtime:config/firebaseAdminConfig.ts#adminDb": 1,
     "services/usageLimits.server.ts#database-runtime:config/firebaseAdminConfig.ts#adminDb": 1,
     "services/userEntitlement.server.ts#database-runtime:config/firebaseAdminConfig.ts#adminDb": 1

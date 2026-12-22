@@ -7,6 +7,7 @@ import FeedbackForm from "@/components/navigation/FeedbackForm";
 import "@locales/i18n";
 import { useDiscardQuestion } from '@/hooks/useConfirm';
 import { useModalLayer } from '@/hooks/useModalLayer';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { useTranslation } from "@locales/useTranslation";
 
 interface FeedbackModalProps {
@@ -43,7 +44,7 @@ export default function FeedbackModal({ isOpen, onClose, onSubmit }: FeedbackMod
         <div className="fixed inset-0 bg-black bg-opacity-40 transition-opacity" aria-hidden="true" onClick={leave}></div>
 
         {/* Modal content */}
-        <div className="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full p-6">
+        <div className={`relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full py-6 ${CARD_SIDE[6]}`}>
           <div className="flex justify-between items-center mb-4">
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white" suppressHydrationWarning={true}>
               {t('feedback.title') || 'Send Feedback'}

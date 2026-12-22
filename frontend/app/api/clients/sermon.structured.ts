@@ -47,7 +47,6 @@ import { extractSectionContent, extractSermonContent } from "./openAIHelpers";
 import { buildPromptBlueprint, buildSimplePromptBlueprint } from "./promptBuilder";
 import { callWithStructuredOutput } from "./structuredOutput";
 
-import type { PlanContext, PlanStyle } from "./planTypes";
 import type { AiResultRecovery, SettleParsedAiResult } from "@/services/recoverableAiResult.server";
 
 const isDebugMode = process.env.DEBUG_MODE === 'true';
@@ -844,36 +843,4 @@ export async function generateBrainstormSuggestionStructured(
     };
 
     return suggestion;
-}
-
-/**
- * Generate plan content for a specific outline point using structured output
- * @param sermonTitle The title of the sermon
- * @param sermonVerse The Bible verse for the sermon
- * @param outlinePointText The text of the outline point
- * @param relatedThoughtsTexts Array of texts from related thoughts
- * @param sectionName The section name (introduction, main, conclusion)
- * @param keyFragments Array of key fragments to include in the prompt
- * @param context Optional context about adjacent points to improve flow
- * @param style Optional style for the plan generation (default: 'memory')
- * @returns The generated content and success status
- */
-export async function generatePlanPointContentStructured(
-    _sermonTitle: string,
-    _sermonVerse: string,
-    _outlinePointText: string,
-    _relatedThoughtsTexts: string[],
-    _sectionName: string,
-    _keyFragments: string[] = [],
-    _context?: PlanContext,
-    _style: PlanStyle = 'memory'
-): Promise<{ content: string; success: boolean }> {
-    // NOTE: This function is complex and requires extensive prompt engineering
-    // For now, keeping the legacy implementation in openAI.client.ts
-    // This would require migrating buildPlanPointSystemPrompt and buildPlanPointUserMessage
-    // which are substantial functions with language detection logic
-
-    // TODO: Migrate when ready to handle all edge cases
-    console.warn("generatePlanPointContentStructured: Not yet implemented, using legacy version");
-    return { content: "", success: false };
 }

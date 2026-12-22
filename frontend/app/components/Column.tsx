@@ -21,6 +21,7 @@ import { getSectionLabel } from "@/lib/sections";
 import { Item, SermonPoint } from "@/models/models";
 import { MoverGap, MoverGripItem, moverContainerProps, useMoverCarried, useMoverGap, useMoverList } from "@/mover/react";
 import { debugLog } from "@/utils/debugMode";
+import { WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { outlineOrEmpty } from '@/utils/scratchPlacement';
 import { structureBodyPaddingClass } from "@/utils/structureBoardLayout";
 import { sortSubPointsByPosition } from "@/utils/subPoints";
@@ -376,7 +377,7 @@ export default function Column({
   const renderUnassignedThoughtsSection = (sectionItems: Item[]) => (
     <div className="mt-8">
       <div className={`border-t ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} pt-6`}>
-        <h4 className={`text-sm font-medium ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText} mb-4`}>
+        <h4 className={`${WORDS_IN_OUTER_FRAME} text-sm font-medium ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText} mb-4`}>
           {t(TRANSLATION_STRUCTURE_UNASSIGNED_THOUGHTS, { defaultValue: DEFAULT_UNASSIGNED_THOUGHTS_TEXT })} ({sectionItems.length})
         </h4>
         <UnassignedThoughtLane items={sectionItems} containerId={id} renderItem={renderThoughtItem} t={t} />
@@ -739,7 +740,7 @@ export default function Column({
   const renderFocusContent = () => (
       <div
         {...sectionLaneProps}
-        className={`flex-grow w-full min-w-0 md:min-w-[500px] lg:min-w-[700px] xl:min-w-[900px] min-h-[600px] overflow-y-auto px-2 sm:px-6 pb-6 pt-20 md:p-6 ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-lg border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${sectionLaneHeld ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""} relative`}
+        className={`flex-grow w-full min-w-0 md:min-w-[500px] lg:min-w-[700px] xl:min-w-[900px] min-h-[600px] overflow-y-auto px-1 sm:px-6 pb-6 pt-20 md:p-6 ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-lg border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${sectionLaneHeld ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""} relative`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
         {renderRecordingRecovery()}

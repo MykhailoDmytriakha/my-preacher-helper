@@ -4,6 +4,7 @@ import { Quote, BookOpen, HelpCircle } from 'lucide-react';
 import React from 'react';
 
 import '@locales/i18n';
+import { BOX_IN_CARD, BOX_OF_BOXES } from '@/utils/phoneWidth';
 import { UI_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -22,7 +23,7 @@ const ThesisStepContent: React.FC<ThesisStepContentProps> = ({ fields = {} }) =>
   return (
     <div className="space-y-3">
       {/* Instruction */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <HelpCircle className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.thesis.title')}</h4>
@@ -35,7 +36,7 @@ const ThesisStepContent: React.FC<ThesisStepContentProps> = ({ fields = {} }) =>
           </button>
         </div>
         {showInstruction && (
-          <div className={`mt-2 p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+          <div className={`mt-2 py-3 ${BOX_IN_CARD[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
             <div className="space-y-3 text-sm">
               <div className={`text-xs ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText}`}>
                 <ul className="list-disc pl-5 space-y-1">
@@ -75,7 +76,7 @@ const ThesisStepContent: React.FC<ThesisStepContentProps> = ({ fields = {} }) =>
       </div>
 
       {/* Exegetical Thesis */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <BookOpen className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.thesis.exegetical.title')}</h4>
@@ -84,7 +85,7 @@ const ThesisStepContent: React.FC<ThesisStepContentProps> = ({ fields = {} }) =>
       </div>
 
       {/* Homiletical Q&A */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <Quote className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.thesis.homiletical.title')}</h4>
@@ -103,7 +104,7 @@ const ThesisStepContent: React.FC<ThesisStepContentProps> = ({ fields = {} }) =>
       </div>
 
       {/* One-sentence thesis & related */}
-      <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+      <div className={`py-3 ${BOX_OF_BOXES[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
         <div className="flex items-center gap-2 mb-1">
           <HelpCircle className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <h4 className="text-sm font-semibold">{t('wizard.steps.thesis.oneSentence.title')}</h4>

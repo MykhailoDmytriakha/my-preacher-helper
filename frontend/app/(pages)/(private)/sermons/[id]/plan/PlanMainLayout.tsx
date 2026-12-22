@@ -6,11 +6,13 @@ import { SwitchViewIcon } from "@/components/Icons";
 import KeyFragmentsModal from "@/components/plan/KeyFragmentsModal";
 import PlanGenerationButton from "@/components/plan/PlanGenerationButton";
 import PlanMarkdown from "@/components/plan/PlanMarkdown";
+import { PlanPartColors } from "@/components/plan/PlanPartNames";
 import PlanStyleSelector from "@/components/plan/PlanStyleSelector";
 import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Plan, Sermon, SermonPoint, Thought } from "@/models/models";
+import { BOARD_EDGE, INNER_FRAME_SIDE, LEVEL_INDENT, OUTER_FRAME_SIDE, WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { formatLegacyPlanHeadings } from "@/utils/planHierarchy";
 import { legacyPlanCellFormatter, legacySectionText, readPlanText } from "@/utils/planText";
 import { buildSubPointRenderableEntries } from "@/utils/subPoints";
@@ -27,6 +29,7 @@ import {
 import { PlanCellEditor } from "./PlanCellEditor";
 import { PlanCellEditToggle } from "./PlanCellEditToggle";
 import PlanMarkdownGlobalStyles from "./PlanMarkdownGlobalStyles";
+import PlanMissingParts from "./PlanMissingParts";
 import { planNodesForPoint, pointHasContent } from "./planNodes";
 
 import type {
@@ -123,6 +126,8 @@ interface PlanMainLayoutContextValue {
   isLoading: boolean;
   generatingIds: Record<string, boolean>;
   priorResultIds?: ReadonlySet<string>;
+  /** Points whose answer the screen waits for after a reload: the button spins, the cells stay open — it will be offered. */
+  waitingResultIds?: ReadonlySet<string>;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   generatedContent: Record<string, string>;
@@ -184,6 +189,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
     generatedContent,
     generatingIds,
     priorResultIds,
+    waitingResultIds,
     aiBlocked,
     onOpenFragmentsModal,
     readOnly,
@@ -195,13 +201,13 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
   const keyFragmentsCount = thoughts.reduce((count, thought) => count + (thought.keyFragments?.length || 0), 0);
   // The answer fills the point and its sub-points, so text in any cell of the card makes the button "Regenerate".
   const currentGeneratedContent = pointHasContent(outlinePoint, generatedContent);
-  const isGenerating = Boolean(generatingIds[outlinePoint.id]);
+  const isGenerating = Boolean(generatingIds[outlinePoint.id]) || Boolean(waitingResultIds?.has(outlinePoint.id));
   const hasPriorResult = priorResultIds?.has(outlinePoint.id);
 
   return (
     <Card
       ref={ref}
-      className={`h-full p-4 border bg-white dark:bg-gray-800 ${sectionToneClasses.border}`}
+      className={`h-full py-4 ${INNER_FRAME_SIDE[4]} border bg-white dark:bg-gray-800 ${sectionToneClasses.border}`}
     >
       <h3 className={`font-semibold text-lg mb-2 ${sectionToneClasses.text} flex justify-between items-center`}>
         {outlinePoint.text}
@@ -270,7 +276,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
                     {renderThought(entry.item)}
                   </div>
                 ) : (
-                  <div key={entry.subPoint.id} className="mt-3 ml-3 border-l-2 border-gray-200 dark:border-gray-600 pl-4">
+                  <div key={entry.subPoint.id} className={`mt-3 ${LEVEL_INDENT} border-l-2 border-gray-200 dark:border-gray-600`}>
                     <h4 className="text-base font-semibold text-gray-600 dark:text-gray-300 mb-1">{entry.subPoint.text}</h4>
                     {entry.items.length > 0 ? (
                       <div className="ml-2 text-base">
@@ -302,6 +308,8 @@ interface PlanOutlinePointEditorProps {
   savedTextByNodeId?: Record<string, string>;
   /** Position within its section — printed as "2." beside the title. */
   pointIndex?: number;
+  /** All the points of the section: an introduction and a conclusion are measured by the law as one. */
+  sectionPoints: SermonPoint[];
 }
 
 /**
@@ -317,6 +325,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
   sectionColors,
   savedTextByNodeId,
   pointIndex = 0,
+  sectionPoints,
 }, ref) => {
   const {
     generatedContent,
@@ -376,7 +385,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
     <div
       ref={ref}
       key={outlinePoint.id}
-      className="h-full bg-white dark:bg-gray-800 border rounded-lg p-4 shadow-sm"
+      className={`h-full bg-white dark:bg-gray-800 border rounded-lg py-4 ${INNER_FRAME_SIDE[4]} shadow-sm`}
     >
       <h3 className={`font-semibold text-lg mb-2 ${sectionToneClasses.text} flex justify-between items-center gap-2`}>
         <span className="min-w-0">
@@ -407,7 +416,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
           return (
             <div
               key={node.id}
-              className={node.kind === "subPoint" ? `ml-3 border-l-2 pl-4 ${sectionToneClasses.border}` : ""}
+              className={node.kind === "subPoint" ? `${LEVEL_INDENT} border-l-2 ${sectionToneClasses.border}` : ""}
             >
               {node.kind === "subPoint" && (
                 <h4 className={`mb-1 flex items-baseline gap-2 text-base font-semibold ${sectionToneClasses.text}`}>
@@ -438,7 +447,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
                   data-testid="plan-point-preview-surface"
                   className="relative overflow-visible rounded-md border border-gray-200 bg-gray-50/70 text-base dark:border-gray-700/70 dark:bg-gray-900/20"
                 >
-                  <div className="plan-cell-reading flow-root p-4">
+                  <div className={`plan-cell-reading flow-root py-4 ${INNER_FRAME_SIDE[4]}`}>
                     {!readOnly && <PlanCellEditToggle editing={false} className="float-right -mr-2 -mt-2 ml-2"
                       takeFocus={switchedId === node.id} onToggle={() => toggleCell(node.id)} />}
                     <MarkdownRenderer markdown={formatCell(node.id, nodeContent) || noContentText} section={sectionKey} />
@@ -449,6 +458,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
           );
         })}
       </div>
+      {!readOnly && <PlanMissingParts section={sectionKey} points={sectionPoints} point={outlinePoint} contentByNodeId={generatedContent} t={t} />}
     </div>
   );
 });
@@ -492,7 +502,7 @@ const PlanSectionColumns = ({
   return (
     <div
       data-testid={`${sectionKey}-interleaved-section`}
-      className={`lg:col-span-2 rounded-lg overflow-hidden border ${sectionToneClasses.surface} p-3`}
+      className={`lg:col-span-2 rounded-lg overflow-hidden break-words border ${sectionToneClasses.surface} py-3 ${OUTER_FRAME_SIDE[3]}`}
     >
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {points.map((outlinePoint, pointIndex) => (
@@ -513,13 +523,14 @@ const PlanSectionColumns = ({
                 sectionColors={sectionColors}
                 savedTextByNodeId={savedTextByNodeId}
                 pointIndex={pointIndex}
+                sectionPoints={points}
               />
             </div>
           </React.Fragment>
         ))}
       </div>
       {points.length === 0 && (
-        <p className="text-gray-500 mt-2">{t(TRANSLATION_KEYS.PLAN.NO_SERMON_POINTS)}</p>
+        <p className={`mt-2 ${WORDS_IN_OUTER_FRAME} text-gray-500`}>{t(TRANSLATION_KEYS.PLAN.NO_SERMON_POINTS)}</p>
       )}
     </div>
   );
@@ -603,6 +614,8 @@ export interface PlanMainLayoutProps {
   isLoading: boolean;
   generatingIds: Record<string, boolean>;
   priorResultIds?: ReadonlySet<string>;
+  /** Points whose answer the screen waits for after a reload: the button spins, the cells stay open — it will be offered. */
+  waitingResultIds?: ReadonlySet<string>;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   introductionSectionRef: React.RefObject<HTMLDivElement | null>;
@@ -655,6 +668,7 @@ export default function PlanMainLayout({
   isLoading,
   generatingIds,
   priorResultIds,
+  waitingResultIds,
   aiBlocked,
   registerPairRef,
   introductionSectionRef,
@@ -696,6 +710,7 @@ export default function PlanMainLayout({
     isLoading,
     generatingIds,
     priorResultIds,
+    waitingResultIds,
     aiBlocked,
     registerPairRef,
     generatedContent,
@@ -724,13 +739,14 @@ export default function PlanMainLayout({
 
   return (
     <PlanMainLayoutContext.Provider value={contextValue}>
+      <PlanPartColors ownerId={sermon.userId}>
       <div data-testid="sermon-plan-page-container">
         <ProgressSidebar
           outline={sermon.outline || { introduction: [], main: [], conclusion: [] }}
           filledPointIds={savedSermonPoints}
         />
         <PlanMarkdownGlobalStyles variant="main" />
-        <div className="w-full">
+        <div className={`${BOARD_EDGE}`}>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <PlanSectionBlock
               sectionKey={SECTION_NAMES.INTRODUCTION}
@@ -778,6 +794,7 @@ export default function PlanMainLayout({
           })()}
         </div>
       </div>
+      </PlanPartColors>
     </PlanMainLayoutContext.Provider>
   );
 }

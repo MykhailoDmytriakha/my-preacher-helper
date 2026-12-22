@@ -3,6 +3,7 @@
 import { Check, ChevronsUpDown } from "lucide-react";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { usePanelPosition } from "@/hooks/usePanelPosition";
 import { useUserChurches } from "@/hooks/useUserChurches";
 import { Church } from "@/models/models";
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -64,6 +65,9 @@ export default function ChurchField({
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  usePanelPosition(listRef, open, "", { anchor: fieldRef, side: "below", staysWithAnchor: true });
   const generatedId = useId();
   const inputId = id ?? `church-${generatedId}`;
   const listId = `${inputId}-suggestions`;
@@ -158,7 +162,7 @@ export default function ChurchField({
           {t("calendar.church")}
         </label>
       )}
-      <div className="relative mt-1">
+      <div ref={fieldRef} className="relative mt-1">
         <input
           id={inputId}
           type="text"
@@ -191,6 +195,7 @@ export default function ChurchField({
 
         {open && (
           <ul
+            ref={listRef}
             id={listId}
             role="listbox"
             className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-xl border border-gray-200 bg-white py-1 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-800"

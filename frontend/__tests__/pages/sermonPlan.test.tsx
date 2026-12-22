@@ -16,6 +16,7 @@ import { draftKey, findDraftCopies, readDraft, saveDraft } from '@/utils/durable
 import '@testing-library/jest-dom';
 
 import { documentEngineHarness } from '../../test-utils/documentEngineHarness';
+import { PHONE_SIDE_LIMIT, pageSideSpace } from '../../test-utils/phoneWidth';
 
 import type { DocumentData, EngineMetadata } from '@/data-engine/types';
 
@@ -446,6 +447,15 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     // Restore original fetch after each test
     global.fetch = originalFetch;
     jest.clearAllMocks(); // Clear other mocks too
+  });
+
+  it('gives the plan its width on a phone: the page, the section, the point and the cell do not each take a margin', async () => {
+    renderWithQueryClient(<SermonPlanPage />);
+    const text = await screen.findByText('Generated Intro Content');
+
+    expect(pageSideSpace(text)).toBeLessThanOrEqual(PHONE_SIDE_LIMIT);
+    // From 640px: the shell's 24, the page's 16, the section's 12, the point's 16 and the cell's 16, as before.
+    expect(pageSideSpace(text, 'sm')).toBe(84);
   });
 
   it('shows no notice when every thought is sorted', async () => {
@@ -893,6 +903,39 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       release.resolve();
       view.unmount();
       storage.mockRestore();
+    }
+  });
+
+  /**
+   * BUG-20261221-plan-result-left-running-asks-to-check-by-hand: after a reload the answer still being written
+   * waited for a press of «Проверить результат». The page asks by itself; the point's button spins; the cell stays
+   * open — the answer will be offered beside it, not laid into it.
+   */
+  it('waits by itself for an answer still being written after a reload, without locking the cell', async () => {
+    mockRealEditor = true;
+    saveDraft(planPointResultKey('test-user', resource.id, 'main-p1'), { id: 'earlier-visit', style: 'memory', kind: 'pending' });
+    const checks: string[] = [];
+    const previousFetch = global.fetch;
+    global.fetch = jest.fn((input, options) => {
+      if (!String(input).includes('outlinePointId=main-p1')) return previousFetch(input, options);
+      checks.push(new Headers(options?.headers).get('X-AI-Recover-Only') ?? 'paid');
+      return Promise.resolve({ ok: false, status: 504, json: async () => ({ code: 'ai-result-pending', error: 'Still running' }) } as Response);
+    });
+    const view = renderWithQueryClient(<SermonPlanPage />);
+    try {
+      const card = await screen.findByRole('region', { name: 'plan.pointResultTitle' });
+      await waitFor(() => expect(checks).toEqual(['1']));
+      expect(within(card).getByRole('status')).toHaveTextContent('plan.pointResultWaiting');
+      expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+      const left = screen.getByTestId('plan-main-left-section');
+      expect(within(left).getByRole('button', { name: 'Generating...' })).toHaveAttribute('aria-busy', 'true');
+      const main = screen.getByTestId('plan-main-right-section');
+      fireEvent.click(within(main).getByTitle('Edit Mode'));
+      expect(mountedEditor(main).isEditable).toBe(true);
+    } finally {
+      view.unmount();
+      mockRealEditor = false;
+      global.fetch = previousFetch;
     }
   });
 

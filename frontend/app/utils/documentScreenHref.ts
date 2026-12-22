@@ -28,6 +28,11 @@ export function documentScreenHref(resource: ResourceRef, value?: DocumentData |
       return value && typeof value.occasionId === 'string' && value.occasionId ? `/care/word/${encodeURIComponent(value.occasionId)}` : '/care/word';
     case 'occasionWords': return '/care/word';
     case 'occasionTopics': return `/care/word/${encodeURIComponent(id)}`;
+    case 'bibleOwnWords': {
+      const at = typeof value?.verse === 'string' ? /^(.+) (\d+):(\d+)$/.exec(value.verse) : null;
+      if (!at || !getBookById(at[1]) || !isBibleId(value?.bible)) return '/bible';
+      return bibleHref({ book: at[1], chapter: Number(at[2]), fromVerse: Number(at[3]), bible: value.bible }, { locale: 'en', readingBible: value.bible });
+    }
     case 'hardQuestionThemes': return `/care/questions/${id}`;
     // A question lives under its theme (`none` without one); a theme that is gone sends the page on to `none` itself.
     case 'hardQuestions':

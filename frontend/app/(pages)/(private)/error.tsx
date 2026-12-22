@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { isChunkLoadFailure, reloadBlockedByWords, reloadOnceWhenWordsAreSafe, retryChunkLoad } from '@/utils/chunkLoadRecovery';
 import { canGoBackToPage } from '@/utils/modalHistory.client';
+import { PAGE_SIDE } from '@/utils/phoneWidth';
 import { reloadPage } from '@/utils/reloadPage';
 import { runtimeErrorDetails } from '@/utils/runtimeErrorDetails';
 import { useTranslation } from '@locales/useTranslation';
@@ -56,7 +57,7 @@ export default function PrivatePageError({ error, reset }: { error: Error & { di
   };
 
   return (
-    <section role="alert" className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-4 px-6 py-12 text-center">
+    <section role="alert" className={`mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-4 ${PAGE_SIDE[6]} py-12 text-center`}>
       <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold text-gray-900 dark:text-gray-100">{t('pageError.title')}</h1>
       <button type="button" onClick={back} className="group order-first flex flex-col items-center gap-2 focus:outline-none">
         <span className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-md transition-colors group-hover:bg-blue-700 group-focus-visible:ring-2 group-focus-visible:ring-blue-400 group-focus-visible:ring-offset-2 dark:group-focus-visible:ring-offset-gray-900">

@@ -62,6 +62,10 @@ class WordFormLexicon {
     return this.byLemma.get(lemma);
   }
 
+  lemma(id: number): string | undefined {
+    return this.data.entries[id]?.[0];
+  }
+
   formsOfLexeme(id: number): string[] {
     const entry = this.data.entries[id];
     if (!entry) return [];
@@ -119,4 +123,5 @@ export const isLexicalWord = (word: string, language: Language): boolean => lexi
 
 export const lexicalIdsOf = (word: string, language: Language): readonly number[] => lexicon(language).identities(word);
 export const lexemeIdOf = (lemma: string, language: Language): number | undefined => lexicon(language).lexemeId(lemma);
+export const lemmaOfLexeme = (id: number, language: Language): string | undefined => lexicon(language).lemma(id);
 export const formsOfLexeme = (id: number, language: Language): string[] => lexicon(language).formsOfLexeme(id);

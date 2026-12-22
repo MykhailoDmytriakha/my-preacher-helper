@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { useAiUsage } from '@/hooks/useAiUsage';
 import { useSourceNotes } from '@/hooks/useSermonNoteLinks';
 import { notePlanSourceText } from '@/utils/notePlan';
+import { INNER_FRAME_SIDE } from '@/utils/phoneWidth';
 import { SCRATCH_REMINDER_COLORS, SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -173,14 +174,15 @@ function PendingProposalCard({ draft, detached = false }: { draft: PendingPropos
   const { t } = useTranslation();
   const id = draft.request.targetNodeId ?? draft.request.outlinePointId;
   const busy = Boolean(state.generatingIds[id]);
-  // While the request runs, the point's spinning button already says so; a second "Generating…"
-  // box under it said the same thing again with a button that had nothing to check yet. A removed
-  // point has no button left, so its own card keeps saying it.
+  // While the request runs — or the screen waits for its answer after a reload — the point's spinning
+  // button already says so; a second "Generating…" box under it said the same thing again with a button
+  // that had nothing to check yet. A removed point has no button left, so its own card keeps saying it.
+  // Shown when idle, the card is for an answer that stayed out of reach or a request the server never got.
   if (busy && !detached) return null;
   return <div className="space-y-2 rounded-lg border border-blue-200 p-3 dark:border-blue-900">
     {detached && <p className="font-medium">{t('plan.fromNote.detachedProposal')}</p>}
     <p role="status" className="text-sm">{t(busy ? 'plan.fromNote.generating' : state.obsoletePending(draft) ? 'plan.fromNote.contextChanged'
-      : draft.unregistered ? 'plan.pointResultNotStarted' : 'errors.aiResultPending')}</p>
+      : draft.unregistered ? 'plan.pointResultNotStarted' : 'plan.pointResultLate')}</p>
     <div className="flex flex-wrap gap-2">
       <Button variant="secondary" disabled={busy} onClick={() => void state.recover(draft.id)}>{t('plan.pointResultCheck')}</Button>
       {!detached && state.canResume(draft) && <Button
@@ -241,7 +243,7 @@ const PAIR_LABEL = 'text-xs font-medium';
 function ProposalText({ proposal, nodeId, className = '' }: { proposal: WorkspaceProposal; nodeId: string; className?: string }) {
   const { t } = useTranslation();
   return (
-    <div className={`min-w-0 rounded-md border border-blue-300 bg-blue-50/60 p-4 dark:border-blue-800 dark:bg-blue-950/30 ${className}`}>
+    <div className={`min-w-0 rounded-md border border-blue-300 bg-blue-50/60 py-4 ${INNER_FRAME_SIDE[4]} dark:border-blue-800 dark:bg-blue-950/30 ${className}`}>
       <MarkdownDisplay content={proposal.contentByNodeId[nodeId] || t('plan.fromNote.empty')} />
       {proposal.missingMaterial[nodeId] && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">{proposal.missingMaterial[nodeId]}</p>}
     </div>
@@ -256,7 +258,7 @@ function ProposalActions({ proposal, removed = [], className = '' }: { proposal:
   const changed = state.proposalChanged(proposal);
   return (
     <div className={`min-w-0 space-y-2 ${className}`}>
-      {removed.map(id => <div key={id} className="space-y-1 rounded-md border border-dashed border-blue-300 p-4 dark:border-blue-800">
+      {removed.map(id => <div key={id} className={`space-y-1 rounded-md border border-dashed border-blue-300 py-4 ${INNER_FRAME_SIDE[4]} dark:border-blue-800`}>
         <p className="text-sm font-semibold">{proposal.labels[id]}</p>
         <MarkdownDisplay content={proposal.contentByNodeId[id] || t('plan.fromNote.empty')} />
         {proposal.missingMaterial[id] && <p className="text-sm text-amber-700 dark:text-amber-300">{proposal.missingMaterial[id]}</p>}
@@ -282,7 +284,7 @@ function DetachedProposalCard({ proposal }: { proposal: WorkspaceProposal }) {
     <div className="space-y-4 rounded-lg border border-blue-200 bg-blue-50/50 p-3 dark:border-blue-900 dark:bg-blue-950/20">
       <p className="font-medium">{t('plan.fromNote.detachedProposal')}</p>
       {Object.keys(proposal.labels).filter(id => proposal.contentByNodeId[id] || proposal.missingMaterial[id]).map(id => (
-        <div key={id} className="min-w-0 space-y-2 rounded-md border border-blue-200 p-4 dark:border-blue-900">
+        <div key={id} className={`min-w-0 space-y-2 rounded-md border border-blue-200 py-4 ${INNER_FRAME_SIDE[4]} dark:border-blue-900`}>
           <p className="text-sm font-semibold">{proposal.labels[id]}</p>
           <MarkdownDisplay content={proposal.contentByNodeId[id] || t('plan.fromNote.empty')} />
           {proposal.missingMaterial[id] && <p className="text-sm text-amber-700 dark:text-amber-300">{proposal.missingMaterial[id]}</p>}

@@ -54,6 +54,8 @@ type ReaderMarks = {
    * bigger with no tool in hand, the sideways pull is the browser's again, to pan to the clipped side.
    */
   textClass: string;
+  /** Marks can be made here: the book's line keeps the tools' row while they are not ready (`tools`). */
+  toolsRoom: boolean;
   /** Verses marked in the person's other Bibles: a sign beside each, for the ribbon (2.9.3). */
   signs: RibbonSigns | undefined;
   /** What the book's marks need from the person, if anything (a word of a verse changed differently on two devices). */
@@ -71,7 +73,7 @@ type ReaderMarks = {
 
 const subscribeNever = () => () => undefined;
 
-export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onMarked }: {
+export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onMarked, paused = false }: {
   textRef: RefObject<HTMLElement | null>;
   text: BookText | null;
   /** The ribbon is on the page. */
@@ -82,6 +84,8 @@ export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onM
   drawn?: unknown;
   /** A stroke that changed marks — made or wiped some: the first verse it changed (the reader puts it on the trail). */
   onMarked?: (chapter: number, verse: number) => void;
+  /** Words are being taken for a search (`wordPick/`): a Pencil then presses words and paints nothing. */
+  paused?: boolean;
 }): ReaderMarks {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -140,7 +144,7 @@ export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onM
     armed: tool.inHand !== null,
     begin,
     painter,
-    enabled: marking,
+    enabled: marking && !paused,
   });
 
   // MARKS MADE IN ANOTHER BIBLE: a sign at the same place here, its verse there whole on a tap. Signs
@@ -174,6 +178,7 @@ export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onM
   const showTools = marking && Boolean(text);
   const armed = marking && tool.inHand !== null;
   return {
+    toolsRoom: canMark && Boolean(owner),
     tools: showTools ? <MarkToolbar tool={tool} className="max-md:hidden md:ml-auto" /> : null,
     phoneTool: showTools ? tool : null,
     // The "T" card puts its rule above what it is given: a rule of the legend's own drew a second one.

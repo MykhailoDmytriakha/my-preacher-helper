@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { DataSyncStatus, type TextComparison } from '@/data-engine/DataSyncStatus';
 import { hasHardQuestionFieldConflict, readHardQuestionBasisConflict, readHardQuestionPlacementReview, readHardQuestionThemeOrderReview, useDataDocument, useDataForm, useRecoveryDiscovery, type HardQuestionPlace, keptCopyTitleKey, keptRowCopy } from '@/data-engine/react.client';
 import { useConfirm } from '@/hooks/useConfirm';
+import { BOX_IN_CARD } from '@/utils/phoneWidth';
 import { useTranslation } from '@locales/useTranslation';
 
 import { QUIET_BUTTON } from './parts';
@@ -338,7 +339,7 @@ export function OrphanDraftWords({ resource, slot, selection, bringBack }: { res
   return (
     <section role="status" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-50">
       <p className="text-sm">{t('hardQuestions.draft.orphan')}</p>
-      <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white/70 p-3 text-sm text-gray-900 dark:bg-gray-900/60 dark:text-gray-100">{text}</div>
+      <div className={`mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white/70 py-3 ${BOX_IN_CARD[3]} text-sm text-gray-900 dark:bg-gray-900/60 dark:text-gray-100`}>{text}</div>
       <div className="mt-2 flex flex-wrap gap-2">
         {bringBack && <button type="button" onClick={() => void restore()} className="inline-flex min-h-10 items-center rounded-full bg-amber-900 px-4 text-sm font-semibold text-white hover:bg-amber-950 dark:bg-amber-200 dark:text-amber-950">{bringBack.label}</button>}
         <button type="button" onClick={copy} className="inline-flex min-h-10 items-center rounded-full bg-amber-900 px-4 text-sm font-semibold text-white hover:bg-amber-950 dark:bg-amber-200 dark:text-amber-950">{t('hardQuestions.draft.copy')}</button>

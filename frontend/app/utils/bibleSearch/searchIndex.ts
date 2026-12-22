@@ -98,6 +98,53 @@ export class BibleSearchIndex {
   }
 
   /**
+   * Every verse where any of the `words` stands, in the Bible's order, with what stands where: for each word, and each place of
+   * the verse, the first of the word's matchers that takes it (-1 — none). One walk over the numbers of the text however many
+   * words and matchers are asked about: a verse's letters are read again only where a form is told by its capital.
+   */
+  *standing(words: readonly (readonly WordMatcher[])[]): Generator<VerseHit & { at: readonly Int8Array[] }> {
+    const first = words.map((matchers) => {
+      const nearest = new Int8Array(this.vocabulary.length).fill(-1);
+      [...matchers].reverse().forEach((matcher, from) => {
+        const flags = this.flagsFor(matcher);
+        for (let id = 0; id < flags.length; id += 1) if (flags[id]) nearest[id] = matchers.length - 1 - from;
+      });
+      return nearest;
+    });
+    const bySurface = words.some((matchers) => matchers.some((matcher) => matcher.testSurface));
+    for (const bookId of this.order) {
+      for (const verse of this.books.get(bookId) ?? []) {
+        // Plain loops over the numbers: this walks every word of the Bible, and a copy made per verse is most of its cost.
+        const { words: text } = verse;
+        let stands = false;
+        for (let place = 0; place < text.length && !stands; place += 1) {
+          for (let word = 0; word < first.length && !stands; word += 1) stands = first[word][text[place]] >= 0;
+        }
+        if (!stands) continue;
+        const at = first.map((nearest) => {
+          const places = new Int8Array(text.length);
+          for (let place = 0; place < text.length; place += 1) places[place] = nearest[text[place]];
+          return places;
+        });
+        if (bySurface) this.keepPrinted(verse, words, at);
+        if (at.some((places) => places.some((matcher) => matcher >= 0))) {
+          yield { book: verse.book, chapter: verse.chapter, verse: verse.verse, text: verse.text, at };
+        }
+      }
+    }
+  }
+
+  /** Takes off the places whose printed letters are another word («Ада» the name beside «ада» the place). */
+  private keepPrinted(verse: IndexedVerse, words: readonly (readonly WordMatcher[])[], at: readonly Int8Array[]): void {
+    const pieces = piecesOfText(verse.text);
+    at.forEach((places, word) => places.forEach((matcher, place) => {
+      if (matcher < 0 || !words[word][matcher].testSurface) return;
+      const spelled = this.vocabulary[verse.words[place]];
+      if (!pieces.some((piece) => piece.word === spelled && matchesSurface(words[word][matcher], spelled, piece.text))) places[place] = -1;
+    }));
+  }
+
+  /**
    * Every verse with all the words (each in any of its forms) and every phrase (its words in a row), in
    * the Bible's order; `inBooks` narrows to those books.
    */

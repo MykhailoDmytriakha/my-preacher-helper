@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlowItemSummary } from '@/components/groups/FlowItemSummary';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { GroupBlockTemplate, GroupFlowItem } from '@/models/models';
+import { INNER_FRAME_SIDE } from '@/utils/phoneWidth';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -111,7 +112,7 @@ export default function FlowItemRow({
                     onSelect();
                 }
             }}
-            className={`${hoverActions.row} relative flex items-center gap-3 rounded-xl border px-4 py-3 transition-colors cursor-pointer ${isSelected
+            className={`${hoverActions.row} relative flex items-center gap-3 rounded-xl border ${INNER_FRAME_SIDE[4]} py-3 transition-colors cursor-pointer ${isSelected
                 ? 'border-blue-300 bg-blue-50/60 shadow-sm ring-1 ring-blue-200 dark:border-blue-700 dark:bg-blue-950/30 dark:ring-blue-800'
                 : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm dark:border-gray-700 dark:bg-gray-800 dark:hover:border-gray-600'
                 }`}

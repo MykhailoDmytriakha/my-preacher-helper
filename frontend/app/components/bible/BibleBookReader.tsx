@@ -19,14 +19,15 @@ import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSea
 import { bookSlug, verseWords, type BookText } from '@/utils/bibleText';
 import { actedVerses, linkOnScreen, type SeenVerses } from '@/utils/placeTrail';
 import { revealBelow } from '@/utils/revealBelow';
+import { TEXT_UNSELECTABLE_BY_TOUCH } from '@/utils/systemSelection';
 import { BIBLE_READER_COLORS } from '@/utils/themeColors';
 import { passageCopyText } from '@/utils/verseCopy';
-import { placeIn } from '@/utils/versification';
+import { chapterCount, placeIn } from '@/utils/versification';
 import { useTranslation } from '@locales/useTranslation';
 
 import { type AnalysisOpening } from './analysis/AnalysisEditor';
 import { ReaderAnalysis } from './analysis/ReaderAnalysis';
-import { BibleMinimap, visibleVerseRange } from './BibleMinimap';
+import { BibleMinimap, MAP_WIDTH, visibleVerseRange } from './BibleMinimap';
 import { BookPicker, ChapterPicker, ReadingPill, TranslationPicker, useSearchPicker } from './BiblePicker';
 import { BibleSettingsLink } from './BibleSettingsLink';
 import { bookSequence, booksOf } from './bookOrder';
@@ -40,10 +41,10 @@ import { buildMinimapLayout } from './minimapLayout';
 import { ParagraphLines } from './ParagraphLines';
 import { PhoneReaderTools } from './PhoneReaderTools';
 import { useReaderTrail, type TrailBack } from './PlaceTrail';
-import { arriveOnTrail, changeTranslationOnTrail, leaveOnTrail, openedForTranslation, ownTrailPlace, stepOnTrail } from './placeTrailStore';
+import { arriveOnTrail, changeTranslationOnTrail, headedOnTrail, headOnTrail, leaveOnTrail, openedForTranslation, ownTrailPlace, stepOnTrail } from './placeTrailStore';
 import { ReaderCommentDialog, useCommentDoors, useCommentHoldsReader, useCommentLimit, useReaderCommenting, useWriteOnVerses } from './ReaderCommentDialog';
 import { arrivalTarget, useChosenVerseInSight, useRevealWritten } from './readerSight';
-import { echoedPosition, readingSurface, SCROLL_ECHO_MS } from './readingSurface';
+import { carriedOn, echoedPosition, GLIDE_MS, readingSurface, SCROLL_ECHO_MS } from './readingSurface';
 import { openedAlone } from './search/foundInBible';
 import { useFoundInReader } from './search/useFoundInReader';
 import { useBookCrossRefs } from './useBookCrossRefs';
@@ -59,6 +60,8 @@ import { VerseHoldSurface } from './verseCopy/VerseHoldSurface';
 import { VerseMenu } from './verseCopy/VerseMenu';
 import { passageKeys as scripturePassageKeys } from './verseSheetGeometry';
 import { ScriptureLinksInWindow } from './VerseWindow';
+import { canPickWords, useWordPick } from './wordPick/useWordPick';
+import { WordPickBar } from './wordPick/WordPickBar';
 
 import type { PassageDoings } from './verseCopy/passageDoings';
 import type { AppLocale } from '@/utils/appLocale';
@@ -161,6 +164,23 @@ function ChapterControl({ bookId, bible, locale, current, verse, text, wide, onO
   }
   return <ChapterPicker bookId={bookId} bible={bible} current={current} verse={verse} text={text} locale={locale} wide={wide} onOpen={onOpen} />;
 }
+
+/**
+ * The place's room in the book's line while the book opens: the search and the rest stay where they stand. Its place is not
+ * said before the text is there — the book may open elsewhere than the link asks (`readEntryPlace`).
+ */
+function PlaceRoom({ bookId, bible, place }: { bookId: string; bible: BibleId; place: Place }) {
+  const whole = chapterCount(bible, bookId) === 1;
+  return (
+    <span aria-hidden="true" className={`invisible inline-flex min-h-11 shrink-0 items-center gap-1.5 px-2.5 text-[15px] font-semibold tabular-nums ${whole ? '' : 'border'}`}>
+      {place.chapter}:{place.verse}
+      {whole ? null : <span className="w-4" />}
+    </span>
+  );
+}
+
+/** The minimap's frame, the same while its book opens. */
+const MAP_FRAME = 'shrink-0 rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-700 dark:bg-gray-900';
 
 /** While the text is on its way, and when it could not be opened. */
 function LoadNotice({ status, onRetry, onReadNow }: {
@@ -281,20 +301,25 @@ function useKeepPlaceOnPresentation(placeRef: { current: Place | null }, jumpTo:
  * line never changes rows while reading. The book's name stays whole; the translation uses its short name and keeps a usable
  * button. A phone lends its controls to the app's header (`PhoneHeader`) and uses its separate tool column.
  */
-function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, translationClass, bookId, bible, currentChapter, currentVerse, text, locale, onOpen, onChangeBible, searchTrigger }: {
-  lineRef: (element: HTMLElement | null) => void; wayBack: string | null; onWayBack: () => void; trailButton: ReactNode; tools: ReactNode; translationClass: string;
+function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, toolsRoom, translationClass, bookId, bible, currentChapter, currentVerse, text, opening, locale, onOpen, onChangeBible, searchTrigger }: {
+  lineRef: (element: HTMLElement | null) => void; wayBack: string | null; onWayBack: () => void; trailButton: ReactNode; tools: ReactNode;
+  /** The tools will stand here: their row is kept before they and the text come. */
+  toolsRoom: boolean; translationClass: string;
   bookId: string; bible: BibleId; currentChapter: number; currentVerse: number; text: BookText | null; locale: AppLocale;
+  /** The place the book is opening at, while its text is on its way. */
+  opening: Place | null;
   onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void; onChangeBible: (bible: BibleId) => void;
   searchTrigger: ReactNode;
 }) {
   return (
-    <header ref={lineRef} className={`relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90 ${tools ? '[@media(min-width:73.75rem)]:flex-nowrap' : 'md:flex-nowrap'}`}>
+    <header ref={lineRef} className={`relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90 ${toolsRoom ? '[@media(min-width:73.75rem)]:flex-nowrap' : 'md:flex-nowrap'}`}>
       {wayBack ? <WayBack label={wayBack} onClick={onWayBack} /> : null}
       {trailButton}
       <BookPicker bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={text} locale={locale} wide onOpen={onOpen} />
       {text ? <ChapterControl bookId={bookId} bible={bible} locale={locale} current={currentChapter} verse={currentVerse} text={text} wide onOpen={(place) => onOpen(bookId, place)} /> : null}
+      {opening ? <PlaceRoom bookId={bookId} bible={bible} place={opening} /> : null}
       {searchTrigger}
-      <div className={`flex min-w-0 items-center gap-1 ${tools ? 'w-full [@media(min-width:73.75rem)]:w-auto [@media(min-width:73.75rem)]:flex-1' : 'ml-auto'}`}>
+      <div className={`flex min-w-0 items-center gap-1 ${toolsRoom ? 'w-full [@media(min-width:73.75rem)]:w-auto [@media(min-width:73.75rem)]:flex-1' : 'ml-auto'}`}>
         {tools}
         <span className={`flex min-w-11 ${translationClass}`}>
           <TranslationPicker bible={bible} wide onPick={onChangeBible} />
@@ -427,6 +452,9 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const readingLabel = useCallback((place: Place) => t('bible.minimapReading', { place: placeLabel(place) }), [placeLabel, t]);
 
   const { text, status: openingStatus, readNow } = useBookOpening(bookId, bible, attempt);
+  // While the text is on its way the minimap and the place keep their room: opened from the found verses beside the text,
+  // each book moved everything there and back (the owner, 2026-12-19: «когда клацаешь, всё прыгает туда-сюда»).
+  const opening = openingStatus === 'loading' || openingStatus === 'waiting-for-offline' ? initialPlace ?? { chapter: 1, verse: 1 } : null;
   // Cross references: the chips with the verses and the window of one verse's links.
   const crossRefs = useBookCrossRefs(bookId, bible, text, 'reader');
   const closeCrossRefs = crossRefs.close;
@@ -482,11 +510,16 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const ribbonMine = useActedOpen(mine.ribbon, actOnVerse);
 
   // MARKS IN THE TEXT: the tools, the legend and the text's manner while a tool is in hand (`marks/`).
-  const marks = useReaderMarks({ textRef, text, ready: Boolean(text && layout), bible, bookId, drawn: drawnSpan, onMarked: actOnVerse });
+  // WORDS OF A VERSE TAKEN FOR A SEARCH (`wordPick/`): while they are, a press takes a word and nothing else — no mark, no hold.
+  const wordPick = useWordPick({ textRef, text, bible, bookId, drawn: drawnSpan });
+  const marks = useReaderMarks({ textRef, text, ready: Boolean(text && layout), bible, bookId, drawn: drawnSpan, onMarked: actOnVerse, paused: wordPick.picking });
   const ribbonSigns = useActedOpen(marks.signs, actOnVerse);
   // TAKING VERSES OUT: a verse held starts the choice, more are pressed or held into it, and the bar says what to do with
   // them (`verseCopy/`; case 2026-11-06-comment-paragraph); the mouse's right button still opens a verse's menu.
-  const verseCopy = useVerseCopy({ textRef, text, bible, bookId, drawn: drawnSpan, crossRefs: ribbonCrossRefs, enabled: !marks.toolInHand, onActed: actOn, limitComment });
+  const verseCopy = useVerseCopy({ textRef, text, bible, bookId, drawn: drawnSpan, crossRefs: ribbonCrossRefs, enabled: !marks.toolInHand && !wordPick.picking, onActed: actOn, limitComment });
+  // A tool taken in hand paints: the words let go.
+  const closeWordPick = wordPick.close;
+  useEffect(() => { if (marks.toolInHand) closeWordPick(); }, [closeWordPick, marks.toolInHand]);
   // Another book or Bible is a new reader: an open comment's window comes back first and asks (`useCommentHoldsReader`).
   const commentHolds = useCommentHoldsReader(commenting, verseCopy.clear);
   // A verse's «Абзац» with none starting there chooses its verses from it first, under the paragraphs' rule; its bar's
@@ -552,7 +585,10 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   // `earlier` — where this reader put the page before, and where it stood then; `at` — when it put it here; `input` — the person
   // touched, scrolled a wheel, pressed or typed while the verse held: a report of an earlier position is the browser's echo
   // only for a moment and without it (`echoedPosition`).
-  const broughtRef = useRef<{ place: Place; scrollY: number; earlier: number[]; input: boolean; at: number } | null>(null);
+  // `glidesUntil` — the text was thrown by a finger a moment before the jump, or still glided from it (`carriedOn`); `thrownRef`
+  // — when a finger, or its glide, last moved the text.
+  const broughtRef = useRef<{ place: Place; scrollY: number; earlier: number[]; input: boolean; at: number; glidesUntil: number } | null>(null);
+  const thrownRef = useRef(-Infinity);
   // A phone's header folded while reading opens on a jump: the way back is what the person needs then.
   const revealHeader = useRevealShellHeader();
   const jumpTo = useCallback(({ chapter, verse }: Place, then?: () => void, again = false) => {
@@ -567,6 +603,9 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       // The room first: without it a verse near the end of the book cannot come to the top.
       fitRoom();
       const was = surface.top();
+      const before = broughtRef.current;
+      const now = performance.now();
+      const glidesUntil = again ? before?.glidesUntil ?? 0 : now - thrownRef.current < SCROLL_ECHO_MS ? now + GLIDE_MS : 0;
       const place = { chapter, verse: row ? verse : 1 };
       const movedPinnedPage = surfaceRef.current.target === window
         && scrollPinnedPageBy(target.getBoundingClientRect().top - readingInsetRef.current);
@@ -575,9 +614,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       // The verse held, jumped to again by the reader as the text grows (`holdAgain`), keeps what the person already did: a
       // finger put down before the regrowth, then moved back, was taken for an echo. A jump of the person's own starts afresh,
       // to the same verse too (Codex review of the echo fix, rounds 1–2).
-      const before = broughtRef.current;
       broughtRef.current = {
-        place, scrollY: surfaceRef.current.top(), at: performance.now(),
+        place, scrollY: surfaceRef.current.top(), at: performance.now(), glidesUntil,
         earlier: [...(before ? [...before.earlier, before.scrollY] : []), was].slice(-6), input: again && Boolean(before?.input),
       };
       // Publish the place with its geometry; a native scroll event may arrive after the next paint.
@@ -592,7 +630,10 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     });
   }, [fitRoom, pageMoved, revealHeader, showChapter]);
   // The reader's own jump again to the verse it holds — the text grew, chapters were drawn, the size or the surface changed.
-  const holdAgain = useCallback((place: Place) => jumpTo(place, undefined, true), [jumpTo]);
+  // A jump of the person's that waits for its chapters goes first: the verse held is the one they are leaving.
+  const holdAgain = useCallback((place: Place) => {
+    if (!jumping()) jumpTo(place, undefined, true);
+  }, [jumpTo, jumping]);
 
   // The chapters drawn around the place changed, and the window moved the page by `moved` to keep what
   // stood on the line (`useChapterWindow`). While the verse a jump came to holds and the page stood where
@@ -692,6 +733,10 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     paintArrival();
   }, [drawnSpan, paintArrival]);
 
+  // A place of this book asked for while its text was on its way: a second verse pressed before the first one opened.
+  const openPlaceRef = useRef<(book: string, place: BibleSearchPlace) => void>(() => undefined);
+  const nextMoveRef = useRef<(() => void) | null>(null);
+
   // Where to open: where this history entry was read (Back, Forward, a reload, another Bible chosen),
   // else the verse the link asked for — or its chapter, when the chapter has no such verse — else the
   // start of the book. A place read in another Bible is found in this one (`utils/versification`).
@@ -748,6 +793,14 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       lightPassage();
     }
   }, [bible, bookId, cameFrom, decideMarksOnArrival, fitRoom, initialBible, jumpTo, lightArrival, passageEnd, passageEndChapter, startChapter, startVerse, text]);
+
+  // After the book has opened at its place, or at a recovery's question: what the person pressed meanwhile is the latest wish.
+  useLayoutEffect(() => {
+    if (!text) return;
+    const nextMove = nextMoveRef.current;
+    nextMoveRef.current = null;
+    nextMove?.();
+  }, [text]);
 
   // A recovery arrival is for the question above the text. Ordinary verse restoration must not
   // cover it with the sticky nav. Once exposed, passive renders leave later reading alone.
@@ -847,6 +900,13 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
         window.setTimeout(() => notePlaceRef.current(), SCROLL_ECHO_MS);
         return;
       }
+      // The text still glided when the jump was made, and carries it on: the verse is put back, not let go.
+      if (brought && carriedOn(surface.top(), brought)) {
+        brought.at = performance.now();
+        surface.stopGlide();
+        surface.scrollTo(brought.scrollY);
+        return;
+      }
       // Moved from where a jump left the page: from here the place is what the top shows.
       if (broughtRef.current && Math.abs(surface.top() - broughtRef.current.scrollY) >= 1) {
         broughtRef.current = null;
@@ -874,16 +934,27 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     flushPlaceRef.current = store;
     notePlaceRef.current = note;
     note();
-    surface.target.addEventListener('scroll', note, { passive: true });
+    const onScroll = () => {
+      // A throw glides on after the finger: its moves follow one another. The reader's own jump reports a scroll too.
+      const brought = broughtRef.current;
+      const now = performance.now();
+      if (now - thrownRef.current < SCROLL_ECHO_MS && (!brought || Math.abs(surface.top() - brought.scrollY) >= 1)) thrownRef.current = now;
+      note();
+    };
+    surface.target.addEventListener('scroll', onScroll, { passive: true });
     // The person's own input: from it on, a move of the page is theirs (`echoedPosition`).
-    const touched = () => {
+    const touched = (event: Event) => {
+      // A finger drawn over the text throws it; a wheel or a key after it ends the throw. A finger put down does not: where the
+      // page itself scrolls, the press on the found verse or on the bar's arrow is one.
+      if (event.type === 'touchmove') thrownRef.current = performance.now();
+      else if (event.type === 'wheel' || event.type === 'keydown') thrownRef.current = -Infinity;
       if (broughtRef.current) broughtRef.current.input = true;
     };
     const inputs = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown'] as const;
     for (const input of inputs) surface.target.addEventListener(input, touched, { capture: true, passive: true });
     return () => {
       for (const input of inputs) surface.target.removeEventListener(input, touched, { capture: true });
-      surface.target.removeEventListener('scroll', note);
+      surface.target.removeEventListener('scroll', onScroll);
       surface.anchoring(true);
       if (timer !== null) store();
       flushPlaceRef.current = () => undefined;
@@ -941,9 +1012,15 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     if (commentHolds()) return;
     leave();
     leavingRef.current = true;
+    headOnTrail({ book, chapter: place.chapter, verse: place.verse, bible });
     onOpenBook(bookSlug(book), place);
-  }, [commentHolds, leave, onOpenBook]);
+  }, [bible, commentHolds, leave, onOpenBook]);
   const openPlace = useCallback((chosenBook: string, place: BibleSearchPlace) => {
+    if (chosenBook === bookId && !text) {
+      // The book is still on its way: the move is made once it has opened where it was asked to first.
+      nextMoveRef.current = () => openPlaceRef.current(chosenBook, place);
+      return;
+    }
     if (chosenBook === bookId) {
       arrive(place);
       const light = place.toVerse !== undefined || place.toChapter !== undefined
@@ -953,7 +1030,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       return;
     }
     leaveForBook(chosenBook, place);
-  }, [arrive, bible, bookId, jumpTo, leaveForBook, lightArrival]);
+  }, [arrive, bible, bookId, jumpTo, leaveForBook, lightArrival, text]);
+  openPlaceRef.current = openPlace;
 
   // A verse chosen on the minimap — pointed at and pressed, its place said under the pointer — is a move to a place
   // (the owner, 2026-10-27); a drag along the map is reading.
@@ -966,9 +1044,16 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     openedAlone(bible, fromSearch);
     openPlace(chosenBook, place);
   }, [bible, openPlace]);
-  const trail = useReaderTrail({ bible, locale, wide, here: { book: bookId, chapter: currentChapter, verse: currentVerse, bible }, seen, openPlace });
+  const trail = useReaderTrail({ bible, locale, wide, here: { book: bookId, chapter: currentChapter, verse: currentVerse, bible },
+    opening: opening && !cameFrom ? headedOnTrail({ book: bookId, chapter: opening.chapter, verse: opening.verse, bible }) : null, seen, openPlace });
   // A search's verses beside the text, in the trail's place, while the person keeps them (`search/useFoundInReader.tsx`).
-  const found = useFoundInReader({ bible, bookId, locale, wide, textRef, drawn: drawnSpan, ready: Boolean(text && layout), currentChapter, currentVerse, arrival, openPlace });
+  const found = useFoundInReader({ bible, bookId, locale, wide, textRef, drawn: drawnSpan, ready: Boolean(text && layout), placed: Boolean(arrival ?? seen), currentChapter, currentVerse, arrival, openPlace });
+  const { onFindWords } = found;
+  const { words: wordsOffered } = wordPick;
+  const findWords = useCallback((terms: readonly string[]) => {
+    const offered = wordsOffered.filter((word, at) => wordsOffered.findIndex((one) => one.term === word.term) === at).map(({ term, shown, verse }) => ({ term, shown, verse: `${bookId} ${verse}` }));
+    onFindWords({ terms, offered, close: [] });
+  }, [bookId, onFindWords, wordsOffered]);
   // The window and its live input stay in the reader. Only their opener moves
   // between the shell header and the book line when the viewport changes.
   const searchPicker = useSearchPicker({ bookId, bible, locale, wide, look: wide ? 'line' : 'header', folded: marks.colorsOut, anchorLayoutHeight: navHeight,
@@ -1088,12 +1173,14 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
           // The found verses stand in the trail's place: its button would show and hide a column not there.
           trailButton={found.panel ? null : trail.inLine}
           tools={marks.tools}
+          toolsRoom={marks.toolsRoom || Boolean(marks.tools)}
           translationClass={marks.translationClass}
           bookId={bookId}
           bible={bible}
           currentChapter={currentChapter}
           currentVerse={currentVerse}
           text={text}
+          opening={opening}
           locale={locale}
           onOpen={openFromLine}
           onChangeBible={changeBible}
@@ -1102,18 +1189,20 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       ) : null}
       {trail.underLine}
 
-      <LoadNotice status={openingStatus} onRetry={() => setAttempt((value) => value + 1)} onReadNow={readNow} />
       <div ref={marksDecisionRef}>{marks.syncStatus}</div>
 
       <div className={`flex items-start gap-5 ${frame.row}`}>
         {/* The trail as a column, on a screen with room for it: the reader has widened left by it. */}
         {found.panel ?? trail.beside}
         <div ref={setPane} tabIndex={frame.paneTabIndex} className={frame.pane}>
+          {/* Where the text will be: over the row it pushed the found verses beside the text down and back with every book. */}
+          <LoadNotice status={openingStatus} onRetry={() => setAttempt((value) => value + 1)} onReadNow={readNow} />
           {text && layout ? (
             // Where marks can be made the text answers a pull along the line and still scrolls up and down
             // (`marks.textClass`, set once); a tool in hand keeps the page's own swipe back off it
             // (`data-gesture-ignore`, navigation/gestures). A finger's hold opens a verse's menu, never the
-            // system's selection: on a touch screen the words are not selected.
+            // system's selection: on a touch screen the words are not selected (`TEXT_UNSELECTABLE_BY_TOUCH`; in Safari the
+            // surface's guard alone, or the Pencil's lines would go out).
             // A place named in a comment opens over the text in the verse window, as everywhere else (`VerseWindow.tsx`); the
             // window stands beside the surface, so its presses do not reach the verse's own hold and menu.
             <ScriptureLinksInWindow>
@@ -1122,19 +1211,22 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
                 articleRef={textRef}
                 gestureIgnore={marks.gestureIgnore}
                 penSurface={marks.penSurface}
-                onPenHold={marks.penHold}
-                className={`relative isolate min-w-0 ${BIBLE_READER_COLORS.surface} [-webkit-touch-callout:none] [@media(hover:none)]:select-none ${frame.card} ${marks.textClass}`}
+                // Words being taken: a Pencil held on a verse opens nothing over them (Codex review, 2026-12-19).
+                onPenHold={wordPick.picking ? undefined : marks.penHold}
+                className={`relative isolate min-w-0 ${BIBLE_READER_COLORS.surface} [-webkit-touch-callout:none] ${TEXT_UNSELECTABLE_BY_TOUCH} ${frame.card} ${marks.textClass}`}
               >
                 <BookRibbon text={text} lang={BIBLES[bible].language} chapterWord={chapterWord} crossRefs={ribbonCrossRefs} signs={ribbonSigns} mine={ribbonMine} chapterComment={commentDoors.chapter} boxes={chapterWindow.boxes} verseMenu={verseCopy.ribbonMenu} />
                 <ParagraphLines root={textRef} laid={ribbonMine?.comments?.paragraphs?.laid} drawn={drawnSpan} />
                 <PassageGrips root={textRef} copy={verseCopy} text={text} drawn={drawnSpan} />
+                <WordPickBar pick={wordPick} root={textRef} bible={bible} place={verseCopy.placeOf(wordPick.verses ?? [])} drawn={drawnSpan} onSearch={findWords} />
                 <BookEnd bookId={bookId} bible={bible} locale={locale} wide={wide} onOpen={(chosen) => openPlace(chosen, { chapter: 1, verse: 1 })} />
               </VerseHoldSurface>
             </ScriptureLinksInWindow>
           ) : null}
         </div>
+        {wide && opening ? <aside aria-hidden="true" className={`mb-6 self-stretch ${MAP_FRAME}`}><div style={{ width: MAP_WIDTH }} /></aside> : null}
         {wide && text && layout ? (
-          <aside className="shrink-0 rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-700 dark:bg-gray-900">
+          <aside className={MAP_FRAME}>
             <BibleMinimap
               layout={layout}
               textRef={textRef}
@@ -1189,18 +1281,18 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
         onClose={marks.elsewhere.close}
         onOpenBible={openInBible}
       />
-      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis doings={passageDoings} onTranslations={translations.open} />
+      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis doings={passageDoings} onTranslations={translations.open} onWords={canPickWords() ? wordPick.open : undefined} />
       <ReaderAnalysis copy={verseCopy} text={text} wide={wide} bookId={bookId} bible={bible} locale={locale} opening={analysing} onOpening={setAnalysing} marks={marks.analysisMarks} onOpenScreen={goToScreen} onUseBible={changeBible} />
       {occasion.dialog}
       {translations.dialog}
       {/* The found verses where no column fits beside the text: a bar over the tools, the list as a sheet. It waits while
           verses are chosen and, on a phone, while a marker's or pencil's colours stand over its tools, where the bar is; a
           tablet's colours open in its book line (Codex review, 2026-11-30, rounds 1–2). */}
-      {verseCopy.picking || (!wide && marks.phoneTool?.palette) ? null : found.bar}
+      {verseCopy.picking || wordPick.picking || (!wide && marks.phoneTool?.palette) ? null : found.bar}
       {found.sheet}
       {/* While verses are chosen the tools wait: a passage's bar stands where they are, and a tool taken in hand mid-choice
           would let the whole choice go (verses chosen to copy have no bar since 2026-12-14; Codex review r2). */}
-      {verseCopy.picking ? null : wide ? (
+      {verseCopy.picking || wordPick.picking ? null : wide ? (
         <FloatingTextScaleControls>
           {marks.legend}
           <BibleSettingsLink />

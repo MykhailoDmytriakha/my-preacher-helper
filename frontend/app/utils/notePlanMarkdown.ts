@@ -150,7 +150,7 @@ export function assembleNotePlanMarkdown(
  * A verse line's reference is what the app's own reader takes for one — «Ин. 3:16», «John 3.16», «Пс. 23» — and
  * «*Начать в 10:30*» is not. «Ref: words»: the words begin after a colon that a digit does not follow.
  */
-const isReference = (text: string): boolean => {
+export const isReference = (text: string): boolean => {
   const line = text.trim();
   // The reference ends at one of its colons, or is the whole line: «John 3:16: 16 For God…» reads «John 3:16».
   const heads = [...line.matchAll(/:/g)].map((match) => line.slice(0, match.index)).concat(line);

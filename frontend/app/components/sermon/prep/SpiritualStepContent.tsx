@@ -3,6 +3,7 @@
 import { BookOpen, Sparkles, Wrench, AlertTriangle } from 'lucide-react';
 import React from 'react';
 
+import { BOX_IN_CARD, BOX_OF_BOXES } from '@/utils/phoneWidth';
 import { NEUTRAL_CAPTION, UI_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -26,7 +27,7 @@ const SpiritualStepContent: React.FC<SpiritualStepContentProps> = ({
   const { t } = useTranslation();
   return (
     <div className={`space-y-3 relative rounded-xl transition-all duration-700 ${!prepDraft?.spiritual?.readAndPrayedConfirmed
-      ? 'p-4 border-2 border-red-200 dark:border-red-900/30'
+      ? `py-4 ${BOX_OF_BOXES[4]} border-2 border-red-200 dark:border-red-900/30`
       : 'p-0 border-0'
       }`}>
       {/* Outer pulsing beacon border */}
@@ -39,7 +40,7 @@ const SpiritualStepContent: React.FC<SpiritualStepContentProps> = ({
           <BookOpen className="w-4 h-4 text-gray-600 dark:text-gray-300" />
           <span className="text-gray-700 dark:text-gray-300">{t('wizard.steps.spiritual.readFirst')}</span>
         </div>
-        <div className={`p-3 rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
+        <div className={`py-3 ${BOX_IN_CARD[3]} rounded-md border ${UI_COLORS.neutral.border} dark:${UI_COLORS.neutral.darkBorder} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg}`}>
           <div
             className="text-sm whitespace-pre-line leading-6 text-gray-800 dark:text-gray-100"
             // The reading in the interface language (ru Synodal, en KJV, uk Ohienko), with its key
@@ -51,7 +52,7 @@ const SpiritualStepContent: React.FC<SpiritualStepContentProps> = ({
         <div className="mt-4">
           <h3 className="text-base font-semibold">{t('wizard.steps.spiritual.title')}</h3>
           <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="p-3 rounded-md border border-gray-200 dark:border-gray-700">
+            <div className={`py-3 ${BOX_IN_CARD[3]} rounded-md border border-gray-200 dark:border-gray-700`}>
               <div className="flex items-center gap-2 mb-1">
                 <Sparkles className="w-4 h-4 text-gray-600 dark:text-gray-300" />
                 <h4 className="text-sm font-semibold">{t('wizard.steps.spiritual.spiritualSide.title')}</h4>
@@ -78,7 +79,7 @@ const SpiritualStepContent: React.FC<SpiritualStepContentProps> = ({
                 </li>
               </ul>
             </div>
-            <div className="p-3 rounded-md border border-gray-200 dark:border-gray-700">
+            <div className={`py-3 ${BOX_IN_CARD[3]} rounded-md border border-gray-200 dark:border-gray-700`}>
               <div className="flex items-center gap-2 mb-1">
                 <Wrench className="w-4 h-4 text-gray-600 dark:text-gray-300" />
                 <h4 className="text-sm font-semibold">{t('wizard.steps.spiritual.technicalSide.title')}</h4>

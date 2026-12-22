@@ -1,0 +1,10 @@
+{
+  "text": ["Стих", "Текст", "Вірш", "Verse", "Text", "Scripture"],
+  "explanation": ["Объяснение", "Пояснення", "Explanation", "Объяснения", "Толкование", "Explanations"],
+  "example": ["Пример", "Приклад", "Example", "Примеры", "Иллюстрация", "Иллюстрации", "Приклади", "Ілюстрація", "Ілюстрації", "Examples", "Illustration", "Illustrations"],
+  "argument": ["Аргументация", "Аргументація", "Argument", "Аргументы", "Аргумент", "Аргументи", "Argumentation", "Arguments"],
+  "application": ["Применение", "Застосування", "Application", "Применения", "Applications"],
+  "bridge": ["Подводка", "Підводка", "Lead-in"],
+  "recap": ["Повторение", "Повторення", "Recap"],
+  "keyPhrase": ["Ключевая фраза", "Ключова фраза", "Key phrase"]
+}

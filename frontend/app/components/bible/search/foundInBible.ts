@@ -4,6 +4,8 @@ import { useSyncExternalStore } from 'react';
 
 import { lineKey } from '@/utils/bibleSearch/words';
 
+import { rememberWords } from '../searchHistoryStore';
+
 import type { BibleId } from '@/utils/bibles';
 import type { VerseHit } from '@/utils/bibleSearch/searchIndex';
 
@@ -15,26 +17,103 @@ import type { VerseHit } from '@/utils/bibleSearch/searchIndex';
  * verses go from book to book with the person. What a line finds is the search's own (`utils/bibleSearch`).
  */
 
+/**
+ * Words taken from a verse (`wordPick/`): the search is these words, not a line typed. `offered` — every word of the verses they
+ * were taken from, so another can join in the list itself.
+ */
+export type FoundWordsSearch = {
+  terms: readonly string[];
+  /** `verse` — where each stands, «Revelation 3:19»: its sense is asked there. */
+  offered: readonly OfferedWord[];
+  /** The close words the person asked for too. */
+  close: readonly string[];
+};
+export type OfferedWord = { term: string; shown: string; verse: string };
 /** A search shown in the Bible: its line, as typed, and whether its first word was searched as a word. */
-export type FoundSearch = { bible: BibleId; line: string; asWords: boolean };
+export type FoundSearch = { bible: BibleId; line: string; asWords: boolean; words?: FoundWordsSearch };
 /** A found verse in Bible order: `key` as the search window keys it, «John 6:35». */
 export type FoundVerse = { key: string; bookId: string; chapter: number; verse: number; text: string };
 
+/** The found verses drawn in the list beside the text: from the `from`-th up to, not including, the `to`-th. */
+export type FoundRange = { from: number; to: number };
+
+/**
+ * Where the person scrolled the list beside the text: the verses drawn and how far it is scrolled, with the verse last
+ * pressed in it. `of` — the search it lists (`foundListKey`).
+ */
+export type FoundListPlace = {
+  of: string; range: FoundRange; top: number; pressed: string | null;
+  /** The verses as the list had them, when it has an order of its own, and how tall the row over them stood. */
+  list?: readonly FoundVerse[];
+  lead?: number;
+};
+/** How far a list may be scrolled and still stand at its top: there a new order is taken at once. */
+export const LIST_TOP_PX = 24;
+
 let shown: FoundSearch | null = null;
+let listPlace: FoundListPlace | null = null;
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((listener) => listener());
 
 /** The search whose verses the reader shows beside the text. */
 export function showFound(search: FoundSearch): void {
+  // Words of a verse asked for, though the same ones again: their list is read from its first verse.
+  if (search.words) listPlace = null;
   shown = search;
   tell();
+}
+
+/** The words of the search shown changed in its list: one more, one less, a close word asked for. The text stays where it is. */
+export function changeFoundWords(change: Partial<Omit<FoundWordsSearch, 'offered'>>): void {
+  if (!shown?.words) return;
+  const words = { ...shown.words, ...change };
+  rememberWords(words, shown.bible, shown.words);
+  shown = { ...shown, words, line: words.terms.join(' ') };
+  tell();
+}
+
+let listAsked = false;
+/** The list of the search just shown is wanted open where no column fits: asked before the reader of its book is made, taken by it. */
+export const askForList = (): void => { listAsked = true; };
+export function takeListAsked(): boolean {
+  const asked = listAsked;
+  listAsked = false;
+  return asked;
 }
 
 /** The found verses closed: the trail is back beside the text. */
 export function closeFound(): void {
   if (!shown) return;
   shown = null;
+  listPlace = null;
   tell();
+}
+
+/** One search, one list: its Bible, its line and whether its first word was searched as a word. */
+export const foundListKey = (search: FoundSearch) => (search.words
+  // Words of one verse are one list, whatever is added or put away in it: made anew, it would lose the button just pressed.
+  ? `${search.bible}:words:${search.words.offered.map((word) => `${word.verse} ${word.term}`).join()}`
+  : `${search.bible}:${search.asWords}:${search.line}`);
+
+/**
+ * THE LIST STAYS WHERE THE PERSON SCROLLED IT FROM BOOK TO BOOK (BUG-20261219-found-column-jumps): the reader is made
+ * anew for each book, and its list with it — a verse pressed in another book came back at the list's start or in its
+ * middle, not where the finger had pressed it. Kept here beside the search, as it changes: the new reader draws its list
+ * before the old one is taken away.
+ */
+export function keepFoundList(place: FoundListPlace): void {
+  listPlace = place;
+}
+
+/** The order the list still has while the person reads further down, though a newer one has come: the steps of the bar go by it too. */
+export function heldOrder(of: string): readonly FoundVerse[] | undefined {
+  const place = foundListPlace(of);
+  return place && place.top > LIST_TOP_PX ? place.list : undefined;
+}
+
+/** Where the list of the search `of` was left; null for another search's, or one not listed yet. */
+export function foundListPlace(of: string | undefined): FoundListPlace | null {
+  return of !== undefined && listPlace?.of === of ? listPlace : null;
 }
 
 /**
@@ -45,7 +124,8 @@ export function closeFound(): void {
  */
 export function openedAlone(bible: BibleId, fromSearch: { line: string; asWords: boolean } | undefined): void {
   if (!fromSearch || !shown) return;
-  if (shown.bible === bible && lineKey(shown.line) === lineKey(fromSearch.line) && shown.asWords === fromSearch.asWords) return;
+  // Words taken from a verse are another search than a line of the same letters: their list is made and ordered by its own rule.
+  if (!shown.words && shown.bible === bible && lineKey(shown.line) === lineKey(fromSearch.line) && shown.asWords === fromSearch.asWords) return;
   closeFound();
 }
 
@@ -55,6 +135,13 @@ export function useFoundSearch(): FoundSearch | null {
     () => shown,
     () => null,
   );
+}
+
+/** The place a key names, «1 Corinthians 16:12». */
+export function foundPlaceOf(key: string): { bookId: string; chapter: number; verse: number } {
+  const at = key.lastIndexOf(' ');
+  const [chapter, verse] = key.slice(at + 1).split(':').map(Number);
+  return { bookId: key.slice(0, at), chapter, verse };
 }
 
 export const foundKey = (bookId: string, chapter: number, verse: number) => `${bookId} ${chapter}:${verse}`;
@@ -99,6 +186,15 @@ export function foundSteps(verses: readonly FoundVerse[], order: readonly string
 }
 
 /**
+ * The same steps through a list that has an order of its own (the nearest first): `key` — the verse of it stood at, null before
+ * the first of them.
+ */
+export function listSteps(list: readonly FoundVerse[], key: string | null): { at: number; prev: number | null; next: number | null } {
+  const at = key === null ? -1 : list.findIndex((one) => one.key === key);
+  return { at, prev: at > 0 ? at - 1 : null, next: at + 1 < list.length ? at + 1 : null };
+}
+
+/**
  * How many verses the search window must show for the verse `key` to be among them: it lists the window's own order
  * (`windowOrder`), `step` at a time.
  */
@@ -106,9 +202,6 @@ export function shownFor(windowOrder: readonly string[], key: string, step: numb
   const at = windowOrder.indexOf(key);
   return at < 0 ? step : Math.ceil((at + 1) / step) * step;
 }
-
-/** The found verses drawn in the list beside the text: from the `from`-th up to, not including, the `to`-th. */
-export type FoundRange = { from: number; to: number };
 
 /**
  * Which found verses the list draws while the reading stands at the `at`-th (-1 — at none), `step` at a time: the

@@ -18,6 +18,7 @@ import { useAppLocale } from '@/hooks/useAppLocale';
 import { Sermon } from "@/models/models";
 import { formatMonthTitle } from '@/utils/appLocale';
 import { BookInfo } from "@/utils/bibleBooks";
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { useTranslation } from "@locales/useTranslation";
 
 interface AnalyticsSectionProps {
@@ -117,7 +118,7 @@ export default function AnalyticsSection({ sermonsByDate }: AnalyticsSectionProp
 
             {/* Top Stats Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
+                <div className={`bg-white dark:bg-gray-800 py-6 ${CARD_SIDE[6]} rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm`}>
                     <div className="flex items-center gap-4 mb-2">
                         <div className="p-2 bg-blue-100 dark:bg-blue-900/30 rounded-lg">
                             <CalendarIcon className="w-6 h-6 text-blue-600 dark:text-blue-400" />
@@ -131,7 +132,7 @@ export default function AnalyticsSection({ sermonsByDate }: AnalyticsSectionProp
                     </p>
                 </div>
 
-                <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
+                <div className={`bg-white dark:bg-gray-800 py-6 ${CARD_SIDE[6]} rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm`}>
                     <div className="flex items-center gap-4 mb-2">
                         <div className="p-2 bg-purple-100 dark:bg-purple-900/30 rounded-lg">
                             <ChartBarIcon className="w-6 h-6 text-purple-600 dark:text-purple-400" />
@@ -145,7 +146,7 @@ export default function AnalyticsSection({ sermonsByDate }: AnalyticsSectionProp
                     </p>
                 </div>
 
-                <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
+                <div className={`bg-white dark:bg-gray-800 py-6 ${CARD_SIDE[6]} rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm`}>
                     <div className="flex items-center gap-4 mb-2">
                         <div className="p-2 bg-green-100 dark:bg-green-900/30 rounded-lg">
                             <MapPinIcon className="w-6 h-6 text-green-600 dark:text-green-400" />
@@ -159,7 +160,7 @@ export default function AnalyticsSection({ sermonsByDate }: AnalyticsSectionProp
                     </p>
                 </div>
 
-                <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
+                <div className={`bg-white dark:bg-gray-800 py-6 ${CARD_SIDE[6]} rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm`}>
                     <div className="flex items-center gap-4 mb-2">
                         <div className="p-2 bg-amber-100 dark:bg-amber-900/30 rounded-lg">
                             <MapPinIcon className="w-6 h-6 text-amber-600 dark:text-amber-400" />
@@ -176,7 +177,7 @@ export default function AnalyticsSection({ sermonsByDate }: AnalyticsSectionProp
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                 {/* Top Churches */}
-                <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
+                <div className={`bg-white dark:bg-gray-800 py-6 ${CARD_SIDE[6]} rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm`}>
                     <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-6 flex items-center gap-2">
                         <UserGroupIcon className="w-5 h-5 text-blue-500" />
                         {t('calendar.analytics.topChurches')}
@@ -207,7 +208,7 @@ export default function AnalyticsSection({ sermonsByDate }: AnalyticsSectionProp
                 </div>
 
                 {/* Bible Books Distribution */}
-                <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
+                <div className={`bg-white dark:bg-gray-800 py-6 ${CARD_SIDE[6]} rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm`}>
                     <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-6 flex items-center gap-2">
                         <BibleIcon className="w-5 h-5 text-purple-500" aria-hidden="true" />
                         {t('calendar.analytics.bibleBooks', { defaultValue: 'Bible Books Distribution' })}
@@ -335,7 +336,7 @@ export default function AnalyticsSection({ sermonsByDate }: AnalyticsSectionProp
                 </div>
 
                 {/* Monthly Activity */}
-                <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm lg:col-span-2">
+                <div className={`bg-white dark:bg-gray-800 py-6 ${CARD_SIDE[6]} rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm lg:col-span-2`}>
                     <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 mb-6 flex items-center gap-2">
                         <ChartBarIcon className="w-5 h-5 text-amber-500" />
                         {t('calendar.analytics.monthlyActivity')}

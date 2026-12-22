@@ -1,3 +1,5 @@
+import { BOARD_EDGE, OUTER_FRAME_SIDE, PAGE_SIDE } from './phoneWidth';
+
 /**
  * Keep enough room for a thought after nested section/point padding and its action rail.
  * At tablet width a viewport breakpoint can leave only 60px of text. The container chooses
@@ -31,7 +33,17 @@ export const showLayoutToggle = (visibleCount: number): boolean => visibleCount 
 export const layoutToggleClass = 'hidden xl:inline-flex';
 export const layoutToggleDividerClass = 'hidden xl:block';
 
-/** Nested board surfaces leave readable text on phones and keep the established wide spacing. */
-export const structureBodyPaddingClass = 'p-2 sm:p-4';
+/**
+ * ON A PHONE THE WIDTH BELONGS TO THE THOUGHT'S TEXT: the rule is `utils/phoneWidth.ts`. A thought stands in three frames,
+ * one in another: the section, the point, the card. Every frame stays, for each says where a thought is dropped. The page
+ * adds no margin, the board steps into the shell's, the section and the point are outer frames, the card is the inner one.
+ */
+export const structurePageMarginClass = PAGE_SIDE[4];
+export const structureBoardEdgeClass = BOARD_EDGE;
+export const structureBodyPaddingClass = `${OUTER_FRAME_SIDE[4]} py-2 sm:py-4`;
+/** The same inset for a point's lane, as a variable: the gap a carried point opens inside the lane is drawn from it. */
+export const structurePointLanePaddingClass = 'px-[var(--point-lane-padding)] [--point-lane-padding:0.25rem] sm:[--point-lane-padding:1rem]';
+/** A point's heading starts where the text of its thoughts starts. */
+export const structurePointHeaderPaddingClass = 'px-3 sm:px-4';
 export const structureThoughtPaddingClass = 'p-2 sm:p-5';
 export const structureSubPointInsetClass = 'ml-0 px-0 sm:ml-3 sm:px-3';

@@ -24,6 +24,7 @@ import { debugLog } from "@/utils/debugMode";
 import { sermonLanguage } from "@/utils/documentLanguage";
 import { getExportContent as buildThoughtExportContent } from "@/utils/exportContent";
 import { normalizePlanArrows } from "@/utils/markdownUtils";
+import { PAGE_SIDE } from '@/utils/phoneWidth';
 import { planMarkdownToPlainText } from "@/utils/planHierarchy";
 import { liveNodeIds, mergeStoredPlanText, mergeStoredSavedFlags, readPlanText, renderPlanForReading, renderPlanWithFallback } from "@/utils/planText";
 import { persistedWrite, refusedWrite, type WriteSubmission } from '@/utils/recoverableWrite';
@@ -630,6 +631,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
   const {
     generateSermonPointContent,
     recoveredResults,
+    waitingPointIds,
     recoverPointResult,
     applyPointResult,
     discardPointResult,
@@ -868,7 +870,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
 
   if (error || !sermon) {
     return (
-      <div className="p-6 text-center">
+      <div className={`py-6 ${PAGE_SIDE[6]} text-center`}>
         <h1 className="text-2xl font-bold text-red-600 mb-4">{error && sayFailure(error, t)}</h1>
         <Button
           onClick={() => router.push(`/sermons/${sermonId}`)}
@@ -973,7 +975,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
   // that arrives from another device swaps the pulpit for this screen, its timer running.
   if (!readiness.ready && !hasPlan(sermon) && !isPreachingByThoughts) {
     return (
-      <div className="p-8 text-center max-w-2xl mx-auto">
+      <div className={`py-8 ${PAGE_SIDE[8]} text-center max-w-2xl mx-auto`}>
         {orphanArea}
         <div className="mb-8">
           <div className="w-16 h-16 mx-auto mb-4 bg-amber-100 dark:bg-amber-900/30 rounded-full flex items-center justify-center">
@@ -1087,7 +1089,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
 
   return (
     <ScriptureLinksInWindow writtenIn={sermonLanguage(sermon)} toBible={!editingPoint}>
-    <div className="space-y-6 p-4">
+    <div className={`space-y-6 py-4 ${PAGE_SIDE[4]}`}>
       {/* THE HEADER GOES FIRST, NOTICES UNDER IT.
           Banners come and go — a stale copy appears, a draft is recovered, a point has no
           thoughts — and while any of them sat ABOVE this block the header moved down with
@@ -1111,7 +1113,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
       />
 
       {orphanArea}
-      {!readOnly && <PlanPointResultPanel results={recoveredResults} generating={generatingIds}
+      {!readOnly && <PlanPointResultPanel results={recoveredResults} generating={generatingIds} waiting={waitingPointIds}
         outline={outlineLookup} applyDisabled={hasDraftOffer} t={t}
         recover={recoverPointResult} apply={applyPointResult} discard={discardPointResult} />}
 
@@ -1190,6 +1192,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         isLoading={isLoading}
         generatingIds={generatingIds}
         priorResultIds={new Set(Object.keys(recoveredResults))}
+        waitingResultIds={new Set(Object.keys(waitingPointIds))}
         aiBlocked={aiBlocked}
         registerPairRef={registerPairRef}
         introductionSectionRef={introductionSectionRef}

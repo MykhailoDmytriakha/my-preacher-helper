@@ -94,6 +94,8 @@ const fields: Record<string, readonly string[]> = {
   occasionWords: ['words', 'topics', 'source', 'asked', 'askedAt', 'target', 'replaces', 'clears'],
   // A topic of his own in the word for the occasion, beside the Gideons' (its places are `occasionPlaces` with its id).
   occasionTopics: ['name'],
+  // A word of his own beside a word of a Bible verse (`useOwnWords`): made and removed, never edited.
+  bibleOwnWords: ['bible', 'verse', 'term', 'word'],
   // Hard questions (`/care/questions`): a theme with its groups and bases, and one document per question.
   hardQuestionThemes: ['title', 'intro', 'rank', 'groups', 'bases'],
   hardQuestions: ['title', 'themeId', 'groupId', 'rank', 'alternates', 'short', 'detail', 'differ', 'scriptureRefs', 'basisIds'],

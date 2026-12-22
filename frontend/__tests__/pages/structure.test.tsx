@@ -14,6 +14,7 @@ import { DataEngineProvider } from '@/data-engine/react.client';
 
 import { documentEngineHarness } from '../../test-utils/documentEngineHarness';
 import { TestProviders } from '../../test-utils/test-providers';
+import { PHONE_SIDE_LIMIT, pageSideSpace, sideSpace } from '../../test-utils/phoneWidth';
 
 /** The engine-only data hook always hands the page `retry` and `syncFromEngine`; the shared stand-in predates them. */
 const createMockHookReturn = (...args: Parameters<typeof baseHookReturn>) => ({
@@ -248,6 +249,35 @@ describe('Structure Page', () => {
         const conclusionHeaders = screen.getAllByText('Conclusion');
         expect(conclusionHeaders.length).toBeGreaterThan(0);
       });
+    });
+  });
+
+  describe('The width a thought gets', () => {
+    it('gives a phone the empty space around the frames, keeps every frame, and leaves wider windows as they were', async () => {
+      const sermon = createMockSermon({
+        thoughts: [createMockThought({ id: 't1', text: 'Thought 1', tags: ['intro'], outlinePointId: 'op1' })],
+        structure: { introduction: ['t1'], main: [], conclusion: [], ambiguous: [] },
+        outline: { introduction: [createMockSermonPoint({ id: 'op1', text: 'Point 1' })], main: [], conclusion: [] },
+      });
+      mockedUseSermonStructureData.mockReturnValue(createMockHookReturn(sermon, {
+        introduction: [createMockItem({ id: 't1', content: 'Thought 1', requiredTags: ['intro'], outlinePointId: 'op1' })],
+        main: [], conclusion: [], ambiguous: [],
+      }, sermon.outline));
+      render(<div id="shell"><StructureOnEngine /></div>);
+      const text = await screen.findByText('Thought 1');
+
+      const shell = document.getElementById('shell');
+      // The three frames a thought is dropped by stay: the section, the point, the card.
+      const frames: string[] = [];
+      for (let node: HTMLElement | null = text; node && node !== shell; node = node.parentElement) {
+        frames.push(...Array.from(node.classList).filter(item => item === 'border' || item === 'border-2'));
+      }
+      expect(frames).toEqual(['border', 'border-2', 'border-2']);
+      // 4 (section) + 4 (point) + 8 (card), with the board standing 8px into the shell's own 16px margin.
+      expect(sideSpace(text, 'phone', shell)).toBe(8);
+      expect(pageSideSpace(text, 'phone', shell)).toBeLessThanOrEqual(PHONE_SIDE_LIMIT);
+      // From 640px: the page's 16, the section's 16, the point's 16 and the card's 20.
+      expect(sideSpace(text, 'sm', shell)).toBe(68);
     });
   });
 

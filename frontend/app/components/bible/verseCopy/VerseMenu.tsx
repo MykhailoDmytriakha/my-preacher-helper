@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowsRightLeftIcon, ArrowUpOnSquareIcon, BookOpenIcon, CheckCircleIcon, DocumentDuplicateIcon, LanguageIcon, MinusCircleIcon, NumberedListIcon, PlusCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowsRightLeftIcon, ArrowUpOnSquareIcon, BookOpenIcon, CheckCircleIcon, DocumentDuplicateIcon, LanguageIcon, MagnifyingGlassIcon, MinusCircleIcon, NumberedListIcon, PlusCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent, type SVGProps } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { AnalysisIcon, CommentIcon, ParagraphIcon } from '@/components/Icons';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
-import { dropSystemSelection, inEditable } from '@/utils/systemSelection';
+import { dropSystemSelection, inEditable, WORD_FOR_THE_SYSTEM } from '@/utils/systemSelection';
 import { atPoint, besideContact, clamp, EDGE, visibleArea, type Box, type MenuSpot, type Size } from '@/utils/verseMenuPlacement';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -107,6 +107,8 @@ function placeMenu(at: VerseMenuAt, menu: Size, card: DOMRect | null): Spot {
 }
 
 type Choose = (action: () => void) => (event: MouseEvent) => void;
+/** The doors from the verses further into Scripture: their words in the other Bibles, and their words found over the whole Bible. */
+type VerseReads = { onTranslations?: (verses: VerseAt[]) => void; onWords?: (verses: VerseAt[], keyboard: boolean) => void };
 
 type Passage = NonNullable<ReturnType<VerseCopy['runOf']>>;
 
@@ -209,7 +211,7 @@ function CopyRows({ copy, verses, touch, choose }: { copy: VerseCopy; verses: Ve
  * the keyboard over the choice, the menu adds or takes off the verse whose button opened it — the keyboard's press on a
  * verse while choosing (Codex review r2, 2026-12-14).
  */
-function ChoiceRows({ copy, at, one, verses, choose, onTranslations }: { copy: VerseCopy; at: VerseMenuAt; one: VerseAt | null; verses: VerseAt[]; choose: Choose; onTranslations?: (verses: VerseAt[]) => void }) {
+function ChoiceRows({ copy, at, one, verses, choose, onTranslations, onWords }: { copy: VerseCopy; at: VerseMenuAt; one: VerseAt | null; verses: VerseAt[]; choose: Choose } & VerseReads) {
   const { t } = useTranslation();
   const links = one ? copy.linksOf(one) : null;
   const pressed = { chapter: at.chapter, verse: at.verse };
@@ -229,6 +231,9 @@ function ChoiceRows({ copy, at, one, verses, choose, onTranslations }: { copy: V
       ) : (
         <MenuItem icon={CheckCircleIcon} label={t('bible.copy.several')} touch={at.touch} onSelect={choose(() => copy.startPicking({ chapter: at.chapter, verse: at.verse }, at.touch, at.keyboard))} />
       )}
+      {onWords ? (
+        <MenuItem icon={MagnifyingGlassIcon} label={t('bible.wordPick.take')} touch={at.touch} onSelect={choose(() => { copy.closeMenu(); onWords(verses, at.keyboard); })} />
+      ) : null}
       {one && links !== null ? (
         <MenuItem
           icon={ArrowsRightLeftIcon}
@@ -262,7 +267,7 @@ function subjectOf(copy: VerseCopy, at: VerseMenuAt, t: (key: string) => string)
   };
 }
 
-function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings, onTranslations }: { copy: VerseCopy; at: VerseMenuAt; comment?: VerseComment; paragraph?: VerseComment; analysis: boolean; doings?: PassageDoings; onTranslations?: (verses: VerseAt[]) => void }) {
+function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings, onTranslations, onWords }: { copy: VerseCopy; at: VerseMenuAt; comment?: VerseComment; paragraph?: VerseComment; analysis: boolean; doings?: PassageDoings } & VerseReads) {
   const { t } = useTranslation();
   const { closeMenu } = copy;
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -435,7 +440,9 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings, onTrans
         // накладывать… стекло матовое… чтобы было как на компьютере»).
         className="pointer-events-auto absolute inset-0 cursor-default"
         style={holes ? { clipPath: holes } : undefined}
-      />
+      >
+        {at.touch ? <span data-system-word="" className={WORD_FOR_THE_SYSTEM}>a</span> : null}
+      </button>
 
       {lifted ? (
         // The verse lifted where it stood, over the page: the one the menu is about.
@@ -464,7 +471,7 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings, onTrans
         {lifted ? null : <MenuHead label={label} words={one ? copy.wordsOf(one) : null} count={verses.length} touch={at.touch} hint={hint} />}
         <CopyRows copy={copy} verses={verses} touch={at.touch} choose={choose} />
         {divider}
-        <ChoiceRows copy={copy} at={at} one={one} verses={verses} choose={choose} onTranslations={onTranslations} />
+        <ChoiceRows copy={copy} at={at} one={one} verses={verses} choose={choose} onTranslations={onTranslations} onWords={onWords} />
         {/* What is written on the verses, and their place for the word for the occasion. */}
         {writes ? divider : null}
         {chosen && doings ? <ChosenWrites doings={doings} run={run} touch={at.touch} choose={choose} closeMenu={closeMenu} whyNot={whyNot} /> : null}
@@ -485,9 +492,9 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings, onTrans
  * 2026-12-14): its doors are the bar's (`PassageDoings`), and those that write on verses in a row stand greyed, with the
  * reason, when the choice has a gap.
  */
-export function VerseMenu({ copy, comment, paragraph, analysis = false, doings, onTranslations }: { copy: VerseCopy; comment?: VerseComment; paragraph?: VerseComment; analysis?: boolean; doings?: PassageDoings; onTranslations?: (verses: VerseAt[]) => void }) {
+export function VerseMenu({ copy, comment, paragraph, analysis = false, doings, onTranslations, onWords }: { copy: VerseCopy; comment?: VerseComment; paragraph?: VerseComment; analysis?: boolean; doings?: PassageDoings } & VerseReads) {
   if (!copy.menu || typeof document === 'undefined') return null;
   const at = copy.menu;
   const of = at.chosen ? at.chosen.map((one) => `${one.chapter}:${one.verse}`).join(',') : '';
-  return <OpenVerseMenu key={`${at.chapter}:${at.verse}:${at.x}:${at.y}:${of}`} copy={copy} at={at} comment={comment} paragraph={paragraph} analysis={analysis} doings={doings} onTranslations={onTranslations} />;
+  return <OpenVerseMenu key={`${at.chapter}:${at.verse}:${at.x}:${at.y}:${of}`} copy={copy} at={at} comment={comment} paragraph={paragraph} analysis={analysis} doings={doings} onTranslations={onTranslations} onWords={onWords} />;
 }

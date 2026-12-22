@@ -17,6 +17,7 @@ import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { chainKey, ownPlaceKey, type OwnPlace, type OwnPlaceRef } from '@/hooks/useOccasionPlaces';
 import { BIBLES, type BibleId } from '@/utils/bibles';
+import { BOX_IN_CARD } from '@/utils/phoneWidth';
 import { placeShown } from '@/utils/placeText';
 import { referenceBibleFor } from '@/utils/scriptureReferenceNumbering';
 import { occasionById } from '@/utils/wordForOccasion';
@@ -258,7 +259,7 @@ export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onSho
                     if (chain.length > 1) {
                       // A chain opens as a path: its places one under another, each with its words (`PlaceChain.tsx`).
                       return (
-                        <li key={key} className="rounded-xl bg-gray-50 px-4 py-3 dark:bg-gray-800/60">
+                        <li key={key} className={`rounded-xl bg-gray-50 ${BOX_IN_CARD[4]} py-3 dark:bg-gray-800/60`}>
                           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                             <span className="min-w-0 text-sm font-bold text-emerald-700 [overflow-wrap:anywhere] dark:text-emerald-300">{chain.map((link) => shownOf(link).name).join('; ')}</span>
                             <span className="flex items-center gap-3">
@@ -273,7 +274,7 @@ export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onSho
                     const shown = shownOf(place);
                     const words = openedPlaceWords(shown.verses);
                     return (
-                      <li key={key} className="rounded-xl bg-gray-50 px-4 py-3 dark:bg-gray-800/60">
+                      <li key={key} className={`rounded-xl bg-gray-50 ${BOX_IN_CARD[4]} py-3 dark:bg-gray-800/60`}>
                         <div className="flex items-baseline justify-between gap-3">
                           <span className="flex flex-wrap items-baseline gap-x-2.5">
                             <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">{shown.name}</span>

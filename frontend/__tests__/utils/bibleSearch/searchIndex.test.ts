@@ -46,7 +46,8 @@ describe('search over the Synodal text', () => {
     ['"хлеб жизни"', 2],
     ['благодат*', 132],
     ['Ил_я', 61],
-    ['пастырь мой', 7],
+    // 7 of «пастырь» itself; «пасите овец Моих» and the like are its root, since 2026-12-20.
+    ['пастырь мой', 20],
     ['1 Кор 13 любовь', 6],
   ])('«%s» finds %i verses', (line, count) => {
     expect(answer(line).hits).toHaveLength(count);
@@ -177,9 +178,9 @@ describe('search over the Synodal text', () => {
   });
 
   it('the wider steps carry their counts and the line that searches there', () => {
-    // With its kin since 2026-10-27 («верный», «верующий», «верен»): 36 · 240 · 248 of «вера» itself.
+    // With its kin since 2026-10-27 («верный», «верующий», «верен»): 36 · 240 · 248 of «вера» itself; more of the root since 2026-12-20.
     expect(answer('Рим 4 вера').wider).toEqual([
-      { kind: 'book', count: 51, line: 'Рим вера' },
+      { kind: 'book', count: 53, line: 'Рим вера' },
       { kind: 'testament', testament: 'new', count: answer('НЗ вера').hits.length, line: 'НЗ вера' },
       { kind: 'bible', count: answer('вера').hits.length, line: 'вера' },
     ]);

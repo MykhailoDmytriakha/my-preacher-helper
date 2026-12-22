@@ -1,7 +1,7 @@
-import { act, renderHook, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { closeFound, drawnAround, foundAt, foundInOrder, foundSteps, openedAlone, showFound, shownFor, useFoundSearch } from '@/components/bible/search/foundInBible';
+import { closeFound, drawnAround, foundAt, foundInOrder, foundListPlace, foundSteps, heldOrder, keepFoundList, listSteps, openedAlone, showFound, shownFor, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { FoundPanel } from '@/components/bible/search/FoundPanel';
 
 import type { FoundVerses } from '@/components/bible/search/useFoundVerses';
@@ -92,6 +92,36 @@ describe('a verse of a search opened alone', () => {
     act(() => showFound({ bible: 'rst', line: 'Авраам', asWords: false }));
     act(() => openedAlone('ubio', { line: 'Авраам', asWords: false }));
     expect(kept.result.current).toBeNull();
+  });
+
+  // Codex review, 2026-12-19: words taken from a verse kept their list beside a verse of a typed search of the same letters.
+  it('a verse of a typed line puts away the words taken from a verse, though the letters are the same', () => {
+    showFound({ bible: 'rst', line: 'исход', asWords: true, words: { terms: ['исход'], offered: [{ term: 'исход', shown: 'исход', verse: 'Psalms 18:7' }], close: [] } });
+    const kept = renderHook(() => useFoundSearch());
+    act(() => openedAlone('rst', { line: 'исход', asWords: true }));
+    expect(kept.result.current).toBeNull();
+  });
+});
+
+describe('the steps through a list with an order of its own', () => {
+  const list = ['John 2:17', 'Titus 2:14', 'Exodus 20:5'].map((key) => ({ key, bookId: key.split(' ')[0], chapter: 1, verse: 1, text: '' }));
+  it.each([[null, -1, null, 0], ['John 2:17', 0, null, 1], ['Titus 2:14', 1, 0, 2], ['Exodus 20:5', 2, 1, null], ['Genesis 1:1', -1, null, 0]] as const)('from %s', (key, at, prev, next) => {
+    expect(listSteps(list, key)).toEqual({ at, prev, next });
+  });
+});
+
+describe('the order a list keeps while it is read further down', () => {
+  const list = ['John 2:17', 'Titus 2:14'].map((key) => ({ key, bookId: key.split(' ')[0], chapter: 1, verse: 1, text: '' }));
+  const place = { of: 'words', range: { from: 0, to: 100 }, pressed: null, list };
+  it('is the order of the steps too, until he is back at the top or asks anew', () => {
+    keepFoundList({ ...place, top: 600 });
+    expect(heldOrder('words')).toBe(list);
+    expect(heldOrder('other words')).toBeUndefined();
+    keepFoundList({ ...place, top: 0 });
+    expect(heldOrder('words')).toBeUndefined();
+    keepFoundList({ ...place, top: 600 });
+    act(() => showFound({ bible: 'rst', line: 'ревностен', asWords: true, words: { terms: ['ревностен'], offered: [{ term: 'ревностен', shown: 'ревностен', verse: 'Revelation 3:19' }], close: [] } }));
+    expect(heldOrder('words')).toBeUndefined();
   });
 });
 
@@ -272,6 +302,135 @@ describe('the found verses beside the text', () => {
       Element.prototype.getBoundingClientRect = realRect;
       if (height) Object.defineProperty(HTMLElement.prototype, 'clientHeight', height);
     }
+  });
+
+  // BUG-20261219-found-column-jumps (the owner's iPad): the list jumped from under the finger.
+  describe('a verse pressed in the list', () => {
+    const realRect = Element.prototype.getBoundingClientRect;
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    const arrival = (key: string) => ({ key, of: {} });
+    const listed = () => document.querySelector('[data-found-panel] ol') as HTMLElement;
+    const standsAt = (key: string) => document.querySelector(`[data-found-row="${key}"]`)?.getBoundingClientRect().top;
+    const column = (verses: FoundVerses, atKey: string | null, arrived: { key: string; of: object } | null) =>
+      <FoundPanel line="ожив" found={verses} atKey={atKey} arrived={arrived} locale="ru" keepAs="rst:false:ожив" {...props()} />;
+
+    beforeEach(() => {
+      showFound({ bible: 'rst', line: 'ожив', asWords: false });
+      closeFound();
+      showFound({ bible: 'rst', line: 'ожив', asWords: false });
+      const box = (top: number, size: number) => ({ top, bottom: top + size, left: 0, right: 244, width: 244, height: size, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+      Element.prototype.getBoundingClientRect = function (this: Element) {
+        if (this.tagName === 'OL') return box(0, 400);
+        const item = this.closest('li');
+        const list = item?.parentElement;
+        return list ? box(Array.from(list.children).indexOf(item as Element) * 40 - list.scrollTop, 40) : realRect.call(this);
+      };
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return this.tagName === 'OL' ? 400 : 0; } });
+    });
+    afterEach(() => {
+      Element.prototype.getBoundingClientRect = realRect;
+      if (height) Object.defineProperty(HTMLElement.prototype, 'clientHeight', height);
+    });
+
+    it('is in sight though the list\'s edge cuts it: the list stays; the same verse come to another way is brought into the middle', async () => {
+      const verses = many(90);
+      const view = render(column(verses, 'Psalms 1:3', arrival('Psalms 1:3')));
+      listed().scrollTop = 20 * 40 + 25;
+      fireEvent.scroll(listed());
+      expect(standsAt('Psalms 1:21')).toBe(-25);
+      await userEvent.click(document.querySelector<HTMLElement>('[data-found-row="Psalms 1:21"]') as HTMLElement);
+      view.rerender(column(verses, 'Psalms 1:21', arrival('Psalms 1:21')));
+      expect(standsAt('Psalms 1:21')).toBe(-25);
+      // The way back to it: not pressed here, half hidden — brought.
+      view.rerender(column(verses, 'Psalms 1:21', arrival('Psalms 1:21')));
+      expect(standsAt('Psalms 1:21')).toBe(180);
+    });
+
+    it('in another book finds the list made anew as it was left: the verses drawn, the place, the cut row', async () => {
+      const verses = many(450);
+      const old = render(column(verses, 'Psalms 1:230', arrival('Psalms 1:230')));
+      await userEvent.click(screen.getByText(/bible\.search\.showMore/));
+      expect(rows()).toHaveLength(200);
+      listed().scrollTop = 130 * 40 + 11;
+      fireEvent.scroll(listed());
+      const pressed = 'Psalms 1:330';
+      const stood = standsAt(pressed);
+      expect(stood).toBe(-11);
+      await userEvent.click(document.querySelector<HTMLElement>(`[data-found-row="${pressed}"]`) as HTMLElement);
+
+      // The new reader draws its list before the old one goes, its place not open yet.
+      const next = render(column(verses, null, null), { container: document.body.appendChild(document.createElement('div')) });
+      old.unmount();
+      expect(rows()).toHaveLength(200);
+      expect(standsAt(pressed)).toBe(stood);
+      next.rerender(column(verses, pressed, arrival(pressed)));
+      expect(standsAt(pressed)).toBe(stood);
+    });
+
+    // Seen in the running app, not in jsdom: drawn before the reader's panes take the screen's height, the list is as tall as
+    // its verses and the browser puts any place back to 0.
+    it('takes its place once it has a height to scroll in, and keeps no other place meanwhile', () => {
+      const verses = many(90);
+      const old = render(column(verses, 'Psalms 1:3', arrival('Psalms 1:3')));
+      listed().scrollTop = 700;
+      fireEvent.scroll(listed());
+      old.unmount();
+
+      const reports: Array<() => void> = [];
+      const RealObserver = globalThis.ResizeObserver;
+      globalThis.ResizeObserver = class {
+        constructor(report: () => void) { reports.push(report); }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+      const real = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop') as PropertyDescriptor;
+      let bounded = false;
+      Object.defineProperty(Element.prototype, 'scrollTop', { ...real, set(this: Element, top: number) { real.set?.call(this, this.tagName === 'OL' && !bounded ? 0 : top); } });
+      try {
+        const next = render(column(verses, null, null));
+        expect(listed().scrollTop).toBe(0);
+        expect(foundListPlace('rst:false:ожив')).toMatchObject({ top: 700 });
+        bounded = true;
+        act(() => reports.forEach((report) => report()));
+        expect(listed().scrollTop).toBe(700);
+        next.rerender(column(verses, 'Psalms 1:20', arrival('Psalms 1:20')));
+        expect(listed().scrollTop).toBe(700);
+        next.unmount();
+
+        // Codex review: shown again beside a verse already stood at (a fold opened), the place kept came last and hid it.
+        bounded = false;
+        reports.length = 0;
+        render(column(verses, 'Psalms 1:71', arrival('Psalms 1:71')));
+        bounded = true;
+        act(() => reports.forEach((report) => report()));
+        expect(standsAt('Psalms 1:71')).toBe(180);
+      } finally {
+        Object.defineProperty(Element.prototype, 'scrollTop', real);
+        globalThis.ResizeObserver = RealObserver;
+      }
+    });
+
+    it('a place out of the list\'s sight in another book — the way back — is still brought into the middle', () => {
+      const verses = many(90);
+      const old = render(column(verses, 'Psalms 1:3', arrival('Psalms 1:3')));
+      listed().scrollTop = 400;
+      fireEvent.scroll(listed());
+      old.unmount();
+      const next = render(column(verses, null, null));
+      expect(listed().scrollTop).toBe(400);
+      next.rerender(column(verses, 'Psalms 1:71', arrival('Psalms 1:71')));
+      expect(standsAt('Psalms 1:71')).toBe(180);
+    });
+
+    it('the place is the search\'s: another search, and one closed and shown again, start afresh', () => {
+      keepFoundList({ of: 'rst:false:ожив', range: { from: 100, to: 200 }, top: 900, pressed: null });
+      expect(foundListPlace('rst:false:ожив')).toMatchObject({ top: 900 });
+      expect(foundListPlace('rst:true:ожив')).toBeNull();
+      expect(foundListPlace(undefined)).toBeNull();
+      act(() => closeFound());
+      expect(foundListPlace('rst:false:ожив')).toBeNull();
+    });
   });
 
   it('draws again only the rows whose «here» changed as the reading moves', () => {

@@ -1,6 +1,7 @@
 'use client';
 
 import SavedDraftCopyPicker, { type SavedDraftCopyOption } from '@/components/SavedDraftCopyPicker';
+import { BOX_IN_CARD } from '@/utils/phoneWidth';
 import { useTranslation } from '@locales/useTranslation';
 
 /**
@@ -102,7 +103,7 @@ export function SaveConflictBanner({
           <p className="text-xs font-medium text-rose-900/70 dark:text-rose-200/60">
             {t('freshness.conflictPendingLabel')}
           </p>
-          <p className="mt-0.5 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-white/70 px-2 py-1 text-rose-950 dark:bg-black/20 dark:text-rose-100">
+          <p className={`mt-0.5 max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-white/70 ${BOX_IN_CARD[2]} py-1 text-rose-950 dark:bg-black/20 dark:text-rose-100`}>
             {pendingText}
           </p>
         </div>

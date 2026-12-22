@@ -35,6 +35,7 @@ import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { measureNoteForCut, WORDS_PER_CLAIM_HIGH, WORDS_PER_CLAIM_LOW } from '@/utils/noteCutCorridor';
 import { CUT_SOURCE_CHANGED } from '@/utils/noteCutSource';
 import { quotePassage, quoteWrittenPlace, type PassageSelection } from '@/utils/passageQuote';
+import { CARD_SIDE } from '@/utils/phoneWidth';
 import { noteWrittenLanguage } from '@/utils/scriptureReferenceNumbering';
 import { NEUTRAL_CAPTION, NOTE_TO_SERMON_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
@@ -505,7 +506,7 @@ export default function CreateSermonFromNoteModal({
       >
         {/* The accent bar follows the dialog's own corners, so it ends with the card instead of being sliced by it. */}
         <div className={`h-1 w-full shrink-0 sm:rounded-t-2xl ${NOTE_TO_SERMON_COLORS.dialogAccentBar}`} />
-        <div className="flex flex-1 flex-col overflow-y-auto p-5 sm:p-7">
+        <div className={`flex flex-1 flex-col overflow-y-auto py-5 sm:py-7 ${CARD_SIDE[7]}`}>
           <div className="mb-5 flex items-start justify-between gap-4">
             <div className="min-w-0">
               <p className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${NOTE_TO_SERMON_COLORS.dialogEyebrow}`}>
