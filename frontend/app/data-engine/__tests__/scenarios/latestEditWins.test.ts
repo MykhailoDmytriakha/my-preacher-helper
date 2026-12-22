@@ -70,7 +70,7 @@ const withoutRow: Record<string, Record<string, readonly string[]>> = {
   tags: { [identity]: ['name'], [made]: ['required'] },
   occasionPlaces: { [identity]: ['occasionId'], [written]: ['ref'] },
   occasionWords: { [made]: ['words', 'topics', 'source', 'asked', 'askedAt', 'target', 'replaces', 'clears'] },
-  bibleOwnWords: { [made]: ['bible', 'verse', 'term', 'word'] },
+  bibleOwnWords: { [made]: ['bible', 'verse', 'term', 'word', 'removedKey', 'afterRemovals', 'actedAt'] },
   hardQuestionThemes: { [noScreen]: ['bases.label'] },
   hardQuestions: { [written]: ['themeId'] },
   users: { [byServer]: ['lastSeenAt', 'email', 'displayName'],

@@ -73,6 +73,7 @@ import { discardLegacyOutlineTitle as discardLegacyTitle, listLegacyOutlineTitle
   mergeOutlineTitleDrafts as mergeTitleDrafts, outlineTitleDraftKey as titleDraftKey, outlineTitleDraftResource as titleDraftResource,
   readLegacyOutlineTitleDrafts as readLegacyTitles, type OutlineTitleDraftCopy } from './outlineTitleDrafts.client';
 import { readOutlineTitleComparison as outlineTitleComparison } from './outlineTitleEdit';
+import { ownWordHistory } from './ownWordHistory';
 import { laterPlanWords as laterWords, savedPlanCellTimes } from './planCellTimes.client';
 import { prayerTextEditAction as capturePrayerTextEdit } from './prayerTextAction';
 import { unresolvedPreachDateField } from './preachDateChoice';
@@ -146,6 +147,7 @@ import type { BookText } from '@/utils/bibleText';
 export type { HomileticMoveInput } from './homileticPlan';
 
 export { isCollectionOnEngine, isDataEngineEnabled } from './clientPolicy';
+export type { OwnWord } from './ownWordHistory';
 
 /** Whether a left membership action can be erased as a draft; the rule lives with the stage store. */
 export function membershipStageErasable(record: MembershipScopeRecord): boolean {
@@ -298,6 +300,11 @@ export function isLiveCollectionDocument<T extends CollectionPresentationRow>(ro
   return liveCollectionDocument(row);
 }
 
+
+// A refused draft stays available for recovery but cannot hide or add a word in the reader.
+export function ownWordsOnDevice(owner: string, documents: CollectionState['documents']) {
+  return ownWordHistory(owner, (documents ?? []).filter(isLiveCollectionDocument).filter(row => !row.needsAttention));
+}
 
 export function knownCollectionRemovals(state?: CollectionState | null): ReadonlySet<string> {
   return collectionRemovals(state);
