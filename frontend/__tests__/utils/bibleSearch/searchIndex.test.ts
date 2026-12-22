@@ -9,6 +9,7 @@ import { bookSequence, PROTESTANT_BOOKS, SYNODAL_BOOKS } from '@/components/bibl
 import { readLine } from '@/utils/bibleSearch/query';
 import { answerSearch } from '@/utils/bibleSearch/results';
 import { BibleSearchIndex } from '@/utils/bibleSearch/searchIndex';
+import { matcherOf } from '@/utils/bibleSearch/wordForms';
 import { wordsOfText } from '@/utils/bibleSearch/words';
 import { bookSlug, type BookText } from '@/utils/bibleText';
 
@@ -35,6 +36,12 @@ const answer = (line: string, asWords = false) => {
 const places = (line: string) => answer(line).hits.map((hit) => `${hit.book} ${hit.chapter}:${hit.verse}`);
 
 describe('search over the Synodal text', () => {
+  it('finds the missing verbal noun forms of a read family', () => {
+    const numbers = answer('ревностен').hits.filter(hit => hit.book === 'Numbers' && hit.chapter === 5);
+    expect(answer('ревнования').matchers[0].test('ревностен')).toBe(true);
+    expect(numbers.map(hit => hit.verse)).toEqual(expect.arrayContaining([15, 18, 25, 29]));
+  });
+
   it.each([
     ['Иоанна хлеб', 21],
     // 9 of «вера» and Rom 4:24 «верующим в Того, Кто воскресил» — its kin, since 2026-10-27.
@@ -322,6 +329,35 @@ describe('search over the King James text', () => {
     if (reading.kind !== 'search') throw new Error(`${line}: ${reading.kind}`);
     return answerSearch(kjv, reading.query, PROTESTANT_BOOKS);
   };
+
+  it.each([['sing', 'Matthew', 26, 30], ['zeal', 'Galatians', 4, 17]] as const)(
+    'finds the missing form of %s in the King James text', (line, book, chapter, verse) => {
+      expect(find(line).hits.some(hit => hit.book === book && hit.chapter === chapter && hit.verse === verse)).toBe(true);
+    },
+  );
+
+  it('keeps irregular forms together both ways and does not widen a literal pattern', () => {
+    expect(find('sung').matchers[0].test('sing')).toBe(true);
+    expect(find('sing').matchers[0].test('sin')).toBe(false);
+    expect(find('sin*').matchers[0].test('sung')).toBe(false);
+    expect(find('zealously').matchers[0].test('zeal')).toBe(true);
+    expect(find('zealously').matchers[0].test('zealous')).toBe(true);
+  });
+
+  it('recognizes every printed King James word as itself, without guessing verbs from short nouns', () => {
+    const terms = new Set<string>();
+    for (const book of bookSequence(PROTESTANT_BOOKS)) {
+      const file = path.join(__dirname, '../../../public/bible-text/kjv/v1', bookSlug(book) + '.json');
+      const text = JSON.parse(fs.readFileSync(file, 'utf8')) as BookText;
+      for (const chapter of text.chapters) for (const verse of chapter) for (const word of wordsOfText(verse)) terms.add(word);
+    }
+    expect([...terms].filter(word => !matcherOf(word, 'en').test(word))).toEqual([]);
+    expect(matcherOf('rod', 'en').test('ride')).toBe(false);
+    expect(matcherOf('mad', 'en').test('make')).toBe(false);
+    expect(matcherOf('sings', 'en').test('sung')).toBe(true);
+    expect(matcherOf('gave', 'en').test('gavest')).toBe(true);
+    expect(matcherOf('fleeing', 'en').test('fled')).toBe(true);
+  });
 
   it('finds English forms: «love» — loveth, loved', () => {
     // The King James says «charity» in 1 Corinthians 13; «love» fills 1 John 4.

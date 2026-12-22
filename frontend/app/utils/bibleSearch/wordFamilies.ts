@@ -1,4 +1,4 @@
-import { formsOfLexeme, lemmaOfLexeme, lexicalIdsOf, lexemeIdOf } from './wordFormLexicon';
+import { formsOfLexeme, isLexicalWord, lemmaOfLexeme, lexicalIdsOf, lexemeIdOf } from './wordFormLexicon';
 import { matcherOf, type SearchLanguage, type WordMatcher } from './wordForms';
 import data from './wordFormsData/families.json';
 import read from './wordFormsData/readFamilies.json';
@@ -92,15 +92,24 @@ function englishIndex(): EnglishIndex {
   return english;
 }
 
+// Only a recognized adjective may lend its family to a missing adverb.
+const adjectiveOf = (word: string) => /(?:ous|ful|less|ive|ent|ant)ly$/.test(word) ? word.slice(0, -2) : word;
+
 function matchingIds(own: WordMatcher, language: SearchLanguage, index: FamilyIndex): readonly number[] {
   if (language === 'en') {
     const { byLemma, byForm } = englishIndex();
-    const exact = byLemma.get(own.term);
+    const exact = byLemma.get(own.lemma ?? own.term) ?? byLemma.get(adjectiveOf(own.term));
     return exact === undefined ? (byForm.get(own.key) ?? []) : [exact];
   }
   const exact = lexemeIdOf(own.lemma ?? own.term, language);
   if (exact !== undefined && (own.lemma || index.links.has(exact))) return [exact];
-  return lexicalIdsOf(own.term, language).filter(id => index.links.has(id));
+  const ids = lexicalIdsOf(own.term, language);
+  if (!ids.length && language === 'ru') {
+    const noun = /^(.+[ое]ва)н(?:ие|ия|ию|ии|ием|ий|иям|иями|иях)$/u.exec(own.term);
+    const verb = noun && lexemeIdOf(noun[1] + 'ть', language);
+    if (verb != null && index.links.has(verb)) return [verb];
+  }
+  return ids.filter(id => index.links.has(id));
 }
 
 /** A relation belongs to a lexical reading. Common letters and unrelated senses do not establish it. */
@@ -119,7 +128,13 @@ export function familyMatcher(own: WordMatcher, language: SearchLanguage): WordM
     const forms = related.map(id => matcherOf(data.en.lexemes[id], language));
     return { ...own, key, testSurface: undefined, test: word => {
       const exact = byLemma.get(word);
-      return exact === undefined ? forms.some(matcher => matcher.test(word)) : relatedIds.has(exact);
+      if (exact !== undefined) return relatedIds.has(exact) || readings.includes(exact);
+      const adjective = adjectiveOf(word);
+      if (adjective !== word) {
+        const id = byLemma.get(adjective);
+        if (id !== undefined) return relatedIds.has(id) || readings.includes(id);
+      }
+      return forms.some(matcher => matcher.test(word));
     } };
   }
   // A word read one way brings the forms of its own that its ending does not give: «возревную» of «возревновал».
@@ -128,5 +143,14 @@ export function familyMatcher(own: WordMatcher, language: SearchLanguage): WordM
     const exact = lexemeIdOf(word, language);
     return exact === undefined || relatedIds.has(exact);
   }));
+  // «ревновать» → «ревнован-ия». Only supply missing forms, never override another lexical reading.
+  if (language === 'ru') for (const id of relatedIds) {
+    const verb = lemmaOf(id, language);
+    if (!/[ое]вать$/u.test(verb)) continue;
+    for (const ending of ['ие', 'ия', 'ию', 'ии', 'ием', 'ий', 'иям', 'иями', 'иях']) {
+      const form = verb.slice(0, -2) + 'н' + ending;
+      if (!isLexicalWord(form, language)) words.add(form);
+    }
+  }
   return words.size ? { ...own, key, testSurface: undefined, test: word => words.has(word) } : null;
 }
