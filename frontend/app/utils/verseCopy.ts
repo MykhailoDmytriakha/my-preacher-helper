@@ -121,8 +121,12 @@ export function verseCopyText(verses: readonly VerseForCopy[], format: CopyForma
   if (format === 'quote') {
     const body = runs
       .map((run) => whole(run.map((verse) => verse.words).join(' '), Boolean(run[0].cutStart), Boolean(run[run.length - 1].cutEnd)))
-      // A gap between runs is said, unless the run before already closes with «…» or the next one opens with it.
-      .map((text, index, all) => (index > 0 && !text.startsWith(ELLIPSIS) && !all[index - 1].endsWith(ELLIPSIS) ? `${ELLIPSIS} ${text}` : text))
+      // A gap between runs is said once: by the «…» the run before closes with, or by the one the next opens with.
+      .map((text, index, all) => {
+        if (index === 0) return text;
+        const [closes, opens] = [all[index - 1].endsWith(ELLIPSIS), text.startsWith(ELLIPSIS)];
+        return closes && opens ? text.slice(ELLIPSIS.length) : closes || opens ? text : `${ELLIPSIS} ${text}`;
+      })
       .join(' ');
     return `${place}: "${body}"`;
   }

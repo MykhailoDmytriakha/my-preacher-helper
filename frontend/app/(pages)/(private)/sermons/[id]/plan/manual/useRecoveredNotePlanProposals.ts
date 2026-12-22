@@ -37,9 +37,9 @@ export function useRecoveredNotePlanProposals(inboxItems: PlanInboxItem[] | unde
   const recovered: Proposal[] = bases.flatMap(({ item, basis }) => {
     if (item.state !== 'ready' || item.value.mode !== 'note') return [];
     const result = item.value.proposal;
-    const verified = matches?.[item.id];
-    return [{ ...basis, ...result, state: 'ready', result, inbox: true, checkingOrigin: verified === undefined,
-      sourceChanged: verified === false }];
+    const match = matches[item.id];
+    return [{ ...basis, ...result, state: 'ready', result, inbox: true, checkingOrigin: !match?.current,
+      sourceChanged: Boolean(match?.current) && !(match?.opening && match.context) }];
   });
   const waiting: PlanPending[] = bases.flatMap(({ item, basis }) =>
     item.state === 'pending' ? [{ ...basis, state: 'pending', inbox: true }] : []);

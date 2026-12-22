@@ -14,6 +14,8 @@
  * person removes it.
  */
 
+import { alignSequences } from '@/utils/textAlignment';
+
 /** Fields that record when and how a copy was written, never what the person wrote. */
 export const BOOKKEEPING: ReadonlySet<string> = new Set(['updatedAt', 'createdAt', 'rev', '_dataEngine', '_dataEngineOwner']);
 
@@ -80,26 +82,8 @@ type Op = { op: ' ' | '-' | '+'; text: string };
 
 /** Longest common subsequence of lines, as git shows a replacement: the old line first, then the new one. */
 export function lineOps(device: readonly string[], server: readonly string[]): Op[] {
-  const a = device, b = server;
-  const ops: Op[] = [];
-  if (a.length * b.length > 250_000) {
-    return [...a.map(text => ({ op: '-' as const, text })), ...b.map(text => ({ op: '+' as const, text }))];
-  }
-  const width = b.length + 1;
-  const common = new Uint32Array((a.length + 1) * width);
-  for (let i = a.length - 1; i >= 0; i -= 1) {
-    for (let j = b.length - 1; j >= 0; j -= 1) {
-      common[i * width + j] = a[i] === b[j] ? common[(i + 1) * width + j + 1] + 1
-        : Math.max(common[(i + 1) * width + j], common[i * width + j + 1]);
-    }
-  }
-  let i = 0, j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) { ops.push({ op: ' ', text: a[i] }); i += 1; j += 1; }
-    else if (i < a.length && (j === b.length || common[(i + 1) * width + j] >= common[i * width + j + 1])) { ops.push({ op: '-', text: a[i] }); i += 1; }
-    else { ops.push({ op: '+', text: b[j] }); j += 1; }
-  }
-  return ops;
+  return alignSequences(device, server, (left, right) => (left === right ? 1 : 0)).map(([left, right]): Op =>
+    right === null ? { op: '-', text: left as string } : { op: left === null ? '+' : ' ', text: right });
 }
 
 export type DiffRow = { op: ' ' | '-' | '+'; text: string } | { gap: number };

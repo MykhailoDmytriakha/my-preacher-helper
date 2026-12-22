@@ -9,7 +9,7 @@ import type { PlanResultOrigin } from '@/utils/planResultOrigin';
 type Attempt = { id: string; style: PlanStyle; openingKey?: string; contextKey?: string; inboxOrigin?: PlanResultOrigin };
 export type PlanPointResult = Attempt & (
   { kind: 'pending'; receiptMissing?: boolean }
-  | { kind: 'ready'; basisCheck?: 'checking' | 'changed' } & PlanPointAnswer
+  | { kind: 'ready' } & PlanPointAnswer
   | { kind: 'failed'; message: string }
 );
 
@@ -25,11 +25,6 @@ export function readPlanPointResult(key: string): PlanPointResult | undefined {
   return result && typeof result.id === 'string' && ['memory', 'narrative', 'exegetical'].includes(result.style)
     && (result.kind === 'pending' || result.kind === 'ready' && typeof result.content === 'string'
       || result.kind === 'failed' && typeof result.message === 'string') ? result : undefined;
-}
-
-export function isPlanPointResultStored(key: string, result: Extract<PlanPointResult, { kind: 'ready' }>): boolean {
-  const stored = readDraft<PlanPointResult>(key)?.value;
-  return stored?.kind === 'ready' && stored.id === result.id && stored.content === result.content;
 }
 
 export function listPlanPointResults(owner: string, sermonId: string): Record<string, PlanPointResult> {
@@ -76,8 +71,9 @@ export function retainPlanPointResult(key: string, value: PlanPointResult, prior
   publish(key);
 }
 
+/** A new request of the person takes the place of an answer or a failure of the one before; one still running is not asked twice. */
 export function beginPlanPointResult(key: string, style: PlanStyle): PlanPointResult | undefined {
-  if (readPlanPointResult(key)) return undefined;
+  if (readPlanPointResult(key)?.kind === 'pending') return undefined;
   const result: PlanPointResult = { id: newClientId(), style, kind: 'pending' };
   // A closed tab cannot recover a paid request whose identity never reached storage.
   if (!saveDraft(key, result)) {
@@ -85,6 +81,7 @@ export function beginPlanPointResult(key: string, style: PlanStyle): PlanPointRe
     clearDraftIfMatches(key, result);
     return undefined;
   }
+  unsaved.delete(key);
   publish(key);
   return result;
 }

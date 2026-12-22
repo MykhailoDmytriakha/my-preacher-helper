@@ -4,6 +4,7 @@
 import { Save } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import React, { useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { ScriptureLinksInWindow } from "@/components/bible/VerseWindow";
 import MarkdownDisplay from "@/components/MarkdownDisplay";
@@ -14,12 +15,12 @@ import { structureChoicePending } from '@/components/sermon/structureChoicePendi
 import { SermonDetailSkeleton } from "@/components/skeletons/SermonDetailSkeleton";
 import hoverActions from "@/components/ui/HoverActions.module.css";
 import { DataDocumentProvider, useDataEngine } from '@/data-engine/react.client';
-import { useDraftQuestion } from "@/hooks/useDurableDraft";
 import { useRouteId } from "@/hooks/useRouteId";
 import { sermonLanguage } from "@/utils/documentLanguage";
 import { notePlanFiledNotes, notePlanReminder } from "@/utils/notePlan";
 import { BOARD_EDGE, INNER_FRAME_SIDE, LEVEL_INDENT, OUTER_FRAME_SIDE, PAGE_SIDE, WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
-import { legacySectionText, readPlanText, renderPlanForReading } from "@/utils/planText";
+import { legacyPlanCellFormatter, legacySectionText, readPlanText, renderPlanForReading } from "@/utils/planText";
+import { writeFailureTranslationKey } from "@/utils/writeRecovery";
 import { useTranslation } from "@locales/useTranslation";
 
 import { useEngineSermonSource } from "../../hooks/useEngineSermonSource";
@@ -28,16 +29,18 @@ import { copyFormattedFromElement } from "../copyFormattedFromElement";
 import { mergeOrphans, OrphanedPlanText, orphanedCells } from "../OrphanedPlanText";
 import { PlanCellDocument, PlanCellEditor } from "../PlanCellEditor";
 import { PlanCellEditToggle } from "../PlanCellEditToggle";
-import { PlanDraftRecoveryOffers } from "../PlanDraftRecoveryBar";
 import PlanImmersiveView from "../PlanImmersiveView";
 import { PlanModeHistory, PlanModeStatus, usePlanRecovery, type PlanRecovery } from '../PlanModeStatus';
 import { planNodesForPoint, pointHasContent } from "../planNodes";
 import PlanOverlayPortal from "../PlanOverlayPortal";
 import PlanPageHeader from "../PlanPageHeader";
+import { PlanPointOffer, PlanQuietOffers, type PlanOfferActions } from "../PlanPointOffer";
 import PlanPreachingView from "../PlanPreachingView";
 import { PlanWriterContext } from "../planWriter";
 import useCopyFormattedContent from "../useCopyFormattedContent";
 import { useEnginePlanWriter } from "../useEnginePlanWriter";
+import { usePlanDraftSources } from "../usePlanDraftSources";
+import { usePlanPointOffers } from "../usePlanPointOffers";
 import usePlanViewMode, { usePlanScreenOnCopy } from "../usePlanViewMode";
 
 
@@ -45,6 +48,7 @@ import { AddNodeButton, DeleteNodeButton } from "./NodeControls";
 import { NoteNodeText, NotePlanWorkspace, NotePointActions, NotePointGenerateButton, NoteNodeReminder } from "./NotePlanWorkspace";
 import { useManualConspectus, type ManualConspectus } from "./useManualConspectus";
 
+import type { PointOffers } from "../planOffers";
 import type { PlanTimerState, SermonSectionKey } from "../types";
 import type { Sermon, SermonPoint } from "@/models/models";
 
@@ -79,6 +83,14 @@ interface ManualPointCardProps {
   awaitingChoice: boolean;
   /** Scratch notes filed on each node, read with the node's reminder (`notePlanFiledNotes`). */
   filedNotes?: Record<string, string[]>;
+  /** Cells open for writing, each on its own, by the switch standing with its text. */
+  editingIds: Readonly<Record<string, boolean>>;
+  onSetEditing: (nodeIds: string[], editing: boolean) => void;
+  /** Words of this point left on the device without a save (`planOffers.ts`). */
+  offers?: PointOffers;
+  openedOffer?: string;
+  offerActions: PlanOfferActions;
+  format: (nodeId: string, markdown: string) => string;
 }
 
 /**
@@ -148,15 +160,14 @@ const EditableTitle = ({
   );
 };
 
-const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text, noteMode, readOnly = false, awaitingChoice, filedNotes }: ManualPointCardProps) => {
+const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text, noteMode, readOnly = false, awaitingChoice, filedNotes,
+  editingIds, onSetEditing, offers, openedOffer, offerActions, format }: ManualPointCardProps) => {
   const { t } = useTranslation();
-  // Each cell opens for writing on its own, by the switch standing with its text.
-  const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
   // The keyboard follows the switch: it moves to the toolbar's end on opening, back to the corner on closing.
   const [switchedId, setSwitchedId] = useState<string | null>(null);
   const setCellEditing = (nodeId: string, editing: boolean) => {
     setSwitchedId(nodeId);
-    setEditingIds(previous => ({ ...previous, [nodeId]: editing }));
+    onSetEditing([nodeId], editing);
   };
   const tone = SECTION_TONE_CLASSES[section];
 
@@ -167,6 +178,8 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
   // last cell is a legitimate edit, and gating on content left the old server text
   // impossible to remove.
   const isModified = nodeIds.some((id) => conspectus.modifiedNodeIds[id]);
+  /** Words that are not in the plan stand in the place of the ones they are compared with, until the person answers. */
+  const { shown: offer, quiet = [] } = (readOnly ? undefined : offers) ?? {};
 
   return (
     <div className={`h-full rounded-lg border bg-white py-4 ${INNER_FRAME_SIDE[4]} shadow-sm dark:bg-gray-800`}>
@@ -179,7 +192,7 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
             onRename={(next) => conspectus.renamePoint(point.id, next)}
           />}
         </span>
-        {!readOnly && <div className="flex shrink-0 items-center gap-2">
+        {!readOnly && !offer && <div className="flex shrink-0 items-center gap-2">
           {noteMode && <NotePointGenerateButton point={point} section={section} />}
           <button
             type="button"
@@ -211,6 +224,9 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
         </div>}
       </h3>
 
+      {offer ? <PlanPointOffer key={offer.id} pointId={point.id} offer={offer} nodes={nodes} visible={text} format={format} unsaved={isModified}
+        opened={openedOffer === offer.id} busy={awaitingChoice || nodeIds.some(id => conspectus.busyNodeIds.has(id))} actions={offerActions} subheadingClass={tone.text} />
+      : <>
       {noteMode && <NotePointActions point={point} />}
       <div className="space-y-3">
         {nodes.map((node) => (
@@ -285,6 +301,8 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
           onAdd={(text) => conspectus.addSubPoint(point.id, text)}
         />}
       </div>
+      </>}
+      <PlanQuietOffers pointId={point.id} offers={quiet} show={offerActions.show} />
     </div>
   );
 };
@@ -305,7 +323,7 @@ function EngineManualConspectusPage({ sermonId }: { sermonId: string }) {
   const source = useEngineSermonSource(sermonId);
   const { writer, outlineRecovery } = useEnginePlanWriter(sermonId, owner);
   const { document } = source;
-  const recovery = usePlanRecovery(document, source.sermon?.outline);
+  const recovery = usePlanRecovery(document);
   // The read-only screen stands where the separate reader stood, as its own tree — except while preaching
   // (`usePlanScreenOnCopy`): the pulpit view keeps its tree and its timer. Only the tree: inside it a copy is
   // still a copy — its drafts stay frozen and the pulpit shows the copy's words, as before the timer fix.
@@ -367,19 +385,55 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
     return filled;
   }, [sermon?.outline, shownText]);
 
-  /**
-   * Resolve the initial recovery question before writing. Remaining independent copies
-   * stay available after that choice. A copy for reading never becomes writable.
-   */
-  const draftSubject = JSON.stringify([owner, sermonId]);
-  const { held: draftHeld, answer: answerDraftQuestion } = useDraftQuestion(draftSubject,
-    Boolean(draft.recovered) || (recovery.canRecover && recovery.offers.length > 0));
-  const locked = readOnly || draftHeld;
+  /** Cells open for writing: the card holds the switch, the page knows which points a new text must not cover. */
+  const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
+  const setCellsEditing = (nodeIds: string[], editing: boolean) =>
+    setEditingIds((previous) => ({ ...previous, ...Object.fromEntries(nodeIds.map((id) => [id, editing])) }));
+  const cellsOfPoint = (pointId: string) => {
+    const point = SECTIONS.flatMap((section) => sermon?.outline?.[section] ?? []).find(({ id }) => id === pointId);
+    return point ? planNodesForPoint(point).map((node) => node.id) : [];
+  };
+  /** Words left on this device without a save stand in their own point, as on the paired screen (`planOffers.ts`). */
+  const confirmedText = useMemo(() => {
+    const confirmed = source.document.confirmed?.value as unknown as Sermon | undefined;
+    return confirmed && readPlanText(confirmed);
+  }, [source.document.confirmed]);
+  const deviceTexts = usePlanDraftSources({
+    owner, sermonId, outline: sermon?.outline, confirmed: confirmedText, recovery, legacy: draft, enabled: !readOnly,
+  });
+  const { offers: pointOffers, opened: openedOffers, show: showOffer } = usePlanPointOffers({
+    sermonId, revision: confirmedRevision, sources: deviceTexts.sources, saved: storedText, visible: conspectus.contentByNodeId,
+    cellsOf: cellsOfPoint, isWriting: (pointId) => cellsOfPoint(pointId).some((id) => editingIds[id]),
+    isUnsaved: (nodeId) => Boolean(conspectus.modifiedNodeIds[nodeId]),
+  });
+  const offerActions: PlanOfferActions = {
+    take: async (pointId, offer) => {
+      const before = Object.fromEntries(Object.keys(offer.cells).map((id) => [id, conspectus.contentByNodeId[id] ?? ""]));
+      const applying = conspectus.applyProposal({ ...offer.cells }, before);
+      if (!applying) {
+        toast.info(t("plan.offer.changed"));
+        return;
+      }
+      try {
+        // A save another device answered differently is asked about above the plan; the words are kept there.
+        if (await applying) toast.success(t("plan.pointSaved"));
+        offer.retire();
+        showOffer(pointId);
+      } catch (error) {
+        toast.error(t(writeFailureTranslationKey(error, "errors.failedToSavePoint")));
+      }
+    },
+    keep: (offer) => offer.retire(),
+    show: (pointId, offerId) => {
+      if (offerId) setCellsEditing(cellsOfPoint(pointId), false);
+      showOffer(pointId, offerId);
+    },
+  };
   const awaitingChoice = !readOnly && structureChoicePending(source.document);
   /** Unsaved text whose card is gone — typed here, or left by an earlier session — kept in sight. */
   const orphans = mergeOrphans(
     orphanedCells(conspectus.contentByNodeId, conspectus.modifiedNodeIds, livePlanNodes),
-    [...draft.orphaned, ...recovery.orphaned]
+    readOnly ? draft.orphaned : deviceTexts.orphaned
   );
 
   /**
@@ -411,6 +465,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
     [sermon, shownText]
   );
   const noContentText = t(NO_PLAN_CONTENT_KEY);
+  const formatCell = useMemo(() => legacyPlanCellFormatter(sermon), [sermon]);
 
   /**
    * Copying belongs to the document, not to the editor that produced it. This screen used
@@ -452,7 +507,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
     return <RecordUnavailable presence={source.document.presence} checking={loading}
       pageLoading={loading && orphans.length === 0} loadingFallback={<SermonDetailSkeleton />}
       onBack={() => router.push('/sermons')} onRetry={source.refreshSermon}>
-      <OrphanedPlanText subject={draftSubject} cells={orphans} readOnly structureKnown={false} onDiscard={() => undefined} />
+      <OrphanedPlanText subject={JSON.stringify([owner, sermonId])} cells={orphans} readOnly structureKnown={false} onDiscard={() => undefined} />
     </RecordUnavailable>;
   }
 
@@ -536,11 +591,6 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
           readOnly={readOnly}
         />
 
-      {/* Not on a copy for reading — see the paired screen: the draft waits in storage. */}
-      {!readOnly && <PlanDraftRecoveryOffers recovery={recovery} legacy={draft} sermon={sermon}
-        working={conspectus.contentByNodeId} subject={draftSubject} busy={id => conspectus.busyNodeIds.has(id)}
-        restoreLegacy={conspectus.restoreLegacyCells} answered={answerDraftQuestion} />}
-
       <OrphanedPlanText
       subject={JSON.stringify([sermon?.userId, sermonId])}
         cells={orphans}
@@ -559,7 +609,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
       {/* Keep the same editors and their uncommitted input while the person answers above. */}
       <fieldset className="min-w-0 space-y-6" disabled={awaitingChoice}>
       {/* Generating from the note writes the plan, so a copy for reading keeps only the note's reminders. */}
-      <NotePlanWorkspace key={`${sermon.id}:${noteMode}`} enabled={noteMode && !locked} sermon={sermon} conspectus={conspectus}
+      <NotePlanWorkspace key={`${sermon.id}:${noteMode}`} enabled={noteMode && !readOnly} sermon={sermon} conspectus={conspectus}
         confirmedPlanText={(source.document.confirmed?.value as unknown as Sermon | undefined)?.planText}>
       {SECTIONS.map((section) => {
         const points = sermon.outline?.[section] ?? [];
@@ -588,14 +638,20 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
                   onAuthorCell={draft.markCellAuthored}
                   text={shownText}
                   noteMode={noteMode}
-                  readOnly={locked}
+                  readOnly={readOnly}
                   awaitingChoice={awaitingChoice}
                   filedNotes={filedNotes}
+                  editingIds={editingIds}
+                  onSetEditing={setCellsEditing}
+                  offers={pointOffers[point.id]}
+                  openedOffer={openedOffers[point.id]}
+                  offerActions={offerActions}
+                  format={formatCell}
                 />
               ))}
             </div>
 
-            {!locked && <AddNodeButton
+            {!readOnly && <AddNodeButton
               className={`mt-3 ${WORDS_IN_OUTER_FRAME}`}
               label={t("plan.addPoint")}
               placeholder={t("plan.addPointPlaceholder")}

@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { TextEncoder } from 'node:util';
+
 import { startPageStand, screen, fireEvent, type PageStand } from '@test-utils/keepMineWorldPage';
 import { TestProviders } from '@test-utils/test-providers';
 import { act, cleanup, render } from '@testing-library/react';
@@ -20,6 +23,9 @@ import type { ReactNode } from 'react';
 
 let mockBrowser: unknown;
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: () => mockBrowser }));
+// The stored document with its bookkeeping, as the page's own listener has it: when each saved text was written is there.
+jest.mock('@/data-engine/source.client', () => ({ ...jest.requireActual('@/data-engine/source.client'),
+  readStoredDocument: async ({ collection, id }: { collection: string; id: string }) => stand.world.server.documents.get(`${collection}/${id}`) }));
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' }, loading: false }) }));
 jest.mock('@/hooks/useResolvedUid', () => ({ useResolvedUid: () => ({ uid: 'owner', isAuthLoading: false }) }));
 jest.mock('@/services/firebaseAuth.service', () => ({ auth: { currentUser: null } }));
@@ -34,6 +40,13 @@ jest.mock('@locales/i18n', () => ({ __esModule: true, default: { language: 'en',
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn(), info: jest.fn(), dismiss: jest.fn() } }));
 jest.mock('@/hooks/useAiUsage', () => ({ useAiUsage: () => jest.requireActual('@test-utils/aiUsage').aiUsageStub() }));
+
+// jsdom has neither of these; the saved words are matched to their moment by one (`planCellTimes.client.ts`).
+beforeAll(() => {
+  globalThis.TextEncoder = TextEncoder as typeof globalThis.TextEncoder;
+  Object.defineProperty(globalThis.crypto, 'subtle', { configurable: true,
+    value: { digest: async (_name: string, bytes: Uint8Array) => new Uint8Array(createHash('sha256').update(bytes).digest()).buffer } });
+});
 
 /** The plan on a laptop and the same plan on a phone, written in turn: the hand-made one, and the one beside the thoughts. */
 const day = '2026-11-12T12:00:00.000Z', resource = { collection: 'sermons', id: 'sermon-x' };
@@ -244,7 +257,7 @@ describe.each<[string, () => ReactNode]>([['hand-made', ManualConspectusPage], [
     expect(questionButtons()).toEqual(['dataSync.useLocalVersion', 'dataSync.useStoredVersion']);
   });
 
-  it.each([true, false])('words left unsaved, offered beside the saved ones when the page is opened again and brought back, are written at that moment (clock: %s)', async clock => {
+  it.each([true, false])('words left unsaved wait in their own point when the page is opened again, and one press writes them (clock: %s)', async clock => {
     await open(clock);
     stand.laptop.goOffline();
     await write('p1', 'Laptop words');
@@ -252,13 +265,24 @@ describe.each<[string, () => ReactNode]>([['hand-made', ManualConspectusPage], [
     await phoneWrites('p1', 'Phone words');
     stand.laptop.online = true;
     await opensAgain();
-    expect(document.querySelector('[role=status]')!.textContent).toMatch(/Laptop words.*Phone words/);
     expect(asked()).toEqual([]);
-    await press(screen.getByRole('button', { name: 'plan.draftRecoveryRestore' }));
-    // Without a clock the moment of that press is unknown, and the page compares the two texts, as before.
-    if (!clock) { expect(questionButtons()).toEqual(['dataSync.useLocalVersion', 'dataSync.useStoredVersion']); return; }
-    await save('p1');
+    expect(await stored('p1')).toBe('Phone words');
+    if (clock) {
+      // The phone wrote later: its words stand in the plan, the earlier ones wait in one line.
+      expect(shown('p1')).toBe('Phone words');
+      expect(screen.queryByTestId('plan-point-offer')).toBeNull();
+      expect(screen.getByText('plan.offer.quietEarlier')).toBeInTheDocument();
+      await press(screen.getByRole('button', { name: 'plan.offer.show' }));
+    }
+    // Without a clock nobody knows which is the later one: the two stand one under the other, and he is asked.
+    const offer = screen.getByTestId('plan-point-offer');
+    expect(offer).toHaveAccessibleName(clock ? 'plan.offer.earlierTitle' : 'plan.offer.unknownTitle');
+    expect(offer.textContent).toMatch(/Phone words.*Laptop words/);
+    await press(screen.getByRole('button', { name: clock ? 'plan.offer.takeEarlier' : 'plan.offer.takeThis' }));
     await act(async () => { await stand.phone.refresh(resource); });
-    await expectEnd('Laptop words', 'Phone words');
+    // He saw both and chose: an ordinary edit over the words he saw, with nothing left to ask on either device.
+    expect({ asked: asked(), shown: shown('p1'), stored: await stored('p1'), phone: (stand.phone.shown(resource).draft!.planText as Record<string, string>).p1 })
+      .toEqual({ asked: [], shown: 'Laptop words', stored: 'Laptop words', phone: 'Laptop words' });
+    expect(screen.queryByTestId('plan-point-offer')).toBeNull();
   });
 });

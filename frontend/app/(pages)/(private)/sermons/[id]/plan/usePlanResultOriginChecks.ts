@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { serializeContent } from '@/utils/contentFingerprint';
 
@@ -13,25 +13,38 @@ export type PlanOriginCheck = {
   openingKey: string;
   contextKey: string;
 };
+export type PlanOriginMatch = {
+  /** The text the answer was asked over still stands. */
+  opening: boolean;
+  /** So do the thoughts and the structure it was made from. */
+  context: boolean;
+  /** Read from the text as it is now, not as it was a moment ago while a newer reading is on its way. */
+  current: boolean;
+};
+type Found = Record<string, { signature: string; opening: boolean; context: boolean }>;
 
-export function usePlanResultOriginChecks(checks: PlanOriginCheck[]) {
+/** What each answer was asked from, against what stands now. Each answer is read by itself: typing in one point does not unsettle another. */
+export function usePlanResultOriginChecks(checks: PlanOriginCheck[]): Readonly<Record<string, PlanOriginMatch | undefined>> {
   // The words and structure, rather than the current object identity, define a reproducible check.
-  const signature = serializeContent(checks);
-  const [result, setResult] = useState<{ signature: string; matches: Record<string, boolean> }>();
+  const signatures = Object.fromEntries(checks.map((check) => [check.id, serializeContent(check)]));
+  const signature = serializeContent(signatures);
+  const [found, setFound] = useState<Found>({});
+  const known = useRef(found);
+  known.current = found;
   useEffect(() => {
-    const inputs = JSON.parse(signature) as PlanOriginCheck[];
-    if (!inputs.length) return;
     let active = true;
-    void Promise.all(inputs.map(async ({ id, cells, alternatives = [], context, openingKey, contextKey }) => {
-      const [openings, contextDigest] = await Promise.all([
+    const pending = Object.entries(JSON.parse(signature) as Record<string, string>).filter(([id, own]) => known.current[id]?.signature !== own);
+    for (const [id, own] of pending) {
+      const { cells, alternatives = [], context, openingKey, contextKey } = JSON.parse(own) as PlanOriginCheck;
+      void Promise.all([
         Promise.all([cells, ...alternatives].map((opening) => planResultDigest(serializeContent(opening)))),
         planResultDigest(context),
-      ]);
-      return [id, openings.includes(openingKey) && contextDigest === contextKey] as const;
-    })).then(entries => {
-      if (active) setResult({ signature, matches: Object.fromEntries(entries) });
-    });
+      ]).then(([openings, contextDigest]) => {
+        if (active) setFound((previous) => ({ ...previous, [id]: { signature: own, opening: openings.includes(openingKey), context: contextDigest === contextKey } }));
+      });
+    }
     return () => { active = false; };
   }, [signature]);
-  return result?.signature === signature ? result.matches : undefined;
+  return Object.fromEntries(checks.flatMap(({ id }) => found[id]
+    ? [[id, { opening: found[id].opening, context: found[id].context, current: found[id].signature === signatures[id] }]] : []));
 }

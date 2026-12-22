@@ -3,10 +3,12 @@ import { TextEncoder as NodeTextEncoder } from "node:util";
 
 import React from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 
 import usePlanActions from "@/(pages)/(private)/sermons/[id]/plan/usePlanActions";
 import { generatePlanPointContent } from "@/(pages)/(private)/sermons/[id]/plan/planApi";
 import { listPlanResultInbox, queuedPlanInboxClosures } from "@/(pages)/(private)/sermons/[id]/plan/planResultInbox.client";
+import { beginPlanPointResult, planPointResultKey, retainPlanPointResult } from "@/(pages)/(private)/sermons/[id]/plan/planPointResult.client";
 import { PlanWriterContext } from "@/(pages)/(private)/sermons/[id]/plan/planWriter";
 import { serializeContent } from "@/utils/contentFingerprint";
 import { notePlanContextKey } from "@/utils/notePlan";
@@ -24,10 +26,9 @@ jest.mock("@/(pages)/(private)/sermons/[id]/plan/planResultInbox.client", () => 
 }));
 
 /**
- * BUG-20261221-plan-answer-offered-again-after-taken: he generated a point, did not save it and reloaded the page.
- * The words came back twice — as "Text from last time" (the unsaved draft) and as a fresh "Generated plan text" card —
- * and after he discarded the draft, or rewrote and saved the point, the same answer was offered again. An answer the
- * screen has laid into the cells is his unsaved text from then on; it is not an offer anywhere any more.
+ * AN ANSWER OF THE AI WAITS IN ITS POINT UNTIL HE DECIDES (owner, 2026-12-21). It is never laid over words that stand;
+ * taken, it is in the plan and saved by the same press; left, it is over; either way it does not come back
+ * (BUG-20261221-plan-answer-offered-again-after-taken: it returned after a reload, after a discard and after a save).
  */
 const point = { id: "p2", text: "Monday a new life" };
 /** A point whose answer came after he left and is still waiting for him: the anchor that the page has read the server. */
@@ -47,13 +48,15 @@ const outlineLookup = {
 } as unknown as PlanOutlineLookup;
 const answer = "*Luke 15:18* — I will arise and go\n\n**Explanation:** the son decides";
 
-/** The engine's draft: it lays every cell it was given and says which (`published`). */
-const layAll = async (cells: Record<string, string>, _before: Record<string, string>, show?: (published: Record<string, string>) => void) => {
+/** The engine's save of a taken text: it lays every cell it was given, says which, and the server confirms them. */
+const takeAll = (cells: Record<string, string>, _before: Record<string, string>, show?: (published: Record<string, string>) => void) => {
   show?.(cells);
+  return Promise.resolve(true);
 };
 const writer: PlanWriter = {
   savePlanText: jest.fn().mockResolvedValue(undefined),
-  stagePlanText: jest.fn(layAll),
+  stagePlanText: jest.fn().mockResolvedValue(undefined),
+  applyPlanProposal: jest.fn(takeAll),
   savePlanMode: jest.fn().mockResolvedValue(undefined),
   initializePlanMode: jest.fn().mockResolvedValue(undefined),
   preparePlanMode: jest.fn(() => async () => undefined),
@@ -76,16 +79,26 @@ const kept = (id: string, pointId = "p2"): PlanInboxItem => ({
 });
 const waiting = kept("came-after-he-left", "p3");
 
-/** The plan page as it opens: the saved plan has nothing in the point yet (the answer was never saved). */
-const open = () => renderHook(() => usePlanActions({
-  sermon, planStyle: "memory", outlineLookup, generatedContent: { p2: "", p3: "" },
-  t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated: jest.fn(), onSaved: jest.fn(),
-}), { wrapper });
+const onSaved = jest.fn();
+const onGenerated = jest.fn();
+type Page = { p2?: string; isWriting?: boolean };
+/** The plan page as it opens; the point holds `p2` when it is given. */
+const open = ({ p2 = "", isWriting = false }: Page = {}) => renderHook((props: Page) => usePlanActions({
+  sermon, planStyle: "memory", outlineLookup, generatedContent: { p2: props.p2 ?? "", p3: "" },
+  t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated, onSaved, isWriting: () => Boolean(props.isWriting),
+}), { wrapper, initialProps: { p2, isWriting } });
+type View = ReturnType<typeof open>;
+const offerOf = (view: View, pointId = "p2") => view.result.current.answerOffers.find((offer) => offer.pointId === pointId);
+const closed = () => queuedPlanInboxClosures({ ownerId: sermon.userId, sermonId: sermon.id, mode: "thoughts" });
+const ask = async (view: View) => {
+  await waitFor(() => expect(mockInbox).toHaveBeenCalled());
+  await act(async () => { await view.result.current.generateSermonPointContent("p2"); });
+};
 
-/** Opens the page again; the other point's waiting answer on the card says the server's answers have been read. */
-async function reopen() {
-  const view = open();
-  await waitFor(() => expect(view.result.current.recoveredResults.p3).toMatchObject({ kind: "ready" }));
+/** Opens the page again; the other point's waiting answer says the server's answers have been read. */
+async function reopen(page?: Page) {
+  const view = open(page);
+  await waitFor(() => expect(offerOf(view, "p3")).toBeDefined());
   return view;
 }
 
@@ -93,7 +106,7 @@ let previousSubtle: PropertyDescriptor | undefined;
 const previousEncoder = globalThis.TextEncoder;
 beforeEach(() => {
   jest.clearAllMocks();
-  (writer.stagePlanText as jest.Mock).mockImplementation(layAll);
+  (writer.applyPlanProposal as jest.Mock).mockImplementation(takeAll);
   localStorage.clear();
   mockInbox.mockResolvedValue({ items: [], closed: [] });
   // The fingerprint of what the model was asked from is what puts an answer into the server's keeping; jsdom has neither
@@ -111,65 +124,142 @@ afterEach(() => {
   globalThis.TextEncoder = previousEncoder;
 });
 
-it("does not offer again, after a reload, an answer that was laid into the point when it arrived", async () => {
+it("puts an answer into an empty point and saves it at once, and does not offer it again after a reload", async () => {
   mockGenerate.mockResolvedValue({ content: answer });
   const first = open();
-  await waitFor(() => expect(mockInbox).toHaveBeenCalled());
-  await act(async () => { await first.result.current.generateSermonPointContent("p2"); });
-  expect(writer.stagePlanText).toHaveBeenCalledWith({ p2: answer }, { p2: "" }, expect.any(Function));
+  await ask(first);
+
+  expect(writer.applyPlanProposal).toHaveBeenCalledWith({ p2: answer }, { p2: "" }, expect.any(Function));
+  expect(onSaved).toHaveBeenCalledWith({ outlinePointId: "p2", savedNodeIds: ["p2"], section: "introduction", sentText: { p2: answer } });
+  expect(toast.success).toHaveBeenCalledWith("plan.contentGenerated");
   const operationId = mockGenerate.mock.calls[0][1].operationId;
   // The decision is kept for the server (sent now, or on the next opening if it cannot be reached).
-  expect(queuedPlanInboxClosures({ ownerId: sermon.userId, sermonId: sermon.id, mode: "thoughts" })).toEqual([operationId]);
+  expect(closed()).toEqual([operationId]);
   first.unmount();
 
-  // Reloaded without saving: the server still lists the answer it kept for this request.
   mockInbox.mockResolvedValue({ items: [kept(operationId), waiting], closed: [] });
   const reopened = await reopen();
-
-  expect(reopened.result.current.recoveredResults.p2).toBeUndefined();
+  expect(offerOf(reopened)).toBeUndefined();
 });
 
-it("does not offer again, after a reload, an answer taken with «Use this text»", async () => {
-  mockInbox.mockResolvedValue({ items: [kept("left-after-departure"), waiting], closed: [] });
-  const first = open();
-  await waitFor(() => expect(first.result.current.recoveredResults.p2).toMatchObject({ kind: "ready", content: answer }));
-  // Its fingerprint matches what the point holds, so the card lets him use it.
-  await waitFor(() => expect((first.result.current.recoveredResults.p2 as { basisCheck?: string }).basisCheck).toBeUndefined());
-  await act(async () => { await first.result.current.applyPointResult("p2", first.result.current.recoveredResults.p2); });
-  expect(writer.stagePlanText).toHaveBeenCalledWith({ p2: answer }, { p2: "" }, expect.any(Function));
-  expect(queuedPlanInboxClosures({ ownerId: sermon.userId, sermonId: sermon.id, mode: "thoughts" })).toEqual(["left-after-departure"]);
-  first.unmount();
-
-  const reopened = await reopen();
-
-  expect(reopened.result.current.recoveredResults.p2).toBeUndefined();
-});
-
-it("keeps offering an answer that could not be laid into the point", async () => {
+it("never lays an answer over words that stand in the point: it waits there as an offer", async () => {
   mockGenerate.mockResolvedValue({ content: answer });
-  (writer.stagePlanText as jest.Mock).mockRejectedValueOnce(new Error("Plan draft storage is unavailable"));
-  const first = open();
-  await waitFor(() => expect(mockInbox).toHaveBeenCalled());
-  await act(async () => { await first.result.current.generateSermonPointContent("p2"); });
-  const operationId = mockGenerate.mock.calls[0][1].operationId;
-  first.unmount();
+  const view = open({ p2: "My own words" });
+  await ask(view);
 
-  mockInbox.mockResolvedValue({ items: [kept(operationId), waiting], closed: [] });
-  const reopened = await reopen();
-  expect(reopened.result.current.recoveredResults.p2).toMatchObject({ kind: "ready", content: answer });
+  expect(writer.applyPlanProposal).not.toHaveBeenCalled();
+  expect(onGenerated).not.toHaveBeenCalled();
+  expect(offerOf(view)).toMatchObject({ kind: "ai", cells: { p2: answer }, latest: true });
+  expect(toast.success).toHaveBeenCalledWith("plan.offer.ready");
+  expect(closed()).toEqual([]);
 });
 
-it("keeps offering the answer when a cell kept words typed while the device stored the draft", async () => {
-  const subPoint = { id: "s1", text: "The older son", position: 1 };
-  const withSub = { ...point, subPoints: [subPoint] };
-  const lookup = { ...outlineLookup, byPointId: { ...outlineLookup.byPointId, p2: { section: "introduction", outlinePoint: withSub } } } as unknown as PlanOutlineLookup;
-  const grouped = { content: "### The older son\n\n- obeys outwardly", own: "- the father waits",
-    groups: [{ subPointId: "s1", title: "The older son", text: "- obeys outwardly" }] };
-  mockGenerate.mockResolvedValue(grouped);
-  // The engine kept the sub-point's newer typing and laid only the point's own cell.
-  (writer.stagePlanText as jest.Mock).mockImplementation(async (cells: Record<string, string>, _before: unknown, show?: (published: Record<string, string>) => void) => {
-    show?.({ p2: cells.p2 });
+it("leaves an empty point alone while it is open for writing", async () => {
+  mockGenerate.mockResolvedValue({ content: answer });
+  const view = open({ isWriting: true });
+  await ask(view);
+
+  expect(writer.applyPlanProposal).not.toHaveBeenCalled();
+  expect(offerOf(view)).toMatchObject({ cells: { p2: answer } });
+});
+
+it("says so and asks nothing when the AI offered the text that stands already, however it is typed", async () => {
+  mockGenerate.mockResolvedValue({ content: answer });
+  const view = open({ p2: "*Luke 15:18* — I will arise and go\n\n**Explanation:**\n\n- the son decides" });
+  await ask(view);
+
+  expect(toast.info).toHaveBeenCalledWith("plan.offer.same");
+  expect(closed()).toEqual([mockGenerate.mock.calls[0][1].operationId]);
+});
+
+it("takes the text and saves it with one press, over exactly the words on the screen", async () => {
+  mockInbox.mockResolvedValue({ items: [kept("left-after-departure"), waiting], closed: [] });
+  const view = await reopen({ p2: "My own words" });
+  let laid: boolean | undefined;
+  await act(async () => { laid = await view.result.current.takeText("p2", offerOf(view)!.cells, "plan.pointSaved"); });
+
+  expect(laid).toBe(true);
+  expect(writer.applyPlanProposal).toHaveBeenCalledWith({ p2: answer }, { p2: "My own words" }, expect.any(Function));
+  expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p2", cells: { p2: answer }, section: "introduction" });
+  expect(onSaved).toHaveBeenCalledTimes(1);
+  expect(toast.success).toHaveBeenCalledWith("plan.pointSaved");
+});
+
+it("closes the answer on this device and on the server when he has decided about it", async () => {
+  mockInbox.mockResolvedValue({ items: [kept("older"), { ...kept("newer"), startedAtMs: 2 }, waiting], closed: [] });
+  const view = await reopen({ p2: "My own words" });
+  // One question a point: the newest answer. Deciding about it is deciding about the ones before it.
+  expect(offerOf(view)).toMatchObject({ id: "newer" });
+  await act(async () => { offerOf(view)!.retire(["p2"]); });
+
+  expect([...closed()].sort()).toEqual(["newer", "older"]);
+  expect(offerOf(view)).toBeUndefined();
+  expect(offerOf(view, "p3")).toBeDefined();
+});
+
+it("closes the answer that waited when a newer one he asked for has come", async () => {
+  mockGenerate.mockResolvedValueOnce({ content: answer }).mockResolvedValueOnce({ content: "Another answer" });
+  const view = open({ p2: "My own words" });
+  await ask(view);
+  await ask(view);
+
+  expect(closed()).toEqual([mockGenerate.mock.calls[0][1].operationId]);
+  expect(offerOf(view)).toMatchObject({ cells: { p2: "Another answer" } });
+});
+
+it("gives back the answer that waited when the request for a newer one fails for good", async () => {
+  mockGenerate.mockResolvedValueOnce({ content: answer }).mockRejectedValueOnce(Object.assign(new Error("Refused"), { status: 422 }));
+  const view = open({ p2: "My own words" });
+  await ask(view);
+  await ask(view);
+
+  expect(toast.error).toHaveBeenCalledWith("errors.failedToGenerateContent");
+  expect(offerOf(view)).toMatchObject({ cells: { p2: answer } });
+  expect(closed()).toEqual([]);
+});
+
+it("keeps the answer when it could not be laid into the point", async () => {
+  mockGenerate.mockResolvedValue({ content: answer });
+  (writer.applyPlanProposal as jest.Mock).mockImplementationOnce(() => Promise.reject(new Error("Plan draft storage is unavailable")));
+  const view = open();
+  await ask(view);
+
+  expect(closed()).toEqual([]);
+  expect(offerOf(view)).toMatchObject({ cells: { p2: answer } });
+});
+
+it("keeps the answer when the point changed under the press, and says so", async () => {
+  mockInbox.mockResolvedValue({ items: [kept("left-after-departure"), waiting], closed: [] });
+  (writer.applyPlanProposal as jest.Mock).mockReturnValueOnce(null);
+  const view = await reopen({ p2: "My own words" });
+  let laid: boolean | undefined;
+  await act(async () => { laid = await view.result.current.takeText("p2", offerOf(view)!.cells, "plan.pointSaved"); });
+
+  expect(laid).toBe(false);
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(toast.info).toHaveBeenCalledWith("plan.offer.changed");
+});
+
+it("counts words that were laid but not saved as taken: they are his unsaved text, not an offer", async () => {
+  (writer.applyPlanProposal as jest.Mock).mockImplementationOnce((cells, _before, show) => {
+    show?.(cells);
+    return Promise.reject(Object.assign(new Error("Refused"), { status: 500 }));
   });
+  mockGenerate.mockResolvedValue({ content: answer });
+  const view = open();
+  await ask(view);
+
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(toast.error).toHaveBeenCalled();
+  expect(closed()).toEqual([mockGenerate.mock.calls[0][1].operationId]);
+});
+
+it("keeps the answer when a cell kept words typed while the text was being laid", async () => {
+  const withSub = { ...point, subPoints: [{ id: "s1", text: "The older son", position: 1 }] };
+  const lookup = { ...outlineLookup, byPointId: { ...outlineLookup.byPointId, p2: { section: "introduction", outlinePoint: withSub } } } as unknown as PlanOutlineLookup;
+  mockGenerate.mockResolvedValue({ content: "### The older son\n\n- obeys outwardly", own: "- the father waits",
+    groups: [{ subPointId: "s1", title: "The older son", text: "- obeys outwardly" }] });
+  (writer.applyPlanProposal as jest.Mock).mockImplementationOnce((cells, _before, show) => { show?.({ p2: cells.p2 }); return Promise.resolve(false); });
   const view = renderHook(() => usePlanActions({
     sermon, planStyle: "memory", outlineLookup: lookup, generatedContent: { p2: "", s1: "", p3: "" },
     t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated: jest.fn(), onSaved: jest.fn(),
@@ -177,6 +267,47 @@ it("keeps offering the answer when a cell kept words typed while the device stor
   await waitFor(() => expect(mockInbox).toHaveBeenCalled());
   await act(async () => { await view.result.current.generateSermonPointContent("p2"); });
 
-  expect(writer.stagePlanText).toHaveBeenCalledWith({ p2: "- the father waits", s1: "- obeys outwardly" }, { p2: "", s1: "" }, expect.any(Function));
-  expect(queuedPlanInboxClosures({ ownerId: sermon.userId, sermonId: sermon.id, mode: "thoughts" })).toEqual([]);
+  expect(writer.applyPlanProposal).toHaveBeenCalledWith({ p2: "- the father waits", s1: "- obeys outwardly" }, { p2: "", s1: "" }, expect.any(Function));
+  expect(closed()).toEqual([]);
+});
+
+it("leaves alone an answer that came to another tab while the press was being saved: he has not seen it", async () => {
+  mockInbox.mockResolvedValue({ items: [kept("shown"), waiting], closed: [] });
+  const view = await reopen({ p2: "My own words" });
+  const shown = offerOf(view)!;
+  const key = planPointResultKey(sermon.userId, sermon.id, "p2");
+  let finish!: (saved: boolean) => void;
+  (writer.applyPlanProposal as jest.Mock).mockImplementationOnce((cells, _before, show) => {
+    show?.(cells);
+    return new Promise<boolean>((resolve) => { finish = resolve; });
+  });
+  let taking!: Promise<boolean>;
+  act(() => { taking = view.result.current.takeText("p2", shown.cells, "plan.pointSaved"); });
+  const next = beginPlanPointResult(key, "memory")!;
+  act(() => { retainPlanPointResult(key, { ...next, kind: "ready", content: "An answer he has not seen" }, next); });
+  await act(async () => { finish(true); if (await taking) shown.retire(["p2"]); });
+
+  expect(closed()).toEqual(["shown"]);
+  expect(offerOf(view)).toMatchObject({ cells: { p2: "An answer he has not seen" } });
+});
+
+it("closes the answer he sees when this device still holds its request as running: the page was reloaded meanwhile", async () => {
+  const pending = beginPlanPointResult(planPointResultKey(sermon.userId, sermon.id, "p2"), "memory")!;
+  mockGenerate.mockImplementation(() => new Promise(() => undefined));
+  mockInbox.mockResolvedValue({ items: [kept(pending.id), waiting], closed: [] });
+  const view = await reopen({ p2: "My own words" });
+  await act(async () => { offerOf(view)!.retire(["p2"]); });
+
+  expect(closed()).toEqual([pending.id]);
+});
+
+it.each(["ready", "failed"] as const)("shows that another device is writing this point though a %s request of this one is left here", async (kind) => {
+  const key = planPointResultKey(sermon.userId, sermon.id, "p2");
+  const earlier = beginPlanPointResult(key, "memory")!;
+  retainPlanPointResult(key, kind === "ready" ? { ...earlier, kind, content: "An earlier answer" } : { ...earlier, kind, message: "errors.failed" }, earlier);
+  mockInbox.mockResolvedValue({ items: [{ ...kept("written-elsewhere"), startedAtMs: 2, state: "pending" }, waiting], closed: [] });
+  const view = await reopen({ p2: "My own words" });
+
+  expect(view.result.current.unfinishedResults.p2).toMatchObject({ id: "written-elsewhere", kind: "pending" });
+  expect(offerOf(view)?.id).toBe(kind === "ready" ? earlier.id : undefined);
 });

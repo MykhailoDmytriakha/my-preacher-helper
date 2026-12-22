@@ -73,14 +73,15 @@ it("waits by itself for the answer the server is still writing when the plan ope
   const view = open();
   await act(async () => { await jest.advanceTimersByTimeAsync(0); });
   expect(mockGenerate).toHaveBeenCalledTimes(1);
-  expect(view.result.current.recoveredResults.p1).toMatchObject({ kind: "pending" });
+  expect(view.result.current.unfinishedResults.p1).toMatchObject({ kind: "pending" });
   expect(view.result.current.waitingPointIds).toEqual({ p1: true });
 
   await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
 
   expect(mockGenerate).toHaveBeenCalledTimes(2);
   expect(mockGenerate.mock.calls.every(([, operation]) => operation.recoverOnly === true && operation.operationId === attempt.id)).toBe(true);
-  expect(view.result.current.recoveredResults.p1).toMatchObject({ kind: "ready", content: "The words he asked for" });
+  expect(view.result.current.unfinishedResults.p1).toBeUndefined();
+  expect(view.result.current.answerOffers).toMatchObject([{ pointId: "p1", kind: "ai", cells: { p1: "The words he asked for" } }]);
   expect(view.result.current.waitingPointIds).toEqual({});
   // The checks only ask for a stored answer that will be offered: they never lock his cells or his Save.
   expect(setGeneratingIds).not.toHaveBeenCalled();
@@ -97,11 +98,11 @@ it("asks a few more times when the server says it never got the request, then le
   // only asking for the stored answer.
   expect(mockGenerate).toHaveBeenCalledTimes(3);
   expect(mockGenerate.mock.calls.every(([, operation]) => operation.recoverOnly === true)).toBe(true);
-  expect(view.result.current.recoveredResults.p1).toMatchObject({ kind: "pending", receiptMissing: true });
+  expect(view.result.current.unfinishedResults.p1).toMatchObject({ kind: "pending", receiptMissing: true });
   expect(view.result.current.waitingPointIds).toEqual({});
 });
 
-it("puts no card above the plan while his own request runs — the point's spinning button already says it", async () => {
+it("says nothing under the point while his own request runs — the point's spinning button already says it", async () => {
   mockGenerate.mockReturnValue(new Promise(() => undefined));
   const view = open();
   act(() => { void view.result.current.generateSermonPointContent("p1"); });
@@ -109,6 +110,7 @@ it("puts no card above the plan while his own request runs — the point's spinn
 
   expect(mockGenerate).toHaveBeenCalledTimes(1);
   expect(mockGenerate.mock.calls[0][1].recoverOnly).toBeFalsy();
-  expect(view.result.current.recoveredResults.p1).toBeUndefined();
+  expect(view.result.current.unfinishedResults.p1).toBeUndefined();
+  expect(view.result.current.answerOffers).toEqual([]);
   expect(view.result.current.waitingPointIds).toEqual({});
 });

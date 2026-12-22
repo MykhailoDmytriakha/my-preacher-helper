@@ -73,6 +73,7 @@ import { discardLegacyOutlineTitle as discardLegacyTitle, listLegacyOutlineTitle
   mergeOutlineTitleDrafts as mergeTitleDrafts, outlineTitleDraftKey as titleDraftKey, outlineTitleDraftResource as titleDraftResource,
   readLegacyOutlineTitleDrafts as readLegacyTitles, type OutlineTitleDraftCopy } from './outlineTitleDrafts.client';
 import { readOutlineTitleComparison as outlineTitleComparison } from './outlineTitleEdit';
+import { laterPlanWords as laterWords, savedPlanCellTimes } from './planCellTimes.client';
 import { prayerTextEditAction as capturePrayerTextEdit } from './prayerTextAction';
 import { unresolvedPreachDateField } from './preachDateChoice';
 import { readChangedPreachDateFieldVersions as changedDateFieldVersions } from './preachDateFieldAction';
@@ -527,6 +528,8 @@ export function scratchDraftPreview(record: EditorRecord): string | undefined { 
 export function keptRowCopy(record: EditorRecord): KeptRowCopy | undefined { return rowCopy(record); }
 export function keptCopyTitleKey(list: string): string { return copyTitleKey(list); }
 export function sermonSketchRecovery(record: EditorRecord) { return sketchRecovery(record); }
+export function readSavedPlanCellTimes(sermonId: string, saved: Readonly<Record<string, string>>) { return savedPlanCellTimes(sermonId, saved); }
+export function laterPlanWords(...times: Parameters<typeof laterWords>) { return laterWords(...times); }
 export function sermonPreparationCheckDraft(checkpoint: SessionCheckpoint) { return preparationCheckDraft(checkpoint); }
 export function recoveredThoughtLock(checkpoint: SessionCheckpoint, saved: ResourceSnapshot) { return thoughtLockRecovery(checkpoint, saved); }
 export function sermonThoughtLockDraft(checkpoint: SessionCheckpoint) { return thoughtLockDraft(checkpoint); }

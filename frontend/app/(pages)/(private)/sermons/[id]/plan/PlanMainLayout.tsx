@@ -31,7 +31,10 @@ import { PlanCellEditToggle } from "./PlanCellEditToggle";
 import PlanMarkdownGlobalStyles from "./PlanMarkdownGlobalStyles";
 import PlanMissingParts from "./PlanMissingParts";
 import { planNodesForPoint, pointHasContent } from "./planNodes";
+import { PlanPointOffer, PlanPointRequest, PlanQuietOffers, type PlanOfferActions } from "./PlanPointOffer";
 
+import type { PointOffers } from "./planOffers";
+import type { PlanPointResult } from "./planPointResult.client";
 import type {
   RegisterPairedCardRef,
   SectionColors,
@@ -106,6 +109,24 @@ const MarkdownRenderer = ({ markdown, section }: { markdown: string; section?: S
   );
 };
 
+/** What stands beside the plan's own text in every point: `planOffers.ts` says which text stands where, and when. */
+export type PlanPointTexts = {
+  offers: Readonly<Record<string, PointOffers>>;
+  /** The text of each point the person asked to see from a quiet line. */
+  opened: Readonly<Record<string, string | undefined>>;
+  actions: PlanOfferActions;
+  requests: Readonly<Record<string, Exclude<PlanPointResult, { kind: 'ready' }>>>;
+  /** Points whose answer the screen waits for after a reload: the button spins, the cells stay open — it will be offered. */
+  waiting: Readonly<Record<string, boolean>>;
+  checkRequest: (pointId: string, resume?: boolean) => Promise<void>;
+  dismissRequest: (pointId: string) => void;
+};
+const NO_TEXTS: PlanPointTexts = {
+  offers: {}, opened: {}, requests: {}, waiting: {},
+  actions: { take: async () => undefined, keep: () => undefined, show: () => undefined },
+  checkRequest: async () => undefined, dismissRequest: () => undefined,
+};
+
 interface PlanMainLayoutContextValue {
   sermon: Sermon;
   formatCell: (nodeId: string, markdown: string) => string;
@@ -125,9 +146,7 @@ interface PlanMainLayoutContextValue {
   setPlanStyle: (style: PlanStyle) => void;
   isLoading: boolean;
   generatingIds: Record<string, boolean>;
-  priorResultIds?: ReadonlySet<string>;
-  /** Points whose answer the screen waits for after a reload: the button spins, the cells stay open — it will be offered. */
-  waitingResultIds?: ReadonlySet<string>;
+  texts: PlanPointTexts;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   generatedContent: Record<string, string>;
@@ -157,13 +176,8 @@ interface PlanMainLayoutContextValue {
   setGeneratedContent: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   setModifiedContent: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
   onSwitchToStructure: () => void;
-  /**
-   * Nothing on the plan can be changed now — a copy for reading, or unsent text from last time waiting for an
-   * answer: every card shows its text and offers no editor, save or generation.
-   */
+  /** A copy for reading: every card shows its text and offers no editor, save or generation. */
   readOnly: boolean;
-  /** A copy for reading: an old sermon's section text is shown where the person reads. */
-  onCopy: boolean;
 }
 
 const PlanMainLayoutContext = createContext<PlanMainLayoutContextValue | null>(null);
@@ -188,8 +202,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
     onGenerate,
     generatedContent,
     generatingIds,
-    priorResultIds,
-    waitingResultIds,
+    texts,
     aiBlocked,
     onOpenFragmentsModal,
     readOnly,
@@ -201,8 +214,9 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
   const keyFragmentsCount = thoughts.reduce((count, thought) => count + (thought.keyFragments?.length || 0), 0);
   // The answer fills the point and its sub-points, so text in any cell of the card makes the button "Regenerate".
   const currentGeneratedContent = pointHasContent(outlinePoint, generatedContent);
-  const isGenerating = Boolean(generatingIds[outlinePoint.id]) || Boolean(waitingResultIds?.has(outlinePoint.id));
-  const hasPriorResult = priorResultIds?.has(outlinePoint.id);
+  const isGenerating = Boolean(generatingIds[outlinePoint.id]) || Boolean(texts.waiting[outlinePoint.id]);
+  // A request with no answer yet is not asked twice; an answer that waits or a failure is replaced by the new one.
+  const isAsked = texts.requests[outlinePoint.id]?.kind === "pending";
 
   return (
     <Card
@@ -233,8 +247,8 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
             onClick={() => void onGenerate(outlinePoint.id)}
             colors={sectionColors}
             generating={isGenerating}
-            disabled={isGenerating || hasPriorResult || aiBlocked}
-            label={isGenerating ? t("plan.generating") : hasPriorResult ? t("plan.pointResultTitle")
+            disabled={isGenerating || isAsked || aiBlocked}
+            label={isGenerating ? t("plan.generating") : isAsked ? t("plan.pointResultLate")
               : aiBlocked ? t("settings.usage.aiUsageExhausted") : currentGeneratedContent ? t("plan.regenerate") : t("plan.generate")}
           />
         </div>}
@@ -345,6 +359,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
     onAuthorCell,
     setGeneratedContent,
     setModifiedContent,
+    texts,
     readOnly,
   } = usePlanMainLayoutContext();
 
@@ -377,9 +392,15 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
       .map((node) => [node.id, generatedContent[node.id] ?? ""])
   );
 
+  /** A text that is not in the plan stands in the place of the one it is compared with, until the person answers. */
+  const { shown: offer, quiet = [] } = (readOnly ? undefined : texts.offers[outlinePoint.id]) ?? {};
+  const request = readOnly ? undefined : texts.requests[outlinePoint.id];
+  const isWaiting = Boolean(texts.waiting[outlinePoint.id]);
+  const busy = nodes.some((node) => Boolean(generatingIds[node.id]));
+
   useEffect(() => {
     onSyncPairHeights(sectionKey, outlinePoint.id);
-  }, [currentContent, isEditMode, onSyncPairHeights, outlinePoint.id, sectionKey]);
+  }, [currentContent, isEditMode, offer?.id, onSyncPairHeights, outlinePoint.id, quiet.length, request?.kind, sectionKey]);
 
   return (
     <div
@@ -392,7 +413,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
           <span className="mr-2 opacity-60">{pointIndex + 1}.</span>
           {outlinePoint.text}
         </span>
-        {!readOnly && <div className="flex shrink-0 items-center gap-2">
+        {!readOnly && !offer && <div className="flex shrink-0 items-center gap-2">
           <Button
             className="inline-flex h-8 w-8 items-center justify-center !p-0"
             onClick={() => onSaveSermonPoint(outlinePoint.id, cellsOfThisPoint, sectionKey)}
@@ -400,7 +421,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
             sectionColor={isModified ? sectionColors : undefined}
             // Emptying the text is a legitimate edit — gating on "has content" left the
             // stored text impossible to remove.
-            disabled={Boolean(generatingIds[outlinePoint.id]) || (!isModified && isSaved)}
+            disabled={!isModified && isSaved}
             title={t("plan.save")}
           >
             <Save className="h-4 w-4" />
@@ -408,7 +429,9 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
         </div>}
       </h3>
 
-      <div className="space-y-3">
+      {offer ? <PlanPointOffer key={offer.id} pointId={outlinePoint.id} offer={offer} nodes={nodes} visible={generatedContent} format={formatCell}
+        unsaved={isModified} opened={texts.opened[outlinePoint.id] === offer.id} busy={busy} actions={texts.actions} subheadingClass={sectionToneClasses.text} />
+      : <div className="space-y-3">
         {nodes.map((node) => {
           const nodeContent = generatedContent[node.id] ?? "";
           const nodeSaved = savedTextByNodeId?.[node.id] ?? "";
@@ -429,7 +452,6 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
                   nodeId={node.id}
                   toolbarEnd={<PlanCellEditToggle editing takeFocus={switchedId === node.id} onToggle={() => toggleCell(node.id)} />}
                   value={nodeContent}
-                  editable={!generatingIds[node.id]}
                   valueBeforeUserAction={foreignValuesBeforeAction[node.id]}
                   valueIsUserAction={userActionValues[node.id] !== undefined && userActionValues[node.id] === nodeContent}
                   placeholder={noContentText}
@@ -457,8 +479,12 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
             </div>
           );
         })}
-      </div>
-      {!readOnly && <PlanMissingParts section={sectionKey} points={sectionPoints} point={outlinePoint} contentByNodeId={generatedContent} t={t} />}
+      </div>}
+      {request && <PlanPointRequest result={request} waiting={isWaiting} busy={busy}
+        onCheck={() => void texts.checkRequest(outlinePoint.id)} onResume={() => void texts.checkRequest(outlinePoint.id, true)}
+        onDismiss={() => texts.dismissRequest(outlinePoint.id)} />}
+      <PlanQuietOffers pointId={outlinePoint.id} offers={quiet} show={texts.actions.show} />
+      {!readOnly && !offer && <PlanMissingParts section={sectionKey} points={sectionPoints} point={outlinePoint} contentByNodeId={generatedContent} t={t} />}
     </div>
   );
 });
@@ -562,13 +588,12 @@ const PlanSectionBlock = ({
     generatingIds,
     onSwitchToStructure,
     readOnly,
-    onCopy,
     sermon,
   } = usePlanMainLayoutContext();
   const hasGeneratingPoints = Object.values(generatingIds).some(Boolean);
   // An old sermon keeps a section's text whole, outside the cards; on a copy it is shown here,
   // where the person reads (the assembled plan shows it by the same rule).
-  const legacyText = onCopy ? legacySectionText(sermon, sectionKey, readPlanText(sermon)) : "";
+  const legacyText = readOnly ? legacySectionText(sermon, sectionKey, readPlanText(sermon)) : "";
 
   // A section's header and its cards read as one group: 12px inside, 24px to the next section.
   return (
@@ -613,9 +638,8 @@ export interface PlanMainLayoutProps {
   setPlanStyle: (style: PlanStyle) => void;
   isLoading: boolean;
   generatingIds: Record<string, boolean>;
-  priorResultIds?: ReadonlySet<string>;
-  /** Points whose answer the screen waits for after a reload: the button spins, the cells stay open — it will be offered. */
-  waitingResultIds?: ReadonlySet<string>;
+  /** Texts of the points that are not in the plan, and requests for a text that have no answer. */
+  texts?: PlanPointTexts;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   introductionSectionRef: React.RefObject<HTMLDivElement | null>;
@@ -650,12 +674,6 @@ export interface PlanMainLayoutProps {
   onSwitchToStructure: () => void;
   /** A copy for reading (device storage silent): the plan is shown, nothing on it can be changed. */
   readOnly?: boolean;
-  /**
-   * Unsent text from last time is offered back and not yet answered: the plan is shown, and nothing on it writes
-   * until the person answers — typing into an offered card stored over the words on offer
-   * (BUG-20261028-typing-over-draft-offer).
-   */
-  held?: boolean;
 }
 
 export default function PlanMainLayout({
@@ -667,8 +685,7 @@ export default function PlanMainLayout({
   setPlanStyle,
   isLoading,
   generatingIds,
-  priorResultIds,
-  waitingResultIds,
+  texts = NO_TEXTS,
   aiBlocked,
   registerPairRef,
   introductionSectionRef,
@@ -695,9 +712,7 @@ export default function PlanMainLayout({
   setModifiedContent,
   onSwitchToStructure,
   readOnly = false,
-  held = false,
 }: PlanMainLayoutProps) {
-  const locked = readOnly || held;
   const introOutline = sermon.outline?.introduction;
   const mainOutline = sermon.outline?.main;
   const conclusionOutline = sermon.outline?.conclusion;
@@ -709,8 +724,7 @@ export default function PlanMainLayout({
     setPlanStyle,
     isLoading,
     generatingIds,
-    priorResultIds,
-    waitingResultIds,
+    texts,
     aiBlocked,
     registerPairRef,
     generatedContent,
@@ -733,8 +747,7 @@ export default function PlanMainLayout({
     setGeneratedContent,
     setModifiedContent,
     onSwitchToStructure,
-    readOnly: locked,
-    onCopy: readOnly,
+    readOnly,
   };
 
   return (
@@ -777,7 +790,7 @@ export default function PlanMainLayout({
             />
           </div>
 
-          {modalSermonPointId && !locked && (() => {
+          {modalSermonPointId && !readOnly && (() => {
             const outlinePoint = findSermonPointById(modalSermonPointId);
             if (!outlinePoint) return null;
             return (

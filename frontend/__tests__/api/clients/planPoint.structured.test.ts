@@ -11,7 +11,7 @@ const model = (jest.requireMock('@clients/structuredOutput') as { callWithStruct
 
 const answer = {
   places: [{ place: 'Ис 6:8', use: 'explained', words: 'вот я, пошли меня' }],
-  steps: [{ subPoint: null, thoughts: [1], text: 'Ис 6:8', names: ['Исаия идёт'] }],
+  steps: [{ subPoint: null, thoughts: [1], text: 'Ис 6:8', who: null, names: ['Исаия идёт'] }],
   lines: [{ sentence: '1.2', part: 'explanation', line: 'не спросил ни куда, ни надолго ли', weight: 'anchor' }],
 };
 const reply = (data: unknown) => ({ success: true, data, refusal: null, error: null });
@@ -32,7 +32,7 @@ describe('a plan point from the preacher\'s thoughts', () => {
     await expect(generatePlanPointContent(input(), 'user-1')).resolves.toEqual({ content: finished, success: true });
     expect(model.mock.calls[0][3]).toEqual(expect.objectContaining({
       userId: 'user-1', formatName: 'plan_point_main',
-      promptBlueprint: expect.objectContaining({ promptName: 'sermon.conspect.point', promptVersion: 'v15', expectedLanguage: 'ru' }),
+      promptBlueprint: expect.objectContaining({ promptName: 'sermon.conspect.point', promptVersion: 'v16', expectedLanguage: 'ru' }),
     }));
   });
 
@@ -128,7 +128,7 @@ describe('a point kept for another device', () => {
 
   it('names the Bible beside a place when the sermon itself is in another language, so the place opens where it was read', async () => {
     const thoughts = [{ content: 'Бог з’явився Соломонові вві сні в Ґів’оні (1Цар 3:5).' }];
-    model.mockResolvedValue(reply({ places: [{ place: '1Цар 3:5', use: 'explained', words: null }], steps: [{ subPoint: null, thoughts: [1], text: '1Цар 3:5', names: ['Бог з’явився'] }], lines: [] }));
+    model.mockResolvedValue(reply({ places: [{ place: '1Цар 3:5', use: 'explained', words: null }], steps: [{ subPoint: null, thoughts: [1], text: '1Цар 3:5', who: null, names: ['Бог з’явився'] }], lines: [] }));
     const { content } = await generatePlanPointContent(input({ thoughts, documentLanguage: 'ru' }));
     expect(content).toMatch(/^\*1Цар 3:5 \(Огієнко\): "/);
     expect(referencesInText(content, 'ru', 'ru')[0].reference).toEqual(expect.objectContaining({ book: '1 Kings', chapter: 3, fromVerse: 5, bible: 'ubio' }));

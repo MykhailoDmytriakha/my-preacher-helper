@@ -10,11 +10,9 @@ const point: SermonPoint = { id: "p", text: "Point", subPoints: [
 const answer = { content: "### Trust\n- about faith\n\n### Waiting\n- about hope" };
 
 describe("answerOnScreen", () => {
-  it("finds an answer by the cells it went into here, though the sub-points were swapped since", () => {
-    const swapped = { ...point, subPoints: [{ ...point.subPoints![0], position: 3 }, point.subPoints![1]] };
-    const applied = { p: "", a: "- about faith", b: "- about hope" };
-    expect(answerOnScreen(applied, "p", swapped, answer)).toBeUndefined();
-    expect(answerOnScreen(applied, "p", swapped, answer, applied)).toEqual(applied);
+  it("finds an answer laid out by the sub-points of the point", () => {
+    const laid = { p: "", a: "- about faith", b: "- about hope" };
+    expect(answerOnScreen(laid, "p", point, answer)).toEqual(laid);
   });
 
   it("finds an answer the previous version left whole in the point's own cell", () => {
@@ -27,21 +25,18 @@ describe("answerOnScreen", () => {
 });
 
 describe("carriedAnswer", () => {
-  const scope = Symbol("sermon");
   const item = (id: string): PlanInboxItem => ({ id, startedAtMs: 1, state: "ready", value: {
     sermonId: "s", mode: "thoughts", pointId: "p", style: "memory", openingKey: "a".repeat(64), contextKey: "b".repeat(64), ...answer,
   } });
   const cells = { p: "", a: "- about faith", b: "- about hope" };
 
-  it("closes a server answer by the cells it was applied into here", () => {
-    const applied = { id: "op", answer, cells, scope };
-    const swapped = { ...point, subPoints: [{ ...point.subPoints![0], position: 3 }, point.subPoints![1]] };
-    expect(carriedAnswer([item("op")], applied, scope, cells, "p", swapped)).toEqual({ id: "op", cells });
+  it("names the server answer whose words a save of the point carries", () => {
+    expect(carriedAnswer([item("op")], cells, "p", point)).toEqual({ id: "op", cells });
   });
 
-  it("does not take an answer applied for another sermon", () => {
-    const applied = { id: "op", answer, cells, scope: Symbol("other sermon") };
-    const swapped = { ...point, subPoints: [{ ...point.subPoints![0], position: 3 }, point.subPoints![1]] };
-    expect(carriedAnswer([], applied, scope, cells, "p", swapped)).toBeUndefined();
+  it("names none when the saved words are the person's own, or the answer is for another point", () => {
+    expect(carriedAnswer([item("op")], { ...cells, b: "- my own hope" }, "p", point)).toBeUndefined();
+    expect(carriedAnswer([item("op")], cells, "q", { ...point, id: "q" })).toBeUndefined();
+    expect(carriedAnswer(undefined, cells, "p", point)).toBeUndefined();
   });
 });

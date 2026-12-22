@@ -103,10 +103,11 @@ const PREPOSITION = /^(?:спустя|согласно|вопреки|благо
 /** Turns of speech that stand between words and say nothing of them. */
 const ASIDE = /(?<!\p{L})(?:все[- ](?:еще|ещё|же|таки)|всё[- ](?:еще|ещё|же|таки)|со своей стороны|в реальности|по сути|в сущности|в итоге|в конце концов|для этого|в это время|в тот момент|в такие моменты|в первую очередь|прежде всего|в частности|в целом|в жизни|зі свого боку|насамперед|по суті|зрештою|in the end|of course|after all|in fact)(?!\p{L})/giu;
 const JOINER = /^(?:и|а|но|да|или|либо|же|і|й|та|але|або|чи|and|but|or)$/u;
-const VERB = /(?:[гк]л[аои]|ш[её]л|шл[аои]|(?:нес|вез|пас|рос|лез)л[аои]|[еиуюая]т|[её]т|ть|ти|чь|[еиё]шь|[еиё]те|йте|[аеиоуыяё]л[аои]?|ло|[іиє]ть|[ую]ть|[ая]ть|[аеиіоуя]в|ємо|имо)(?:ся|сь)?$/u;
+const VERB = /[еи]мся$|(?:[гк]л[аои]|ш[её]л|шл[аои]|(?:нес|вез|пас|рос|лез)л[аои]|[еиуюая]т|[её]т|ть|ти|чь|[еиё]шь|[еиё]те|йте|[аеиоуыяё]л[аои]?|ло|[іиє]ть|[ую]ть|[ая]ть|[аеиіоуя]в|ємо|имо)(?:ся|сь)?$/u;
 /** How a thing is done: «неизбежно», «добровольно»; an adjective or a noun ends otherwise. */
-const ADVERB = /^(?!дело$|слово$|тело$|добро$|зло$|небо$|место$|право$|лицо$)\p{L}{3,}(?:но|ко|ло|во|ро|ски|ly)$/u;
+const ADVERB = /^(?!\p{L}+ств[оа]$|дело$|слово$|тело$|добро$|зло$|небо$|место$|право$|лицо$)\p{L}{3,}(?:но|ко|ло|во|ро|ски|ly)$/u;
 const INFINITIVE = /(?:ть|ти|чь)(?:ся|сь)?$/u;
+const SUCH = /^так(?:ой|ая|ое|ие|ого|ому|им|ую|их)$/u;
 const PREDICATE = /^(?:важно|нужно|надо|можно|нельзя|пора|должн\p{L}+|это|есть|важливо|треба|можна|слід|це|є|is|are|will|must|should|can|do|does)$/u;
 /** Nouns that end as verbs do: «ревность», «путь», «завет», «начало». */
 const NOUN = /сть$|^(?:путь|смерть|мать|печать|благодать|память|плоть|кровать|треть|четверть|(?:от|со|при)?вет|завет|обет|свет|цвет|предмет|дел[ао]?|сил[аы]?|тел[ао]?|начал[ао]|школ[аы]?|ангел[аы]?|апостол[аы]?|престол[аы]?|идол[аы]?|земли|мысли|стол|угол|пепел|орел|осел|посел|узел|смысл[аы]?)$/u;
@@ -122,6 +123,20 @@ function sameForm(a: string, b: string): boolean {
   while (same < Math.min(a.length, b.length) && a[same] === b[same]) same += 1;
   return same >= 3 && ENDING.test(a.slice(same)) && ENDING.test(b.slice(same));
 }
+
+/** «Дело Божье», «Своей Церкви», «Он»: a capital of reverence, not of a name. */
+const REVERED = /^(?:бож|отец|отц|сын|спасител|творе?ц|церк|слов|вс?[её]?вышн|син|рятівник|творець|father|son|saviour|savior|creator|church|word|almighty)/u;
+const WHOSE_WORDS = /^(?:словами|словом|words)$/u;
+/** A need of more than one thing. */
+const SEVERAL = /^(?:необходимы|нужны|важны|потребны|потрібні|необхідні|важливі)$/u;
+/** Of the names he leans on, the people: what one of them did was not done by another. */
+const PERSON = /^(?:павел|петр|иоанн|иаков|матфе|марк|лук|давид|соломон|моисе|исаи|иереми|петро|іван|матві|лука|paul|peter|john|david|moses)/u;
+export const isPerson = (word: string): boolean => PERSON.test(bare(word));
+/** Words with a capital that tell nothing of whom a step is about: he says them of any step. */
+export const isKnownName = (word: string): boolean => {
+  const key = bare(word);
+  return TRUSTED.test(key) || REVERED.test(key) || FILLER.test(key) || ITSELF.test(key) || OWN_WHO.test(key);
+};
 
 /** Fewer words than this are no statement of their own. */
 const LEAST_WORDS = 4;
@@ -222,6 +237,11 @@ function tiesIn(said: string, clauses: Clause[]): (Tie | null)[] {
 }
 
 const finite = ({ key }: Word): boolean => PREDICATE.test(key) || (looksVerb(key) && !INFINITIVE.test(key));
+/** «Пётр проявил милосердие», «Пётр, несмотря на страх, проявил…»: the first word of a sentence, when what it did follows. */
+export const subjectAhead = (sentence: string): string | null => {
+  const [, first, next] = /^[«"“(]*(\p{Lu}\p{Ll}+)(?:,[^,.;:!?]*,)?\s+(\p{L}+)/u.exec(sentence) ?? [];
+  return next && looksVerb(bare(next)) && !INFINITIVE.test(bare(next)) ? first : null;
+};
 /** A verb in the past tells what happened once: «когда Бог повелел строить скинию» is no condition. */
 const PAST = /[аеиоуыяё]л[аои]?(?:ся|сь)?$|[аеиіоуя]в(?:ся|сь)?$/u;
 
@@ -322,6 +342,9 @@ class Cutting {
     const along = actsAlong(clause);
     const hangs = along || clause.words.slice(0, 2).some(({ key }) => RELATIVE.test(key) || WHEN.test(key) || WHERE.test(key)) || (THAT.test(clause.words[0].key) && this.headed(at));
     if (at > 0 && hangs && this.cut(clause).length) return { why: clause.words[0].text, back: clause.words, hangs: clause };
+    // «…, утверждая, что помогли бы, если бы увидели»: a condition stands with the clause it was said of.
+    const head = this.clauses[at - 1];
+    if (/^(?:если|якщо|if)$/u.test(clause.words[0].key) && head?.part === clause.part && under(head) && !this.stays(head)) return { why: head.words[0].text, back: head.words };
     const beside = this.clauses.filter((other) => other !== clause && other.part === clause.part && other.words.some(finite));
     if (!along || !beside.length || beside.some(this.stays)) return null;
     const verb = beside.findLast((other) => this.clauses.indexOf(other) < at) ?? beside[0];
@@ -361,6 +384,10 @@ class Cutting {
     const bound = clause.words.findIndex((word) => this.kept.has(word) && looksVerb(word.key) && INFINITIVE.test(word.key));
     const hung = bound > 0 && !clause.words.slice(0, bound).some((word) => this.kept.has(word) && finite(word)) ? clause.words.slice(0, bound).findLast((word) => !this.kept.has(word) && finite(word)) : undefined;
     if (hung) return refuse(hung);
+    // «Бог желал видеть усердие» is not «желал усердие»; «именно такое сердце ищет Господь» is not «сердце ищет Господь».
+    const missed = clause.words.find((word, at) => !this.kept.has(word) && at > 0 && clause.words.slice(at + 1).some((other) => this.kept.has(other))
+      && ((INFINITIVE.test(word.key) && looksVerb(word.key) && this.kept.has(clause.words[at - 1]) && finite(clause.words[at - 1])) || (SUCH.test(word.key) && /^(?:именно|саме)$/u.test(clause.words[at - 1].key))));
+    if (missed) return refuse(missed);
     const middle = clause.words.find((word, at) => !this.kept.has(word) && finite(word) && clause.words.slice(0, at).some((other) => this.kept.has(other) && finite(other)) && clause.words.slice(at).some((other) => this.kept.has(other) && !other.idle));
     return middle ? refuse(middle) : null;
   }
@@ -441,6 +468,13 @@ class Cutting {
     const after = this.clauses[this.clauses.indexOf(clause) + 1];
     const waiting = clause.words[clause.words.length - 1];
     if (!this.kept.has(waiting) && WAITS.test(waiting.key) && this.stays(after) && this.kept.has(after.words[0])) return refuse(waiting);
+    // «нам необходимы усердие и долготерпение»: what is said of several is not said of the first alone.
+    const joined = clause.words.some((word) => this.kept.has(word) && SEVERAL.test(word.key))
+      ? clause.words.findIndex((word, at) => at > 0 && JOINER.test(word.key) && this.kept.has(clause.words[at - 1]) && clause.words[at + 1] && !this.kept.has(clause.words[at + 1])) : -1;
+    if (joined > 0) return refuse(clause.words[joined + 1]);
+    // «…откликаются словами» — whose?
+    const words = clause.words.findLastIndex((word) => this.kept.has(word));
+    if (words >= 0 && WHOSE_WORDS.test(clause.words[words].key) && clause.words[words + 1] && !clause.words[words + 1].idle) return refuse(clause.words[words + 1]);
     // «…и вошли в» — a preposition stands with its word.
     const hangs = clause.words.find((word, at) => this.kept.has(word) && PREPOSITION.test(word.key) && clause.words[at + 1] && !this.kept.has(clause.words[at + 1])
       && !clause.words.slice(at + 1).some((other) => this.kept.has(other) && !other.idle && !PREPOSITION.test(other.key)));
@@ -449,6 +483,11 @@ class Cutting {
     const lastKept = clause.words.findLastIndex((word) => this.kept.has(word));
     const rest = clause.words.slice(lastKept + 1);
     const whom = rest.findIndex((word) => joins(word) || PREPOSITION.test(word.key) || !word.idle);
+    // «Божье желание заключается в том, чтобы…», «мы фокусируемся на возвращении сына, но…» — a verb that stops before the
+    // words it announces, or before the other side of a contrast, has said nothing yet.
+    const openEnded = whom >= 0 && PREPOSITION.test(rest[whom].key) && finite(clause.words[lastKept])
+      && ((rest[whom + 1] && WAITS.test(rest[whom + 1].key) && rest.length === whom + 2) || (after && CONTRAST.test(after.words[0].key) && this.stays(after)));
+    if (openEnded) return { why: rest[whom].text, back: rest };
     if (whom >= 0 && (naming || finite(clause.words[lastKept])) && !joins(rest[whom]) && !PREPOSITION.test(rest[whom].key) && !ADVERB.test(rest[whom].key)) {
       const to = rest.findIndex((word, at) => at >= whom && !ADJECTIVE.test(word.key) && !word.idle);
       return { why: rest[whom].text, back: rest.slice(0, to < 0 ? rest.length : to + 1) };
@@ -579,6 +618,10 @@ function write(said: string, clauses: Clause[], kept: ReadonlySet<Word>, as: Rea
     // «Люди, которые, видя нужду, не ищут удобства» → «люди, которые не ищут удобства».
     const alone = clauses[home(left)].words;
     if (alone.length === 1 && (RELATIVE.test(left.key) || THAT.test(left.key) || JOINER.test(left.key))) return ' ';
+    // «…, но затем, раскаявшись, исполняет» → «…, но затем исполняет».
+    if (CONTRAST.test(alone[0].key) && alone.every(({ idle }) => idle)) return ' ';
+    // «После духовного события, например конференции, у нас возникает» → «После духовного события у нас возникает».
+    if (home(left) !== home(right) && PREPOSITION.test((alone.find((word) => own.includes(word)) ?? left).key) && !alone.some(finite) && !JOINER.test(right.key) && clauses[home(left)].sentence === clauses[home(right)].sentence && /^,?$/u.test(clauses[home(left)].mark)) return ' ';
     const { closes, opens } = marksOf(gap);
     const [from, to] = [clauses[home(left)], clauses[home(right)]];
     const closing = clauses.filter(({ sentence }) => sentence === from.sentence).pop();
@@ -666,8 +709,15 @@ function toldIn(name: string): string | null {
 
 /** The longest a name may be; past it, it is a line. */
 export const NAME_WORDS = { least: 2, most: 7 };
+/** «Бог желал видеть не вынужденное исполнение, а искреннее усердие» says that He wished to see zeal: what is denied may go, with its «а». */
+const withoutDenied = (said: string): string => said.replace(/(\p{L}+)\sне (?!только|лишь|просто)(\p{L}+)[^,.;:!?—–]*, а (?=\p{L})/iu,
+  (whole, verb: string, denied: string) => (looksVerb(bare(verb)) && !looksVerb(bare(denied)) ? `${verb} ` : whole));
 /** A name made of his words, or null when it is not. One that stops short is completed as a line is, while it stays a name. */
 export function nameFrom(said: string, given: string, most = NAME_WORDS.most, scripture = false): string | null {
+  const affirmed = withoutDenied(said);
+  return namedBy(said, given, most, scripture) ?? (affirmed === said ? null : namedBy(affirmed, given, most, scripture));
+}
+function namedBy(said: string, given: string, most: number, scripture: boolean): string | null {
   const clauses = clausesIn(said);
   const bonds = bondsIn(said, clauses);
   const { pairs, alien } = match(clauses, given.replace(LEADS, ''), true);
@@ -725,6 +775,19 @@ function glance(clauses: Clause[], bonds: Bonds, kept: ReadonlySet<Word>): Reado
   return kept;
 }
 
+/** «Напоминает ситуацию в транспорте» — what does? The «это» or «он» right before the verb stands with it. */
+const SUBJECT = /^(?:это|он|она|оно|они|це|він|вона|воно|вони|this|it|he|she|they)$/u;
+function withSubject(clauses: Clause[], kept: Set<Word>): Set<Word> {
+  for (const { words } of clauses) {
+    const first = words.findIndex((word) => kept.has(word));
+    if (first > 0 && finite(words[first]) && SUBJECT.test(words[first - 1].key)) kept.add(words[first - 1]);
+  }
+  return kept;
+}
+
+/** Words that carry nothing of their own: what joins, points or stands for another word. */
+export const isIdle = (word: string): boolean => { const key = bare(word); return key.length < 3 || [FILLER, JOINER, PREPOSITION, OWN_WHO, ITSELF].some((kind) => kind.test(key)); };
+
 export type Cut = { text: string; /** What had to be put back into the cue, first things first; empty when it stood as it came. */ back: string[] };
 /** How much of a cue must be his for it to point at anything. */
 const POINTS_SHARE = 0.5;
@@ -760,7 +823,7 @@ export function cutLine(said: string, cue: string, half = false): Cut {
       if (kept.size > GLANCE_WORDS && without.size >= LEAST_WORDS && !new Cutting(clauses, bonds, without).refusal()) words.forEach((word) => kept.delete(word));
     }
     // Beside words that were put back a changed ending would not agree: then all of it is in his letters.
-    if (!refusal) return { text: write(said, clauses, joinedWell(clauses, bonds, glance(clauses, bonds, kept), half), back.length ? new Map() : as), back };
+    if (!refusal) return { text: write(said, clauses, withSubject(clauses, joinedWell(clauses, bonds, glance(clauses, bonds, kept), half)), back.length ? new Map() : as), back };
     const size = kept.size;
     refusal.back.forEach((word) => kept.add(word));
     if (kept.size === size) break;

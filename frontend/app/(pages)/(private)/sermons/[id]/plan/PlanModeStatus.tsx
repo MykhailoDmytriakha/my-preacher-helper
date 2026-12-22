@@ -4,19 +4,15 @@ import { DocumentFieldHistory } from '@/components/ui/DocumentFieldHistory';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { isSermonPlanMode, readSermonOutlineReview, sermonSketchRecovery, useDataEngine, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { PAGE_SIDE } from '@/utils/phoneWidth';
-import { liveNodeIds } from '@/utils/planText';
 import { useTranslation } from '@locales/useTranslation';
 
 import { usePlanWriter } from './planWriter';
 
-import type { PlanOrphanCell } from './planDraftTypes';
 import type { useDataDocument } from '@/data-engine/react.client';
-import type { Sermon } from '@/models/models';
 
 type SermonDocument = ReturnType<typeof useDataDocument>;
 
-export function usePlanRecovery(document: SermonDocument, outline: Sermon['outline']) {
-  const live = liveNodeIds(outline);
+export function usePlanRecovery(document: SermonDocument) {
   const phase = document.status?.phase;
   const canRecover = !document.readOnly && Boolean(document.state?.durable && phase === 'saved');
   const recovery = useRecoveryDiscovery({
@@ -27,36 +23,22 @@ export function usePlanRecovery(document: SermonDocument, outline: Sermon['outli
       source.record.checkpoint.planCellDrafts || sermonSketchRecovery(source.record) !== undefined),
     recover: document.recover,
   });
-  const orphaned: PlanOrphanCell[] = [];
-  const offers = recovery.choices.flatMap(source => {
-    const cells = Object.entries(source.record.checkpoint.planCellDrafts ?? {});
-    const [first] = cells;
-    if (!first) return [];
-    const [nodeId, cell] = first;
-    const discard = async () => {
-      try { await document.discardRecovery(source); }
-      finally { await recovery.refresh(); }
-    };
-    if (source.record.planCellAlternative && cells.length === 1 && !live.has(nodeId)) {
-      orphaned.push({ id: nodeId, text: cell.text, copyKey: JSON.stringify([source.id, source.record.recoveryVersion]),
-        discard });
-      return [];
-    }
-    const version = source.record.recoveryVersion;
-    return [{ id: JSON.stringify([source.id, version]),
-      cells: Object.fromEntries(cells.map(([id, copy]) => [id, copy.text])),
-      restore: async () => {
-        await document.recover(source.id, source.discardRecord ?? source.record);
-        await recovery.refresh();
-      },
-      discard }];
+  /** Every kept draft of the plan's text, whole: which point each cell belongs to is the screen's matter (`usePlanDraftSources`). */
+  const drafts = recovery.choices.flatMap(source => {
+    const cells = source.record.checkpoint.planCellDrafts;
+    if (!cells || !Object.keys(cells).length) return [];
+    return [{ id: JSON.stringify([source.id, source.record.recoveryVersion]), cells, sketch: sermonSketchRecovery(source.record) !== undefined,
+      discard: async () => {
+        try { await document.discardRecovery(source); }
+        finally { await recovery.refresh(); }
+      } }];
   });
   const retainOrphan = async (nodeId: string, text: string) => {
     if (!await document.retainPlanCellAlternative(nodeId, text)) return false;
     await recovery.refresh();
     return true;
   };
-  return { ...recovery, canRecover, offers, orphaned, retainOrphan };
+  return { ...recovery, canRecover, drafts, retainOrphan };
 }
 
 export type PlanRecovery = ReturnType<typeof usePlanRecovery>;

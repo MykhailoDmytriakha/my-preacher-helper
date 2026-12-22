@@ -35,6 +35,11 @@ describe("usePlanActions", () => {
   const mockPlanWriter: PlanWriter = {
     savePlanText: mockSavePlanText,
     stagePlanText: jest.fn().mockResolvedValue(undefined),
+    // The engine's save of a taken text: it lays every cell it was given, says which, and the server confirms them.
+    applyPlanProposal: jest.fn((cells: Record<string, string>, _before: Record<string, string>, show?: (published: Record<string, string>) => void) => {
+      show?.(cells);
+      return Promise.resolve(true);
+    }),
     savePlanMode: jest.fn().mockResolvedValue(undefined),
     initializePlanMode: jest.fn().mockResolvedValue(undefined),
     preparePlanMode: jest.fn(() => async () => undefined),
@@ -181,15 +186,15 @@ describe("usePlanActions", () => {
     original.unmount();
     await act(async () => { finish({ content: "Words generated after departure" }); await request; });
     const reopened = open();
-    await waitFor(() => expect(reopened.result.current.recoveredResults?.p1).toMatchObject({
-      content: "Words generated after departure",
-    }));
+    await waitFor(() => expect(reopened.result.current.answerOffers).toMatchObject([
+      { pointId: "p1", kind: "ai", cells: { p1: "Words generated after departure" } },
+    ]));
     expect(onGenerated).not.toHaveBeenCalled();
     expect(mockGeneratePlanPointContent).toHaveBeenCalledTimes(1);
     reopened.unmount();
   });
 
-  it('retires the original local result when the recovered card carries server information', () => {
+  it('retires the original local result when the offered answer carries server information', () => {
     const key = planPointResultKey(sermon.userId, sermon.id, 'p1');
     const ready = { id: 'matched-operation', kind: 'ready', style: 'memory', content: 'Stored model words' } as const;
     retainPlanPointResult(key, ready);
@@ -203,7 +208,7 @@ describe("usePlanActions", () => {
     expect(readPlanPointResult(key)).toBeUndefined();
   });
 
-  it('keeps the newer words when an originating browser reopens its local ready result', async () => {
+  it('does not call an answer the latest when the words it was asked from have changed since', async () => {
     const digest = (value: string) => createHash('sha256').update(value).digest('hex');
     const previousSubtle = Object.getOwnPropertyDescriptor(globalThis.crypto, 'subtle');
     Object.defineProperty(globalThis.crypto, 'subtle', {
@@ -213,25 +218,29 @@ describe("usePlanActions", () => {
     // jsdom has no TextEncoder: without one no fingerprint is taken, and "changed" would be reported for any words.
     const previousEncoder = globalThis.TextEncoder;
     globalThis.TextEncoder = NodeTextEncoder as unknown as typeof TextEncoder;
-    try {
-      const ready = {
+    const openOver = (words: string, thoughts = sermon.thoughts) => {
+      localStorage.clear();
+      retainPlanPointResult(planPointResultKey(sermon.userId, sermon.id, 'p1'), {
         id: 'same-browser-attempt', kind: 'ready', style: 'memory', content: 'Stored model words',
         openingKey: digest(serializeContent({ p1: 'The words sent to the model' })),
         contextKey: digest(notePlanContextKey(sermon, 'p1')),
-      } as const;
-      retainPlanPointResult(planPointResultKey(sermon.userId, sermon.id, 'p1'), ready);
-      const onGenerated = jest.fn();
-      const { setGeneratingIds } = createGeneratingIdsHarness();
-      const view = renderHook(() => usePlanActions({
-        sermon, planStyle: 'memory', outlineLookup, generatedContent: { p1: 'My newer words' },
-        t, setGeneratingIds, onGenerated, onSaved: jest.fn(),
-      }));
-      await waitFor(() => expect(view.result.current.recoveredResults?.p1).toMatchObject({ basisCheck: 'changed' }));
-      await act(async () => {
-        await view.result.current.applyPointResult('p1', view.result.current.recoveredResults.p1);
       });
-      expect(mockPlanWriter.stagePlanText).not.toHaveBeenCalled();
-      expect(onGenerated).not.toHaveBeenCalled();
+      return renderHook(() => usePlanActions({
+        sermon: { ...sermon, thoughts }, planStyle: 'memory', outlineLookup, generatedContent: { p1: words },
+        t, setGeneratingIds: createGeneratingIdsHarness().setGeneratingIds, onGenerated: jest.fn(), onSaved: jest.fn(),
+      }));
+    };
+    try {
+      const changed = openOver('My newer words');
+      await waitFor(() => expect(changed.result.current.answerOffers).toMatchObject([{ latest: false, outdated: false }]));
+      changed.unmount();
+      const standing = openOver('The words sent to the model');
+      await waitFor(() => expect(standing.result.current.answerOffers).toMatchObject([{ latest: true, outdated: false }]));
+      standing.unmount();
+      // A thought added since: the answer is still the later text, made from less than there is now.
+      const outdated = openOver('The words sent to the model', [...sermon.thoughts,
+        { id: 'th9', text: 'A thought added later', tags: [], date: '2026-02-28', outlinePointId: 'p1' }]);
+      await waitFor(() => expect(outdated.result.current.answerOffers).toMatchObject([{ latest: true, outdated: true }]));
     } finally {
       if (previousSubtle) Object.defineProperty(globalThis.crypto, 'subtle', previousSubtle);
       else Reflect.deleteProperty(globalThis.crypto, 'subtle');
@@ -256,16 +265,14 @@ describe("usePlanActions", () => {
     // (BUG-20261221-plan-result-left-running-asks-to-check-by-hand).
     mockGeneratePlanPointContent.mockResolvedValueOnce({ content: "The original generated answer" });
     const reopened = open("narrative");
-    await waitFor(() => expect(reopened.result.current.recoveredResults.p1?.kind).toBe("ready"));
+    await waitFor(() => expect(reopened.result.current.answerOffers).toHaveLength(1));
 
     expect(mockGeneratePlanPointContent).toHaveBeenCalledTimes(2);
     expect(mockGeneratePlanPointContent).toHaveBeenLastCalledWith(
       { sermonId: sermon.id, outlinePointId: "p1", style: "memory" },
       { ...originalOptions, recoverOnly: true },
     );
-    expect(reopened.result.current.recoveredResults.p1).toMatchObject({
-      kind: "ready", content: "The original generated answer",
-    });
+    expect(reopened.result.current.answerOffers).toMatchObject([{ pointId: "p1", cells: { p1: "The original generated answer" } }]);
     expect(onGenerated).not.toHaveBeenCalled();
   });
 
@@ -288,13 +295,15 @@ describe("usePlanActions", () => {
       code: "ai-result-not-started",
     }));
     const reopened = open({ ...outlineLookup, byPointId: { p2: outlineLookup.byPointId.p2 } });
-    await waitFor(() => expect(reopened.result.current.recoveredResults.p1).toMatchObject({ kind: "pending", receiptMissing: true }));
+    await waitFor(() => expect(reopened.result.current.unfinishedResults.p1).toMatchObject({ kind: "pending", receiptMissing: true }));
 
     await act(async () => { finish({ content: "Answer for the removed point" }); await request; });
-    const proposal = reopened.result.current.recoveredResults.p1;
-    expect(proposal).toMatchObject({ kind: "ready", content: "Answer for the removed point" });
-    await act(async () => { await reopened.result.current.applyPointResult("p1", proposal); });
+    // No point to stand in: the words are only shown to copy or to let go.
+    expect(reopened.result.current.answerOffers).toEqual([]);
+    expect(reopened.result.current.detachedAnswers).toMatchObject([{ id: "p1", text: "Answer for the removed point" }]);
     expect(onGenerated).not.toHaveBeenCalled();
+    await act(async () => { await reopened.result.current.detachedAnswers[0].discard?.(); });
+    expect(reopened.result.current.detachedAnswers).toEqual([]);
   });
 
   it("resumes an unregistered generation using its original operation ID", async () => {
@@ -318,7 +327,7 @@ describe("usePlanActions", () => {
       { sermonId: sermon.id, outlinePointId: "p1", style: "memory" },
       { ...originalOptions, recoverOnly: false },
     );
-    expect(result.current.recoveredResults.p1).toMatchObject({ kind: "ready", content: "The continued generation" });
+    expect(result.current.answerOffers).toMatchObject([{ pointId: "p1", cells: { p1: "The continued generation" }, latest: true }]);
     expect(onGenerated).not.toHaveBeenCalled();
   });
 
@@ -341,12 +350,12 @@ describe("usePlanActions", () => {
     }
   });
 
-  it.each(["edit", "edit and undo", "other point", "other sermon"])("checks %s before applying a delayed generation", async change => {
+  it.each(["edit", "edit and undo", "other point", "other sermon"])("checks %s before filling an empty point with a delayed answer", async change => {
     let finish!: (value: { content: string }) => void;
     mockGeneratePlanPointContent.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     const { setGeneratingIds } = createGeneratingIdsHarness();
     const onGenerated = jest.fn(), onSaved = jest.fn();
-    const initial = { currentSermon: sermon, generatedContent: { p1: "Opening", p2: "Other" }, authoringVersion: 0 };
+    const initial = { currentSermon: sermon, generatedContent: { p1: "", p2: "Other" }, authoringVersion: 0 };
     const { result, rerender } = rtlRenderHook(({ currentSermon, generatedContent, authoringVersion }) => usePlanActions({
       sermon: currentSermon, planStyle: "memory", outlineLookup, generatedContent,
       cellAuthoringVersion: (id: string) => id === "p1" ? authoringVersion : 0,
@@ -355,15 +364,19 @@ describe("usePlanActions", () => {
     let request!: Promise<void>;
     act(() => { request = result.current.generateSermonPointContent("p1"); });
     rerender({ currentSermon: change === "other sermon" ? { ...sermon, id: "different" } : sermon,
-      generatedContent: { p1: change === "edit" ? "New manual words" : "Opening", p2: change === "other point" ? "Other edited" : "Other" },
+      generatedContent: { p1: change === "edit" ? "New manual words" : "", p2: change === "other point" ? "Other edited" : "Other" },
       authoringVersion: change === "edit" || change === "edit and undo" ? 1 : 0 });
     await act(async () => { finish({ content: "Late generated words" }); await request; });
     if (change === "other point") {
       expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells: { p1: "Late generated words" }, section: "introduction" });
     } else {
       expect(onGenerated).not.toHaveBeenCalled();
-      expect(mockToast.success).not.toHaveBeenCalled();
-      if (change !== "other sermon") expect(mockToast.info).toHaveBeenCalledWith("plan.generationTextChanged");
+      expect(mockPlanWriter.applyPlanProposal).not.toHaveBeenCalled();
+      if (change === "other sermon") expect(mockToast.success).not.toHaveBeenCalled();
+      else {
+        expect(mockToast.success).toHaveBeenCalledWith("plan.offer.ready");
+        expect(result.current.answerOffers).toMatchObject([{ pointId: "p1", cells: { p1: "Late generated words" } }]);
+      }
     }
   });
 
