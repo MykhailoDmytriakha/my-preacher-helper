@@ -1,3 +1,4 @@
+import { seated } from './seated';
 import { shortNounFormsOf } from './shortNounForms';
 import { familyMatcher } from './wordFamilies';
 import { lexemeIdOf, lexicalIdsOf } from './wordFormLexicon';
@@ -119,29 +120,6 @@ function closeMatchers(index: BibleSearchIndex, word: VerseWord, language: Searc
   return found;
 }
 
-/**
- * The words seated in the verse, each at a place of its own: one «Бог» is not both «Бог» and «Божию» (Codex review, 2026-12-19: it
- * was, and the pair found every verse with one of them). `ranks[word][place]` — what the place is for the word, -1 — nothing. The
- * nearest places are given out first; `rank` — what the seats are worth together, less is nearer.
- */
-function seated(ranks: readonly Int8Array[]): { together: number; rank: number } {
-  const holder = new Map<number, number>();
-  const sitting = new Set<number>();
-  let rank = 0;
-  for (let reach = SAME; reach < OTHER; reach += 1) {
-    const seat = (word: number, tried: Set<number>): boolean => ranks[word].some((at, place) => {
-      if (at < 0 || at > reach || tried.has(place)) return false;
-      tried.add(place);
-      const other = holder.get(place);
-      if (other !== undefined && !seat(other, tried)) return false;
-      holder.set(place, word);
-      return true;
-    });
-    for (let word = 0; word < ranks.length; word += 1) if (!sitting.has(word) && seat(word, new Set())) { sitting.add(word); rank += reach; }
-  }
-  return sitting.size ? { together: sitting.size, rank } : { together: 0, rank: OTHER };
-}
-
 /** The verses the words find, and how near each is. */
 export function searchVerseWords(index: BibleSearchIndex, { words, language, closeTaken }: VerseWordsSearch): VerseWordsAnswer {
   const known: Known[] = words.map((word) => {
@@ -183,7 +161,7 @@ export function searchVerseWords(index: BibleSearchIndex, { words, language, clo
       }
       return places;
     });
-    if (stands) hits.push({ ...hit, key, own, ...seated(ranks) });
+    if (stands) hits.push({ ...hit, key, own, ...seated(ranks, OTHER) });
   }
   let nearest: WordsHit[] | undefined;
   return {

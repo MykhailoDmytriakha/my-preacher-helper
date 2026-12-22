@@ -36,6 +36,17 @@ const answer = (line: string, asWords = false) => {
 const places = (line: string) => answer(line).hits.map((hit) => `${hit.book} ${hit.chapter}:${hit.verse}`);
 
 describe('search over the Synodal text', () => {
+  it('requires separate places for two related words in the typed search', () => {
+    const hits = places('Бог Божию');
+    expect(hits.includes('Genesis 1:1')).toBe(false);
+    expect(hits).toContain('Genesis 1:27');
+  });
+
+  it('can move a broad match to leave the only exact place for another word', () => {
+    expect(places('Быт бо* б_г').includes('Genesis 1:1')).toBe(false);
+    expect(places('Быт бо* б_г')).toContain('Genesis 1:27');
+  });
+
   it('finds the missing verbal noun forms of a read family', () => {
     const numbers = answer('ревностен').hits.filter(hit => hit.book === 'Numbers' && hit.chapter === 5);
     expect(answer('ревнования').matchers[0].test('ревностен')).toBe(true);
@@ -274,10 +285,12 @@ describe('search over the Synodal text', () => {
   });
 
   // Codex review, 2026-10-27: a second word that is itself searched hid the kin of the first from their line («Однокоренные:  · 4»).
-  it('names the kin of each word: in «Прит свет светильник» «светильник» stands for «свет» too', () => {
+  it('requires another place for «свет» beside «светильник» even in the related group', () => {
     const both = answer('Прит свет светильник');
     expect(both.kin?.own).toBe(2);
-    expect(both.kin?.forms).toContain('светильник');
+    expect(both.hits.filter(hit => hit.text.toLowerCase().includes('светильник')).map(hit => hit.chapter))
+      .toEqual([6, 13]); // 20:20, 20:27, 24:20 and 31:18 have only the lamp.
+    expect(both.kin?.forms).toEqual(expect.arrayContaining(['светило', 'светлеет']));
   });
 
   it('a book whose name is an everyday word is no second book: «Прит плач» searches «плач» in Proverbs', () => {
