@@ -1,5 +1,5 @@
 import { Key, Lightbulb, List, Save } from "lucide-react";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 
 import { PlanStyle } from "@/api/clients/openAI.client";
 import { SwitchViewIcon } from "@/components/Icons";
@@ -120,11 +120,13 @@ export type PlanPointTexts = {
   waiting: Readonly<Record<string, boolean>>;
   checkRequest: (pointId: string, resume?: boolean) => Promise<void>;
   dismissRequest: (pointId: string) => void;
+  /** Measures the pair of cards of the point anew, shorter ones too. */
+  refit: (pointId: string) => void;
 };
 const NO_TEXTS: PlanPointTexts = {
   offers: {}, opened: {}, requests: {}, waiting: {},
   actions: { take: async () => undefined, keep: () => undefined, show: () => undefined },
-  checkRequest: async () => undefined, dismissRequest: () => undefined,
+  checkRequest: async () => undefined, dismissRequest: () => undefined, refit: () => undefined,
 };
 
 interface PlanMainLayoutContextValue {
@@ -400,7 +402,16 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
 
   useEffect(() => {
     onSyncPairHeights(sectionKey, outlinePoint.id);
-  }, [currentContent, isEditMode, offer?.id, onSyncPairHeights, outlinePoint.id, quiet.length, request?.kind, sectionKey]);
+  }, [currentContent, isEditMode, onSyncPairHeights, outlinePoint.id, quiet.length, request?.kind, sectionKey]);
+  // A comparison is taller than either text: when it comes or goes the pair is measured from nothing, not only raised.
+  const { refit } = texts;
+  const offerId = offer?.id;
+  const measuredFor = useRef(offerId);
+  useEffect(() => {
+    if (measuredFor.current === offerId) return;
+    measuredFor.current = offerId;
+    refit(outlinePoint.id);
+  }, [offerId, outlinePoint.id, refit]);
 
   return (
     <div
@@ -430,7 +441,8 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
       </h3>
 
       {offer ? <PlanPointOffer key={offer.id} pointId={outlinePoint.id} offer={offer} nodes={nodes} visible={generatedContent} format={formatCell}
-        unsaved={isModified} opened={texts.opened[outlinePoint.id] === offer.id} busy={busy} actions={texts.actions} subheadingClass={sectionToneClasses.text} />
+        unsaved={isModified} opened={texts.opened[outlinePoint.id] === offer.id} busy={busy} actions={texts.actions}
+        onResize={() => refit(outlinePoint.id)} subheadingClass={sectionToneClasses.text} />
       : <div className="space-y-3">
         {nodes.map((node) => {
           const nodeContent = generatedContent[node.id] ?? "";

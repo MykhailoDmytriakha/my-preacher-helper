@@ -7,7 +7,7 @@ import { Sermon, SermonPoint } from "@/models/models";
 import { isOfflineQueuedError, isStaleWriteError } from "@/services/conflictSafeUpdate.client";
 import { planTextConflictValues } from "@/services/sermons.client";
 import { isUsageCapReachedError } from "@/services/usageLimits";
-import { AI_RESULT_CONFLICT, AI_RESULT_NOT_STARTED, AI_RESULT_UNAVAILABLE } from '@/utils/aiResultOperation';
+import { AI_RESULT_CONFLICT, AI_RESULT_NOT_STARTED, AI_RESULT_PENDING, AI_RESULT_UNAVAILABLE } from '@/utils/aiResultOperation';
 import { ranOutOfTime } from "@/utils/aiTimeFailure";
 import { serializeContent } from '@/utils/contentFingerprint';
 import { debugLog } from "@/utils/debugMode";
@@ -143,6 +143,11 @@ export default function usePlanActions({
   const [liveAttempts, setLiveAttempts] = useState<ReadonlySet<string>>(() => new Set());
   /** Every request this screen sent: one it lost is asked for again a turn later, not the moment it was lost. */
   const sentHere = useRef(new Set<string>());
+  /**
+   * Requests the server said were not finished while this screen was open: what comes to them comes before his eyes. A record
+   * of this device that says `pending` proves nothing — the answer may have been ready for days when he comes back.
+   */
+  const awaitedHere = useRef(new Set<string>());
   const ownerId = sermon?.userId;
   const sermonId = sermon?.id;
   const inbox = usePlanResultInbox(ownerId, sermonId, 'thoughts', () => ownerId && sermonId
@@ -373,6 +378,10 @@ export default function usePlanActions({
   const localResults = results?.scope === scope ? Object.fromEntries(
     Object.entries(results.points).filter(([, item]) => !closedInbox?.has(item.id))) : {};
   const { answers, unfinished: allUnfinished, pending: inboxPending } = usePlanAnswers(inbox.items, localResults, sermon, generatedContent);
+  const writtenNow = JSON.stringify(Object.values(inboxPending).map(({ id }) => id));
+  useEffect(() => {
+    for (const id of JSON.parse(writtenNow) as string[]) awaitedHere.current.add(id);
+  }, [writtenNow]);
   // A request this screen awaits is not left over: its button says that it runs.
   const unfinishedResults = Object.fromEntries(Object.entries(allUnfinished).filter(([, result]) =>
     !(result.kind === 'pending' && liveAttempts.has(result.id))));
@@ -411,7 +420,9 @@ export default function usePlanActions({
       retainPlanPointResult(key, { ...attempt, kind: 'ready', ...answer }, attempt);
       if (mounted.current && currentGeneration.current.scope === scope) await onAiSuccess?.();
     } catch (error) {
-      if ((error as { code?: string } | null)?.code === AI_RESULT_NOT_STARTED) {
+      const code = (error as { code?: string } | null)?.code;
+      if (code === AI_RESULT_PENDING || code === AI_RESULT_NOT_STARTED) awaitedHere.current.add(attempt.id);
+      if (code === AI_RESULT_NOT_STARTED) {
         retainPlanPointResult(key, { ...attempt, receiptMissing: true }, attempt);
       } else if (definitiveGenerationFailure(error)) {
         retainPlanPointResult(key, { ...attempt, kind: 'failed', message: 'errors.failedToGenerateContent' }, attempt);
@@ -474,6 +485,7 @@ export default function usePlanActions({
       const asked = answer.startedAtMs === undefined ? undefined : { earliestMs: answer.startedAtMs, latestMs: answer.startedAtMs };
       answerOffers.push({ id: answer.id, pointId, kind: 'ai', cells,
         latest: sentHere.current.has(answer.id) || answer.origin?.opening === true,
+        fresh: sentHere.current.has(answer.id) || awaitedHere.current.has(answer.id),
         ...(asked && { times: Object.fromEntries(Object.keys(cells).map((id) => [id, asked])) }),
         outdated: answer.origin?.context === false, retire: () => retireAnswers(pointId, known) });
     }

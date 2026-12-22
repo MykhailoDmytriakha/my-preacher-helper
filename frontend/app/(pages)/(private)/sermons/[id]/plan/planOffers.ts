@@ -26,6 +26,8 @@ export type PlanOfferSource = {
   cells: Cells;
   /** Known to be the latest of all: asked for over the very words that still stand. */
   latest?: boolean;
+  /** It came to a screen that was waiting for it, and did not lie there when the person came in. */
+  fresh?: boolean;
   /** What a cell held when its words were begun, where that is known for certain. */
   openings?: Cells;
   /** When the words of a cell were made. */
@@ -44,6 +46,8 @@ export type PlanOffer = {
   order: PlanOfferOrder;
   /** Only the cells that would change. */
   cells: Cells;
+  /** He has just asked for it: it stands as a text, and the comparison waits until he wants it. */
+  fresh: boolean;
   outdated: boolean;
   retire: () => void;
 };
@@ -87,7 +91,7 @@ function place(source: PlanOfferSource, text: PointText): Placed[] {
   const changed = Object.keys(source.cells).filter((id) => !readsTheSame(textOf(text.visible, id), source.cells[id]));
   const offer = (order: PlanOfferOrder, ids: string[]): Placed[] => ids.length ? [{
     id: JSON.stringify([...ids].sort().map((id) => [id, planReading(source.cells[id])])),
-    kind: source.kind, order, outdated: Boolean(source.outdated),
+    kind: source.kind, order, fresh: Boolean(source.fresh), outdated: Boolean(source.outdated),
     at: Math.max(...ids.map((id) => source.times?.[id]?.latestMs ?? 0)),
     cells: Object.fromEntries(ids.map((id) => [id, source.cells[id]])),
     retire: () => source.retire(source.kind === 'ai' ? Object.keys(source.cells) : ids),
@@ -110,6 +114,7 @@ export function arrangePointOffers(sources: readonly PlanOfferSource[], text: Po
       // he declines the very words he sees.
       kind: same.kind === 'ai' ? 'ai' : offer.kind,
       order: RANK[offer.order] < RANK[same.order] ? offer.order : same.order,
+      fresh: same.fresh || offer.fresh,
       outdated: same.outdated || offer.outdated,
       at: Math.max(same.at, offer.at),
       retire: () => { same.retire(); offer.retire(); },

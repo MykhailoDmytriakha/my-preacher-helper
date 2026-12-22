@@ -655,7 +655,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
   });
   const pointTexts: PlanPointTexts = {
     offers: pointOffers, opened: openedOffers, requests: unfinishedResults, waiting: waitingPointIds,
-    checkRequest: recoverPointResult, dismissRequest: dismissFailure,
+    checkRequest: recoverPointResult, dismissRequest: dismissFailure, refit: syncPairHeightsByPointId,
     actions: {
       take: async (outlinePointId, offer) => {
         if (!await takeText(outlinePointId, offer.cells, "plan.pointSaved")) return;

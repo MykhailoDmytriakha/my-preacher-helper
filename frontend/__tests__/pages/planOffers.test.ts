@@ -46,10 +46,10 @@ describe('time decides', () => {
 describe('the same words are one text', () => {
   /** His case: the answer of the AI lay on the device as an unsaved draft and on the server as an answer nobody took. */
   it('merges the answer of the AI with the draft it became, and one press answers for both', () => {
-    const answer = source({ id: 'ai', kind: 'ai', cells: { p: '**Example:** he waits' }, latest: true });
+    const answer = source({ id: 'ai', kind: 'ai', cells: { p: '**Example:** he waits' }, latest: true, fresh: true });
     const draft = source({ id: 'draft', cells: { p: '**Example:**\n\n- he waits' }, times: { p: at(200) } });
     const { shown, quiet } = arrangePointOffers([draft, answer], text());
-    expect(shown).toMatchObject({ kind: 'ai', order: 'later' });
+    expect(shown).toMatchObject({ kind: 'ai', order: 'later', fresh: true });
     expect(quiet).toEqual([]);
     shown?.retire();
     expect(answer.retire).toHaveBeenCalledWith(['p']);

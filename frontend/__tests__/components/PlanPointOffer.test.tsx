@@ -13,7 +13,7 @@ const nodes: PlanNode[] = [
   { id: 'a', heading: 'First step', label: '1.1', kind: 'subPoint' },
   { id: 'b', heading: 'Second step', label: '1.2', kind: 'subPoint' },
 ];
-const offer = (over: Partial<PlanOffer> = {}): PlanOffer => ({ id: 'one', kind: 'ai', order: 'later', cells: { p: 'New words' }, outdated: false, retire: jest.fn(), ...over });
+const offer = (over: Partial<PlanOffer> = {}): PlanOffer => ({ id: 'one', kind: 'ai', order: 'later', cells: { p: 'New words' }, fresh: false, outdated: false, retire: jest.fn(), ...over });
 const actions = (): jest.Mocked<PlanOfferActions> => ({ take: jest.fn().mockResolvedValue(undefined), keep: jest.fn(), show: jest.fn() });
 const card = (given: PlanOffer, act_: PlanOfferActions, over: Partial<Parameters<typeof PlanPointOffer>[0]> = {}) => (
   // Keyed as the screens key it: other words are another question.
@@ -32,7 +32,8 @@ describe('the two buttons', () => {
   ] as const)('say what they do for %s', (_name, over, title, names) => {
     render(card(offer(over), actions()));
     const section = screen.getByRole('region', { name: title });
-    expect(within(section).getAllByRole('button').map(({ textContent }) => textContent)).toEqual(names);
+    const presses = within(section).getAllByRole('button').filter((each) => !each.hasAttribute('aria-pressed'));
+    expect(presses.map(({ textContent }) => textContent)).toEqual(names);
     expect(screen.queryAllByText('plan.offer.unknownHint')).toHaveLength(over.order === 'unknown' ? 1 : 0);
   });
 
@@ -93,6 +94,89 @@ describe('the two buttons', () => {
   });
 });
 
+/**
+ * «Я ожидал, чтобы окажется новый, а дальше, если захочу, то уже могу посмотреть разницу» — and the comparison first when
+ * «не сохранил, и ты зашёл» (owner, 2026-12-21).
+ */
+describe('which of the texts he meets first', () => {
+  const pressed = () => within(screen.getByRole('group', { name: 'plan.offer.viewLabel' })).getAllByRole('button', { pressed: true }).map(({ textContent }) => textContent);
+  const marks = () => screen.getByTestId('plan-point-offer').querySelectorAll('del, ins').length;
+
+  it('puts the text he has just asked for in its place, and shows the old one and the difference when he wants them', () => {
+    const all = actions(), onResize = jest.fn();
+    render(card(offer({ fresh: true }), all, { onResize }));
+    const section = screen.getByTestId('plan-point-offer');
+    expect(pressed()).toEqual(['plan.offer.viewNew']);
+    expect(section).toHaveTextContent('New words');
+    expect(section).not.toHaveTextContent('Saved words');
+    // How much changes is said before he opens the difference.
+    expect(button('plan.offer.viewDifference −1 +1')).toBeInTheDocument();
+
+    fireEvent.click(button('plan.offer.viewOld'));
+    expect(pressed()).toEqual(['plan.offer.viewOld']);
+    expect(section).toHaveTextContent('Saved words');
+    expect(section).not.toHaveTextContent('New words');
+    expect(section).toHaveTextContent('plan.offer.standsSaved');
+
+    fireEvent.click(button('plan.offer.viewDifference −1 +1'));
+    expect(marks()).toBe(2);
+    expect(section).toHaveTextContent('plan.offer.againstSaved');
+
+    fireEvent.click(button('plan.offer.viewNew'));
+    expect(marks()).toBe(0);
+    // Every view has its own height, and looking is not an answer.
+    expect(onResize).toHaveBeenCalledTimes(3);
+    for (const press of [all.take, all.keep, all.show]) expect(press).not.toHaveBeenCalled();
+  });
+
+  it('opens a text he left undecided and came back to as what was and what comes', () => {
+    render(card(offer(), actions()));
+    expect(pressed()).toEqual(['plan.offer.viewDifference −1 +1 ']);
+    expect(marks()).toBe(2);
+  });
+
+  it('opens the comparison over words he has typed and not saved: they are nowhere else', () => {
+    render(card(offer({ fresh: true }), actions(), { unsaved: true }));
+    expect(pressed()).toEqual(['plan.offer.viewDifference −1 +1 ']);
+    fireEvent.click(button('plan.offer.viewOld'));
+    expect(screen.getByTestId('plan-point-offer')).toHaveTextContent('plan.offer.standsUnsaved');
+  });
+
+  it('keeps the view he has chosen while the screen is drawn again, and starts anew for other words', () => {
+    const view = render(card(offer({ fresh: true }), actions()));
+    fireEvent.click(button('plan.offer.viewOld'));
+    view.rerender(card(offer({ fresh: true }), actions()));
+    expect(pressed()).toEqual(['plan.offer.viewOld']);
+    view.rerender(card(offer({ id: 'two', fresh: true, cells: { p: 'Newer words' } }), actions()));
+    expect(pressed()).toEqual(['plan.offer.viewNew']);
+  });
+
+  it.each([
+    ['unknown', ['plan.offer.viewThis', 'plan.offer.viewPlan']],
+    ['earlier', ['plan.offer.viewEarlier', 'plan.offer.viewPlan']],
+  ] as const)('does not call a text new when its place in time is %s', (order, names) => {
+    render(card(offer({ kind: 'device', order }), actions()));
+    expect(within(screen.getByRole('group')).getAllByRole('button').slice(0, 2).map(({ textContent }) => textContent)).toEqual(names);
+  });
+
+  it('shows the whole point in every view: the steps that do not change stand in each', () => {
+    render(card(offer({ fresh: true, cells: { a: 'Step one, again' } }), actions(), { nodes, visible: { p: '', a: 'Step one', b: 'Step two' } }));
+    const section = screen.getByTestId('plan-point-offer');
+    const steps = () => within(section).getAllByRole('heading', { level: 5 }).map((step) => step.nextElementSibling!.textContent);
+    expect(steps()).toEqual(['Step one, again', 'Step two']);
+    fireEvent.click(button('plan.offer.viewOld'));
+    expect(steps()).toEqual(['Step one', 'Step two']);
+    // The point has steps and no words of its own: nothing is said about its empty cell.
+    expect(section).not.toHaveTextContent('plan.noContentYet');
+  });
+
+  it('says that a step has no words in the text he looks at', () => {
+    render(card(offer({ kind: 'device', cells: { a: '' } }), actions(), { nodes, visible: { a: 'Step one', b: 'Step two' } }));
+    fireEvent.click(button('plan.offer.viewNew'));
+    expect(screen.getByRole('heading', { name: /First step/ }).nextElementSibling).toHaveTextContent('plan.noContentYet');
+  });
+});
+
 describe('what the comparison shows', () => {
   it('shows the words as the plan shows them, not their Markdown marks', () => {
     render(card(offer({ cells: { p: '**Explanation:**\n\n- He *went* at once' } }), actions(), { visible: { p: '**Explanation:**\n\n- He *stayed* at home' } }));
@@ -124,6 +208,7 @@ describe('what the comparison shows', () => {
     expect(section.querySelectorAll('del, ins')).toHaveLength(0);
     expect(section).toHaveTextContent('New words');
     expect(screen.queryByText('plan.offer.goes')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
   });
 
   it('says that the comparison is with words he has not saved, and that the thoughts have changed since', () => {

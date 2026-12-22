@@ -858,12 +858,57 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     expect(storedPlanText()['intro-p1']).toBe('Rewritten on the phone');
   });
 
-  it('shows the new text in its point against the saved one and changes nothing until he answers', async () => {
+  it('levels the two cards of the point anew for every view and after the answer, shorter ones too', async () => {
+    // A row of the comparison is what makes a card taller here; a card is never lower than the height it was given.
+    const fromNothing: HTMLElement[] = [];
+    const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      if (!this.style.minHeight) fromNothing.push(this);
+      return Math.max(100 + 10 * this.querySelectorAll('del, ins').length, parseFloat(this.style.minHeight) || 0);
+    });
+    const media = window.matchMedia;
+    window.matchMedia = (query) => ({ ...media(query), matches: query.includes('min-width: 1024px') });
+    // The whole plan is measured 150 ms after a new outline. A looked-at or declined text brings none, so the point must level itself.
+    const later = window.setTimeout;
+    const timers = jest.spyOn(window, 'setTimeout').mockImplementation(((run: () => void, delay?: number, ...rest: unknown[]) =>
+      delay === 150 ? 0 : later(run, delay, ...rest)) as typeof window.setTimeout);
+    try {
+      renderWithQueryClient(<SermonPlanPage />);
+      fireEvent.click(await findIntroRegenerate());
+      const offer = await findOffer();
+      const card = offer.parentElement!;
+      const turn = (name: RegExp) => fireEvent.click(within(offer).getByRole('button', { name }));
+      await waitFor(() => expect(card.style.minHeight).toBe('100px'));
+      turn(/viewDifference/);
+      await waitFor(() => expect(card.style.minHeight).toBe('120px'));
+      turn(/viewOld/);
+      await waitFor(() => expect(card.style.minHeight).toBe('100px'));
+      turn(/viewDifference/);
+      await waitFor(() => expect(card.style.minHeight).toBe('120px'));
+      turn(/keepOld/);
+      await waitFor(() => expect(card.style.minHeight).toBe('100px'));
+      // Another device renames the sermon: nothing in the point has changed, and its cards do not lose their height for a frame.
+      expect(fromNothing).toContain(card);
+      fromNothing.length = 0;
+      await act(async () => { await harness.remote({ title: 'Renamed on the phone' }); });
+      await screen.findAllByText(/Renamed on the phone/);
+      await act(async () => { await new Promise((resolve) => later(resolve, 60)); });
+      expect(fromNothing).not.toContain(card);
+    } finally {
+      height.mockRestore();
+      window.matchMedia = media;
+      timers.mockRestore();
+    }
+  });
+
+  it('puts the new text in its point, the saved one a press away, and changes nothing until he answers', async () => {
     renderWithQueryClient(<SermonPlanPage />);
     fireEvent.click(await findIntroRegenerate());
 
     const offer = await findOffer();
     expect(offer).toHaveAccessibleName('plan.offer.aiTitle');
+    expect(offer).toHaveTextContent('Mock Generated Content');
+    expect(offer).not.toHaveTextContent('Generated Intro Content');
+    fireEvent.click(within(offer).getByRole('button', { name: /plan.offer.viewDifference/ }));
     expect(Array.from(offer.querySelectorAll('del'), row => row.textContent)).toEqual(['−Generated Intro Content']);
     expect(Array.from(offer.querySelectorAll('ins'), row => row.textContent)).toEqual(['+Mock Generated Content']);
     expect(mockToast.success).toHaveBeenCalledWith('plan.offer.ready');

@@ -82,6 +82,8 @@ it("waits by itself for the answer the server is still writing when the plan ope
   expect(mockGenerate.mock.calls.every(([, operation]) => operation.recoverOnly === true && operation.operationId === attempt.id)).toBe(true);
   expect(view.result.current.unfinishedResults.p1).toBeUndefined();
   expect(view.result.current.answerOffers).toMatchObject([{ pointId: "p1", kind: "ai", cells: { p1: "The words he asked for" } }]);
+  // It came before his eyes, though the page was reloaded while it was being written: not a text he had left undecided.
+  expect(view.result.current.answerOffers[0].fresh).toBe(true);
   expect(view.result.current.waitingPointIds).toEqual({});
   // The checks only ask for a stored answer that will be offered: they never lock his cells or his Save.
   expect(setGeneratingIds).not.toHaveBeenCalled();

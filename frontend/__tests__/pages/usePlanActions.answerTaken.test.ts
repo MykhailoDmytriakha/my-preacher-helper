@@ -149,9 +149,24 @@ it("never lays an answer over words that stand in the point: it waits there as a
 
   expect(writer.applyPlanProposal).not.toHaveBeenCalled();
   expect(onGenerated).not.toHaveBeenCalled();
-  expect(offerOf(view)).toMatchObject({ kind: "ai", cells: { p2: answer }, latest: true });
+  expect(offerOf(view)).toMatchObject({ kind: "ai", cells: { p2: answer }, latest: true, fresh: true });
   expect(toast.success).toHaveBeenCalledWith("plan.offer.ready");
   expect(closed()).toEqual([]);
+});
+
+it("knows a text he has just asked for from the one he left undecided and found on coming back", async () => {
+  mockGenerate.mockResolvedValue({ content: answer });
+  const first = open({ p2: "My own words" });
+  await ask(first);
+  expect(offerOf(first)).toMatchObject({ fresh: true });
+  const operationId = mockGenerate.mock.calls[0][1].operationId;
+  first.unmount();
+
+  mockInbox.mockResolvedValue({ items: [kept(operationId), waiting], closed: [] });
+  const back = await reopen({ p2: "My own words" });
+  expect(offerOf(back)).toMatchObject({ cells: { p2: answer }, fresh: false });
+  // The answer another device was given waits the same way.
+  expect(offerOf(back, "p3")).toMatchObject({ fresh: false });
 });
 
 it("leaves an empty point alone while it is open for writing", async () => {
@@ -299,6 +314,29 @@ it("closes the answer he sees when this device still holds its request as runnin
   await act(async () => { offerOf(view)!.retire(["p2"]); });
 
   expect(closed()).toEqual([pending.id]);
+});
+
+it("does not take for fresh an answer that was finished while he was away, though this device still holds its request as running", async () => {
+  const pending = beginPlanPointResult(planPointResultKey(sermon.userId, sermon.id, "p2"), "memory")!;
+  // The first question of the opened page already brings the whole answer.
+  mockGenerate.mockResolvedValue({ content: answer });
+  mockInbox.mockResolvedValue({ items: [waiting], closed: [] });
+  const view = await reopen({ p2: "My own words" });
+  await waitFor(() => expect(offerOf(view)).toBeDefined());
+
+  expect(offerOf(view)).toMatchObject({ id: pending.id, cells: { p2: answer }, fresh: false });
+});
+
+it("takes for fresh an answer another device asked for when the server was still writing it before his eyes", async () => {
+  const other = kept("written-elsewhere");
+  mockInbox.mockResolvedValue({ items: [{ ...other, state: "pending" }, waiting], closed: [] });
+  const view = await reopen({ p2: "My own words" });
+  expect(view.result.current.unfinishedResults.p2).toMatchObject({ id: other.id });
+  mockInbox.mockResolvedValue({ items: [other, waiting], closed: [] });
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await waitFor(() => expect(offerOf(view)).toBeDefined());
+
+  expect(offerOf(view)).toMatchObject({ id: other.id, fresh: true });
 });
 
 it.each(["ready", "failed"] as const)("shows that another device is writing this point though a %s request of this one is left here", async (kind) => {

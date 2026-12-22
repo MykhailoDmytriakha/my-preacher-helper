@@ -23,6 +23,13 @@ export function PlanComparisonLegend({ goes, comes }: { goes: string; comes: str
   </span>;
 }
 
+/** How many lines go and how many come, as GitHub counts a change: said beside a text whose comparison is not open. */
+export function PlanChangeCount({ goes, comes }: { goes: number; comes: number }) {
+  return <span className="inline-flex gap-1 text-[13px] font-semibold tabular-nums">
+    {([['-', goes], ['+', comes]] as const).map(([op, lines]) => lines > 0 && <span key={op} className={LOOKS[op].ink}>{`${LOOKS[op].sign}${lines} `}</span>)}
+  </span>;
+}
+
 function Words({ words, changedClass, bold, slanted }: { words: readonly PlanWords[]; changedClass?: string; bold: boolean; slanted: boolean }) {
   return <>{words.map(({ text, strong, slanted: leaning, changed }, index) => {
     const Look = strong && !bold ? 'strong' : leaning && !slanted ? 'em' : Fragment;

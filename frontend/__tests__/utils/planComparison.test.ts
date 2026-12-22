@@ -1,4 +1,4 @@
-import { comparePlanTexts, planLines, readsTheSame, type ComparisonLine } from '@/utils/planComparison';
+import { comparePlanTexts, countPlanChanges, planLines, readsTheSame, type ComparisonLine } from '@/utils/planComparison';
 
 /** A line as a person sees it: its sign, its words, the changed ones in brackets. */
 const drawn = (lines: ComparisonLine[]) => lines.map(({ op, words }) =>
@@ -51,6 +51,13 @@ describe('two texts of a plan cell, line under line', () => {
     const lines = comparePlanTexts(long('old'), long('new'));
     expect(lines.filter(({ op }) => op === '-')).toHaveLength(220);
     expect(lines.filter(({ op }) => op === '+')).toHaveLength(220);
+  });
+});
+
+describe('how much changes', () => {
+  it('counts the lines that go and the lines that come over all the cells of a point', () => {
+    expect(countPlanChanges([['- one\n- two\n- three', '- one\n- 2'], ['', '**Пример:** отец ждёт']])).toEqual({ goes: 2, comes: 3 });
+    expect(countPlanChanges([['- one', '* one']])).toEqual({ goes: 0, comes: 0 });
   });
 });
 
