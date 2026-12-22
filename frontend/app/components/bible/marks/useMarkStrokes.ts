@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { applyStroke, strokeErases, type BookMarks, type StrokeKind, type VerseOrder, type WordAt } from '@/utils/bibleMarks';
 
+import { guardHeldMark } from './heldMark';
 import { wordAtPoint, wordPressedAt } from './verseWordDom';
 
 import type { MarksChange } from './markStore';
@@ -78,6 +79,11 @@ export function useMarkStrokes({ rootRef, ready, order, save, armed, begin, pain
     const root = rootRef.current;
     if (!root || !enabled || !ready) return undefined;
     let stroke: Stroke | null = null;
+    let guard: ReturnType<typeof guardHeldMark> | undefined;
+    const releaseGuard = () => {
+      guard?.();
+      guard = undefined;
+    };
     let point: { x: number; y: number } | null = null;
     let frame: number | null = null;
 
@@ -126,6 +132,7 @@ export function useMarkStrokes({ rootRef, ready, order, save, armed, begin, pain
       } catch {
         // The pointer is already gone: the stroke ends with its own up or cancel.
       }
+      if (event.pointerType === 'touch') guard = guardHeldMark(root, event.clientX, event.clientY);
       paint.draw(applyStroke(kept, currentOrder, word, word, kind, erase));
     };
 
@@ -142,12 +149,15 @@ export function useMarkStrokes({ rootRef, ready, order, save, armed, begin, pain
         aim(live.current.armed ? target?.closest<HTMLElement>(VERSE_ROW) ?? null : null);
       }
       if (!stroke || event.pointerId !== stroke.pointerId) return;
+      if (guard && !guard(event)) return;
+      guard = undefined;
       point = { x: event.clientX, y: event.clientY };
       if (frame === null) frame = window.requestAnimationFrame(step);
     };
 
     const onUp = (event: PointerEvent) => {
       if (!stroke || event.pointerId !== stroke.pointerId) return;
+      releaseGuard();
       // The last move may still wait for its frame: it counts first, then the point of release
       // (a release outside the text keeps the word the pointer reached).
       if (frame !== null) window.cancelAnimationFrame(frame);
@@ -171,6 +181,7 @@ export function useMarkStrokes({ rootRef, ready, order, save, armed, begin, pain
 
     const onCancel = (event: PointerEvent) => {
       if (!stroke || event.pointerId !== stroke.pointerId) return;
+      releaseGuard();
       // The page took the pull for a scroll: the words stay as they were. A hold that already opened its menu is a hold.
       const held = Boolean(stroke.holdAt?.(event));
       recordDiagnostic('mark', { source: stroke.input, result: held ? 'held' : 'cancelled', elapsedMs: Date.now() - stroke.at });
@@ -191,6 +202,7 @@ export function useMarkStrokes({ rootRef, ready, order, save, armed, begin, pain
     };
 
     const onLeave = () => aim(null);
+    const onLostCapture = (event: PointerEvent) => { if (event.pointerId === stroke?.pointerId) releaseGuard(); };
 
     holdRef.current = (pointerId, stillHeldAt) => {
       // Check again on lift: a Pencil pressed outside a word may have no stroke of its own.
@@ -210,6 +222,8 @@ export function useMarkStrokes({ rootRef, ready, order, save, armed, begin, pain
     root.addEventListener('touchmove', onTouchMove, { passive: false });
     root.addEventListener('selectstart', onSelectStart);
     root.addEventListener('pointerleave', onLeave);
+    root.addEventListener('lostpointercapture', onLostCapture);
+    window.addEventListener('blur', releaseGuard);
     return () => {
       root.removeEventListener('pointerdown', onDown);
       root.removeEventListener('pointermove', onMove);
@@ -218,6 +232,9 @@ export function useMarkStrokes({ rootRef, ready, order, save, armed, begin, pain
       root.removeEventListener('touchmove', onTouchMove);
       root.removeEventListener('selectstart', onSelectStart);
       root.removeEventListener('pointerleave', onLeave);
+      root.removeEventListener('lostpointercapture', onLostCapture);
+      window.removeEventListener('blur', releaseGuard);
+      releaseGuard();
       aim(null);
       if (frame !== null) window.cancelAnimationFrame(frame);
       if (stroke) live.current.painter.release(null);

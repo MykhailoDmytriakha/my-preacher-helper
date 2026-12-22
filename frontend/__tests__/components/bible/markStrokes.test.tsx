@@ -57,6 +57,26 @@ describe('a stroke released before its last move was drawn', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it.each(['pointerup', 'pointercancel', 'pointermove', 'unmount'])('guards a still finger without disabling text highlights until %s', end => {
+    jest.useFakeTimers();
+    const save = jest.fn(() => true);
+    const { unmount } = render(<Harness save={save} paint={painter()} />);
+    const words = screen.getByTestId('words');
+    try {
+      pointer('pointerdown', 0, words, 'touch');
+      expect(document.querySelector('[data-system-word]')).toBeNull();
+      pointer('pointermove', 1, words, 'touch');
+      pointer('lostpointercapture', 1, words, 'touch', 2);
+      act(() => { jest.advanceTimersByTime(500); });
+      expect(document.querySelector('[data-system-word]')).toHaveTextContent('a');
+      expect(words.style.userSelect).toBe('');
+      if (end === 'unmount') unmount();
+      else pointer(end, 20, words, 'touch');
+      expect(document.querySelector('[data-system-word]')).toBeNull();
+      expect(save).toHaveBeenCalledTimes(end === 'pointerup' ? 1 : 0);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('keeps the word the pointer reached, though the release is outside the text, and holds the kept stroke shown', () => {
     const save = jest.fn((_change: MarksChange) => true);
     const paint = painter();
