@@ -22,7 +22,7 @@ import { pendingCommitRetirement, retireCommitJournal } from './commitJournal';
 import { CommitReceipts } from './commitReceipt';
 import { captureCouncilAssembly, COUNCIL_ASSEMBLY_POLICY, matchingCouncilAssembly, type CouncilAssemblyActions } from './councilAssemblyAction';
 import { captureCouncilTopicKind, COUNCIL_TOPIC_KIND_POLICY, matchingCouncilTopicKind, type CouncilTopicKindActions } from './councilTopicKindAction';
-import { councilTopicPlacementPredecessor, councilTopicWitness, projectCouncilTopicOnDocument } from './councilTopicPlacement';
+import { councilTopicPlacementPredecessor, councilTopicWitness, newCouncilTopicQueueId, projectCouncilTopicOnDocument } from './councilTopicPlacement';
 import { captureCreationFields, continuedQueue, onCreatedDocument, type CreationFieldOpening } from './creationFields';
 import { capturedDateBaseline, captureDatedRowAction, datedRowTarget, existingRowDate, matchesDatedRowChange, MEETING_DATE_TARGET, replaceExistingDate, type DatedRowActionCapture, type DatedRowActionEvidence } from './datedRowAction';
 import { captureDeleteOrder, captureRemovalLineage, deleteOrderReady, replayDeleteOrder, type PendingRemovalOpening } from './deletionOrdering';
@@ -1174,7 +1174,7 @@ export class CommitQueue {
     const councilTopicQueue = baseline.resource.collection === 'councils' ? (predecessor && sharesEditorOpening(predecessor.editorId, editorId)
       && (predecessor.baseline.metadata?.generation === baseline.metadata?.generation
         || followsAcknowledgedCreation(predecessor, new Map(records.map(record => [record.id, record])), baseline, knowsRowTextRequest))
-      && predecessor.councilTopicQueue) || newClientId() : undefined;
+      && predecessor.councilTopicQueue) || newCouncilTopicQueueId() : undefined;
     const earlierCouncilMove = councilMove && councilTopicPlacementPredecessor(records, predecessor, councilMove);
     const councilPredecessor = earlierCouncilMove?.councilTopicQueue === councilTopicQueue ? earlierCouncilMove?.id : undefined;
     const planTextEvidence = baseline.resource.collection === 'sermons' ? captureSermonPlan(baseline, intent.draft, predecessor) : undefined;

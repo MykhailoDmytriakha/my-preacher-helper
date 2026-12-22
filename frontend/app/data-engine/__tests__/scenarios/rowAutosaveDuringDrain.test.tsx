@@ -6,6 +6,7 @@ import { act, renderHook } from '@testing-library/react';
 import { actionClock } from '@/data-engine/actionClock.client';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { createIndexedDbCommitStore } from '@/data-engine/commits.client';
+import { newCouncilTopicQueueId } from '@/data-engine/councilTopicPlacement';
 import { councilTopicTextId } from '@/data-engine/councilTopicTextAction';
 import { ACTION_SLOT, editorIdentity } from '@/data-engine/editorIdentity';
 import { DataEngineProvider } from '@/data-engine/react.client';
@@ -24,6 +25,10 @@ import type { CommandResult, DataCommand, DocumentData, ResourceRef } from '../.
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: jest.fn() }));
 jest.mock('@/utils/clientId', () => ({ newClientId: jest.fn(jest.requireActual('@/utils/clientId').newClientId) }));
+jest.mock('@/data-engine/councilTopicPlacement', () => {
+  const placement = jest.requireActual('@/data-engine/councilTopicPlacement');
+  return { ...placement, newCouncilTopicQueueId: jest.fn(placement.newCouncilTopicQueueId) };
+});
 
 const owner = 'owner';
 const resource = { collection: 'councils', id: 'council' };
@@ -686,8 +691,14 @@ it.each([
   { label: 'n1 a competing writer saved after A1', queuedAtOpening: true, competing: true },
   { label: 'n3 A1 was adopted before the first render', queuedAtOpening: false, competing: false },
 ])('bridges only the opening chain ($label)', async ({ queuedAtOpening, competing }) => {
-  let ids = 0;
-  await jest.mocked(newClientId).withImplementation(() => 'opening-client-' + ++ids, async () => {
+  // Replay the queue IDs from 3b7f91ad4 independently of unrelated local draft IDs.
+  // Hash the actual wire bodies unchanged, including reuse of a queue across Saves.
+  const queueIds = [1, queuedAtOpening ? 10 : 12, 22, ...(competing ? [32] : [])];
+  await jest.mocked(newCouncilTopicQueueId).withImplementation(() => {
+    const id = queueIds.shift();
+    if (id === undefined) throw new Error('Unexpected council queue');
+    return 'opening-client-' + id;
+  }, async () => {
     const a = await world.device('A');
     await createOffline(a, resource, { ...common, ...councilTitleRow(openingWords) });
     const first = await a.open(resource);
@@ -737,6 +748,7 @@ it.each([
     }
     await run(() => a.goOnline());
     const result = await releasedTrace(a, second);
+    expect(queueIds).toEqual([]);
     expect(result).toMatchSnapshot();
     if (competing) expect(result).toMatchObject({ answers: Array(4).fill('acknowledged'), server: foreign, queue: [], pending: [] });
     else if (queuedAtOpening) expect(result).toMatchObject({ answers: Array(3).fill('acknowledged'), server: continuedWords, queue: [], pending: [] });

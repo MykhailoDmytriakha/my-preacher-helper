@@ -1,3 +1,4 @@
+import { newClientId } from '@/utils/clientId';
 import { projectServiceOrderStep, stepGap } from '@/utils/serviceOrderStepPlacement';
 
 import { anchoredPlacementPredecessor, captureAnchoredRowPlacement } from './anchoredRowPlacement';
@@ -7,6 +8,8 @@ import { placementSteps } from './serviceOrderStepPlacement';
 import type { ActionTime } from './actionClock';
 import type { CommitRequest } from './commits';
 import type { CouncilTopicPlacementCapture, DocumentData, ResourceSnapshot, ServiceOrderStepGap } from './types';
+
+export const newCouncilTopicQueueId = () => newClientId();
 
 export function councilTopicWitness(value: unknown) {
   return placementSteps(value)?.map(({ id }) => ({ id }));
