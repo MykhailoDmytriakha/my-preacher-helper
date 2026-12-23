@@ -132,7 +132,7 @@ describe('opening the application on a weak signal', () => {
     expect(document.querySelectorAll('script[src*="apis.google.com"]')).toHaveLength(0);
   });
 
-  it('brings the popup helper when a person signs in through the popup', async () => {
+  it('asks for the popup helper once a person signs in through the popup', async () => {
     process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN = 'app.example.com';
     const { signInWithGoogle } = await open();
     await jest.advanceTimersByTimeAsync(100);
@@ -158,11 +158,18 @@ describe('opening the application on a weak signal', () => {
     const { named } = await open();
     await jest.advanceTimersByTimeAsync(1_000);
 
+    // Renewed by the start itself: reading the token now asks the network for nothing.
+    const asked = request.mock.calls.length;
     await expect(named[0].user!.getIdTokenResult()).resolves.toMatchObject({ claims: { name: 'fresh' } });
+    expect(request).toHaveBeenCalledTimes(asked);
   });
 
-  it.each([503, 429])('keeps the person when the identity service itself fails with %i', async (status) => {
-    rememberPreacher(Date.now() - 2 * HOUR);
+  it.each([
+    [503, 'the renewal', -2 * HOUR],
+    [429, 'the renewal', -2 * HOUR],
+    [503, 'the account lookup', HOUR / 2],
+  ])('keeps the person when the identity service itself fails with %i at %s', async (status, _request, expiresIn) => {
+    rememberPreacher(Date.now() + expiresIn);
     request.mockImplementation(async () => json({ error: { message: 'INTERNAL_ERROR' } }, status));
 
     const { named } = await open();
@@ -183,7 +190,7 @@ describe('opening the application on a weak signal', () => {
     expect(localStorage.getItem(STORED)).toBeNull();
   });
 
-  it('signs out a revoked person as soon as the connection brings the refusal, after a start on the kept session', async () => {
+  it('signs out a disabled person with the first renewal after a start on the kept session', async () => {
     rememberPreacher(Date.now() - 2 * HOUR);
     request.mockImplementation((_url, init) => silence(init));
     const { auth, named } = await open();
