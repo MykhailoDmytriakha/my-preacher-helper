@@ -2,8 +2,13 @@ const mockSignInWithPopup = jest.fn();
 const mockSignInAnonymously = jest.fn();
 const mockSignOut = jest.fn();
 const mockSetPersistence = jest.fn();
-const mockGetAuth = jest.fn(() => ({ currentUser: null }));
-const mockInitializeAuth = jest.fn(() => ({ currentUser: null }));
+const mockAuth = () => ({
+  currentUser: null,
+  // Auth names the person after the call returns, as the real one does; the limit of the start ends there.
+  onAuthStateChanged: (named: () => void) => { void Promise.resolve().then(named); return () => undefined; },
+});
+const mockGetAuth = jest.fn(mockAuth);
+const mockInitializeAuth = jest.fn(mockAuth);
 const mockGoogleAuthProvider = jest.fn(() => ({ providerId: 'google.com' }));
 const mockUpdateUserProfile = jest.fn();
 const mockToastError = jest.fn();
@@ -80,15 +85,8 @@ describe('firebaseAuth.service', () => {
   it('sets persistence at creation and never migrates it afterwards', async () => {
     loadModule();
 
-    expect(mockInitializeAuth).toHaveBeenCalledWith(
-      { name: 'mock-app' },
-      expect.objectContaining({
-        persistence: 'browserLocalPersistence',
-        // initializeAuth installs no popup resolver of its own — without this,
-        // signInWithPopup would break.
-        popupRedirectResolver: 'browserPopupRedirectResolver',
-      })
-    );
+    // The popup helper is not among the options: `signInAtStart.test.ts` shows what it costs a phone.
+    expect(mockInitializeAuth).toHaveBeenCalledWith({ name: 'mock-app' }, { persistence: 'browserLocalPersistence' });
     expect(mockSetPersistence).not.toHaveBeenCalled();
   });
 
@@ -141,7 +139,8 @@ describe('firebaseAuth.service', () => {
 
     const result = await signInWithGoogle();
 
-    expect(mockSignInWithPopup).toHaveBeenCalledWith(auth, { providerId: 'google.com' });
+    // Auth is created without the popup helper, so the call that opens the popup brings it.
+    expect(mockSignInWithPopup).toHaveBeenCalledWith(auth, { providerId: 'google.com' }, 'browserPopupRedirectResolver');
     expect(mockUpdateUserProfile).toHaveBeenCalledWith('google-user', 'google@example.com', 'Google User');
     expect(result).toBe(user);
   });

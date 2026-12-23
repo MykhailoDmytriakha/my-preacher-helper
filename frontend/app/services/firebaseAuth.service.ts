@@ -12,6 +12,7 @@ import {
 import { toast } from "sonner";
 
 import app from "@/config/firebaseConfig";
+import { limitIdentityRequestsOfStart } from "@/utils/identityStartLimit.client";
 import { forgetReportedFailures } from "@/utils/writeRecovery";
 import { i18n } from "@locales/i18n";
 import { updateUserProfile } from "@services/userSettings.service";
@@ -43,17 +44,28 @@ const GUEST_EXPIRATION_DAYS = 5;
  * without migrating or deleting them. The provider waits for Firebase to restore the user;
  * no route reads Firebase's storage keys as a second source of identity.
  *
- * `popupRedirectResolver` must be passed explicitly here — unlike `getAuth`,
- * `initializeAuth` does not install one, and `signInWithPopup` would fail without it.
+ * THE POPUP HELPER IS NOT A PART OF THE START. Given here, `popupRedirectResolver` makes a phone load
+ * a script of apis.google.com and a frame of the auth domain before Firebase even reads who is signed in,
+ * and that load has no time limit: on a weak signal the installed app stood on «Opening the page»
+ * (BUG-20261223-weak-signal-start-waits-for-google). `initializeAuth` installs none by itself, so
+ * `signInWithPopup` is handed the helper in its own call.
  */
 function createAuth() {
   // No browser storage during SSR — fall back to the default in-memory instance.
   if (typeof window === "undefined") return getAuth(app);
+  const personIsNamed = limitIdentityRequestsOfStart();
+  const created = createBrowserAuth();
+  // The first listener of all: nobody can ask for a token between the name and the end of the limit.
+  const unsubscribe = created.onAuthStateChanged(() => {
+    unsubscribe();
+    personIsNamed();
+  });
+  return created;
+}
+
+function createBrowserAuth() {
   try {
-    return initializeAuth(app, {
-      persistence: browserLocalPersistence,
-      popupRedirectResolver: browserPopupRedirectResolver,
-    });
+    return initializeAuth(app, { persistence: browserLocalPersistence });
   } catch {
     // Something already initialised auth on this app instance. Losing sign-in
     // entirely would be worse than losing the guarantee, so take what exists.
@@ -81,7 +93,7 @@ export const signInWithGoogle = async (): Promise<User | null> => {
       throw new Error('Firebase auth domain not configured');
     }
     
-    const result = await signInWithPopup(auth, provider);
+    const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
     console.log("User signed in:", result.user.uid);
 
     // Store user email and displayName without affecting language settings

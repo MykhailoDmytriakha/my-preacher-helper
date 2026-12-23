@@ -27,6 +27,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - синхронизация, статус, не отправлено — when a sync line is shown at all → `data-engine/status.ts` (`isSyncTrouble`) · keep-a-screen-quiet
 - свежесть, какая копия новее — comparing a server copy with a local one of a legacy collection → `utils/readFreshness.ts` · compare-local-and-server-copies
 - нет сети, офлайн — whether the browser is offline → `utils/connectivity.ts` · keep-a-write-across-offline
+- запуск, слабая связь — how long the start waits: for the page → `utils/offlineRscNavigation.ts`; for Google to name the person → `utils/identityStartLimit.client.ts` · set-up-the-service-worker
 - ошибка сети — whether a failure was the connection or an answer → `utils/connectionFailure.ts` · consolidate-a-duplicated-rule
 - порядок правок, часы — which of two edits is later → `data-engine/actionClock.ts`; the time of an action → `data-engine/actionClock.client.ts` · order-two-edits-by-action-time
 - форма документа, схема — what a stored document may contain → `data-engine/resourceSchemas.ts` · validate-input-with-zod
