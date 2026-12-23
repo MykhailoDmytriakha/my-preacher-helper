@@ -180,7 +180,7 @@ it("does not lay the answer over a sub-point written while it was being generate
   view.rerender({ generatedContent: { p1: "", s2: "Typed while waiting" } });
   await act(async () => { answer({ content: generated }); await request; });
 
-  expect(toast.success).toHaveBeenCalledWith("plan.offer.ready");
+  expect(toast.success).toHaveBeenCalledWith("plan.versions.ready");
   expect(offerOf(view)).toMatchObject({ cells: laidOut });
   expect(writer.applyPlanProposal).not.toHaveBeenCalled();
   expect(onGenerated).not.toHaveBeenCalled();
@@ -223,7 +223,7 @@ it("does not lay the answer over words typed while the saved answers were still 
   view.rerender({ generatedContent: { p1: "", s1: "Typed after asking" } });
   await act(async () => { list.resolve({ items: [], closed: [] }); await request; });
 
-  expect(toast.success).toHaveBeenCalledWith("plan.offer.ready");
+  expect(toast.success).toHaveBeenCalledWith("plan.versions.ready");
   expect(offerOf(view)).toMatchObject({ cells: laidOut });
   expect(writer.applyPlanProposal).not.toHaveBeenCalled();
   expect(onGenerated).not.toHaveBeenCalled();

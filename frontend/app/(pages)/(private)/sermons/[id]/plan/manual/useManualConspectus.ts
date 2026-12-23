@@ -73,11 +73,14 @@ export interface ManualConspectus {
   /** Put recovered cells back into the editor, marked unsaved so they will be written. */
   restoreCells: (cells: Record<string, string>) => boolean;
   applyProposal: (cells: Record<string, string>, before: Record<string, string>) => Promise<boolean> | null | undefined;
+  /** Puts words into the cells unsaved, as if he had typed them; false when the cells changed meanwhile. */
+  layProposal: (cells: Record<string, string>, before: Record<string, string>) => Promise<boolean>;
   /** Drop unsaved cells the person chose to let go (their node is gone and they have seen the text). */
   discardCells: (nodeIds: string[]) => void;
-  savePoint: (pointId: string, section: SermonSectionKey, nodeIds: string[]) => Promise<void>;
+  /** False when nothing was written: the words are still unsaved. */
+  savePoint: (pointId: string, section: SermonSectionKey, nodeIds: string[]) => Promise<boolean>;
   /** Writes exactly these cells now, through the same ordered path as the save button. */
-  saveCells: (nodeIds: string[]) => Promise<void>;
+  saveCells: (nodeIds: string[]) => Promise<boolean>;
   addPoint: (section: SermonSectionKey, title: string) => void;
   addSubPoint: (pointId: string, title: string) => void;
   /** Rename a point or sub-point where its text is written — empty names are refused. */
@@ -367,11 +370,11 @@ export function useManualConspectus({
    * THE ONE WRITE PATH FOR CELL TEXT — the save button and an accepted proposal both end here,
    * so ordering, the offline queue and the other-device refusal behave the same for both.
    */
-  const writeCells = useCallback(async (toSend: string[]) => {
+  const writeCells = useCallback(async (toSend: string[]): Promise<boolean> => {
     // Declared out here so the offline branch below can settle exactly what was sent.
     let sent: Record<string, string> = {};
     try {
-      if (toSend.length === 0 || toSend.some(id => busyNodes.current.has(id))) return;
+      if (toSend.length === 0 || toSend.some(id => busyNodes.current.has(id))) return false;
 
       // The payload is built when the turn comes, not when the button was pressed: a second
       // press while the first is in flight then writes the CURRENT text, not a stale copy.
@@ -386,9 +389,10 @@ export function useManualConspectus({
       await queued;
 
       if (mounted.current) toast.success(t("plan.pointSaved"));
+      return true;
     } catch (error) {
-      if (!mounted.current) return;
-      if (failureCode(error) === 'resolve-version-first') return;
+      if (!mounted.current) return false;
+      if (failureCode(error) === 'resolve-version-first') return false;
       /**
        * QUEUED IS NOT REFUSED. Offline the guard cannot compare anything, so it stores the
        * intent in the durable outbox and says so by throwing. The text is owned by something
@@ -399,7 +403,7 @@ export function useManualConspectus({
       if (isOfflineQueuedError(error)) {
         settle(sent);
         toast.info(t("connection.offlineBanner"));
-        return;
+        return true;
       }
       /**
        * A REFUSAL IS AN ANSWER, NOT A WALL — but the way out is a button in the message, not
@@ -408,10 +412,11 @@ export function useManualConspectus({
        */
       if (isConflict(error)) {
         announceRefusal();
-        return;
+        return false;
       }
       debugLog("Manual plan save failed", { nodeIds: toSend, error });
       toast.error(t(writeFailureTranslationKey(error, SAVE_POINT_ERROR_KEY)));
+      return false;
     }
   }, [announceRefusal, isConflict, settle, t, writeText]);
 
@@ -431,9 +436,9 @@ export function useManualConspectus({
      * A cell that was never modified here has nothing to contribute; if nothing was
      * modified at all, the point's own cell is sent so pressing Save still means something.
      */
-    if (nodeIds.some(id => busyNodes.current.has(id))) return;
+    if (nodeIds.some(id => busyNodes.current.has(id))) return false;
     const changed = nodeIds.filter((id) => modifiedNodeIds[id]);
-    await writeCells(changed.length > 0 ? changed : [pointId]);
+    return writeCells(changed.length > 0 ? changed : [pointId]);
   }, [modifiedNodeIds, writeCells]);
 
   /** Unsaved cells the person let go after seeing them (their node was removed elsewhere). */
@@ -854,6 +859,22 @@ export function useManualConspectus({
       return true;
     });
   };
+  const layProposal: ManualConspectus['layProposal'] = async (cells, before) => {
+    if (!planWriter.stagePlanText || Object.keys(cells).some(id => busyNodes.current.has(id))) return false;
+    const show = showAfterStaging(cells);
+    let laid = false;
+    try {
+      await planWriter.stagePlanText(cells, before, (published) => {
+        laid = Object.keys(cells).every(id => published[id] === cells[id]);
+        show(published);
+      });
+    } catch (error) {
+      debugLog("Laying a plan text for writing failed", { error });
+      if (mounted.current) toast.info(t(failureCode(error) === 'decision-changed' ? 'plan.versions.changed' : SAVE_POINT_ERROR_KEY));
+      return false;
+    }
+    return laid && mounted.current;
+  };
 
   return {
     draft,
@@ -870,6 +891,7 @@ export function useManualConspectus({
     setNodeContent,
     restoreCells,
     applyProposal,
+    layProposal,
     discardCells,
     savePoint,
     saveCells: writeCells,

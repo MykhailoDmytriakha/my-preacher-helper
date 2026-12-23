@@ -35,7 +35,7 @@ jest.mock('@/hooks/useRouteId', () => ({ useRouteId: () => 'sermon-x' }));
 jest.mock('@/hooks/useSermonNoteLinks', () => ({ useSourceNotes: () => ({ notes: [], missingIds: [], loading: false }) }));
 jest.mock('next/navigation', () => ({ useParams: () => ({ id: 'sermon-x' }), useRouter: () => ({ push: jest.fn(), replace: jest.fn(), prefetch: jest.fn() }),
   usePathname: () => '/sermons/sermon-x/plan/manual', useSearchParams: () => new URLSearchParams() }));
-jest.mock('@locales/useTranslation', () => ({ useTranslation: () => ({ t: (key: string) => key, language: 'en' }) }));
+jest.mock('@locales/useTranslation', () => ({ useTranslation: () => ({ t: (key: string) => key, language: 'en', i18n: { language: 'en' } }) }));
 jest.mock('@locales/i18n', () => ({ __esModule: true, default: { language: 'en', t: (key: string) => key } }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn(), info: jest.fn(), dismiss: jest.fn() } }));
@@ -57,7 +57,8 @@ afterEach(() => { watch.disconnect(); stand?.dispose(); });
 
 const points = ['p1', 'p2'] as const;
 type Cell = typeof points[number];
-const card = (cell: Cell) => screen.getAllByRole('button', { name: 'plan.save' })[points.indexOf(cell)].closest<HTMLElement>('.rounded-lg')!;
+/** Every point has one Save, whatever it says it does. */
+const card = (cell: Cell) => screen.getAllByRole('button', { name: /^plan\.(save|versions\.(save|keep))$/ })[points.indexOf(cell)].closest<HTMLElement>('.rounded-lg')!;
 const button = (cell: Cell, name: string) => [...card(cell).querySelectorAll('button')].find(element => element.title === name);
 const shown = (cell: Cell) => (card(cell).querySelector('.tiptap') ?? card(cell).querySelector('[data-testid=markdown], .plan-cell-reading'))!.textContent;
 const stored = async (cell: Cell) => ((await stand.world.snapshot(resource)).value!.planText as Record<string, string>)[cell];
@@ -268,21 +269,79 @@ describe.each<[string, () => ReactNode]>([['hand-made', ManualConspectusPage], [
     expect(asked()).toEqual([]);
     expect(await stored('p1')).toBe('Phone words');
     if (clock) {
-      // The phone wrote later: its words stand in the plan, the earlier ones wait in one line.
+      // The phone wrote later: its words stand in the plan, the earlier ones are the version before them.
       expect(shown('p1')).toBe('Phone words');
-      expect(screen.queryByTestId('plan-point-offer')).toBeNull();
-      expect(screen.getByText('plan.offer.quietEarlier')).toBeInTheDocument();
-      await press(screen.getByRole('button', { name: 'plan.offer.show' }));
-    }
+      expect(screen.queryByText('plan.versions.unknown')).toBeNull();
+      await press(screen.getByRole('button', { name: 'plan.versions.earlier' }));
+      await press(screen.getByRole('button', { name: /plan\.versions\.difference/ }));
+    } else expect(screen.getByText('plan.versions.unknown')).toBeInTheDocument();
     // Without a clock nobody knows which is the later one: the two stand one under the other, and he is asked.
-    const offer = screen.getByTestId('plan-point-offer');
-    expect(offer).toHaveAccessibleName(clock ? 'plan.offer.earlierTitle' : 'plan.offer.unknownTitle');
-    expect(offer.textContent).toMatch(/Phone words.*Laptop words/);
-    await press(screen.getByRole('button', { name: clock ? 'plan.offer.takeEarlier' : 'plan.offer.takeThis' }));
+    const lines = (tag: string) => Array.from(document.querySelectorAll(tag), row => row.textContent);
+    expect([lines('del'), lines('ins')]).toEqual([['−Phone words'], ['+Laptop words']]);
+    await press(screen.getByRole('button', { name: 'plan.versions.save' }));
     await act(async () => { await stand.phone.refresh(resource); });
     // He saw both and chose: an ordinary edit over the words he saw, with nothing left to ask on either device.
     expect({ asked: asked(), shown: shown('p1'), stored: await stored('p1'), phone: (stand.phone.shown(resource).draft!.planText as Record<string, string>).p1 })
       .toEqual({ asked: [], shown: 'Laptop words', stored: 'Laptop words', phone: 'Laptop words' });
-    expect(screen.queryByTestId('plan-point-offer')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'plan.versions.label' })).toBeNull();
+  });
+
+  it('the Save of a version saves the words typed beside it under the moment they were typed: later ones of the phone win', async () => {
+    const [intro] = sermon.outline.introduction;
+    await open(true, { ...sermon, outline: { ...sermon.outline, introduction: [{ ...intro, subPoints: [{ id: 's1', text: 'Step', position: 1 }] }] },
+      planText: { ...sermon.planText, s1: 'First step' } });
+    stand.laptop.goOffline();
+    await write('p1', 'Laptop words');
+    await pause();
+    stand.laptop.online = true;
+    await opensAgain();
+    stand.laptop.goOffline();
+    if (screen.queryByRole('button', { name: 'plan.versions.save' })) await press(screen.getByRole('button', { name: 'plan.versions.earlier' }));
+    const pencils = [...card('p1').querySelectorAll('button')].filter(element => element.title === 'plan.editMode');
+    await press(pencils[1]);
+    const editor = mountedEditor(card('p1'));
+    act(() => { editor.view.dispatch(editor.state.tr.insertText('Laptop step', 1, editor.state.doc.content.size - 1)); });
+    await settle();
+    await pause();
+    const { phone } = stand, away = phone.editors.get('sermons/sermon-x') ?? await phone.open(resource);
+    await phone.run(async () => {
+      await away.editPlanCell(planCellOpening(away.getState().checkpoint, 's1', 'First step')!, 'Phone step', undefined, undefined, phone.clock.capture('owner') ?? null);
+      await away.savePlanCells(['s1']);
+    });
+    await stand.world.settle();
+    await pause();
+    // The version of the point says nothing about the step: both are on the screen, and one Save sends both.
+    if (!screen.queryByRole('button', { name: 'plan.versions.save' })) await press(screen.getAllByRole('button', { name: /^plan\.versions\.(earlier|later)$/ }).find(element => !element.hasAttribute('disabled'))!);
+    expect(card('p1')).toHaveTextContent('Laptop step');
+    await press(screen.getByRole('button', { name: 'plan.versions.save' }));
+    await comesBack();
+    const plan = (await stand.world.snapshot(resource)).value!.planText;
+    expect({ asked: asked(), plan }).toEqual({ asked: [], plan: expect.objectContaining({ p1: 'Laptop words', s1: 'Phone step' }) });
+    expect(history()).toContain('Laptop step');
+  });
+
+  it('the pencil on words left on this device lays them unsaved: the text of the plan stays a turn away, and may be kept', async () => {
+    await open();
+    stand.laptop.goOffline();
+    await write('p1', 'Laptop words');
+    await pause();
+    stand.laptop.online = true;
+    await opensAgain();
+    const turner = () => screen.queryByRole('group', { name: 'plan.versions.label' });
+    if (!turner()) throw new Error('The words left on this device are no version of their point');
+    if (!screen.queryByRole('button', { name: 'plan.versions.save' })) await press(screen.getByRole('button', { name: 'plan.versions.later' }));
+    if (document.querySelector('del')) await press(screen.getByRole('button', { name: /plan\.versions\.difference/ }));
+    await press(button('p1', 'plan.editMode')!);
+    expect(shown('p1')).toBe('Laptop words');
+    // The document of the engine holds the laid words already; the saved ones are what the server has.
+    await press(screen.getByRole('button', { name: 'plan.versions.earlier' }));
+    expect(shown('p1')).toBe('First words');
+    await press(screen.getByRole('button', { name: 'plan.versions.keep' }));
+    const discard = screen.queryByRole('button', { name: 'plan.versions.discard.confirm' });
+    if (discard) await press(discard);
+    expect({ asked: asked(), shown: shown('p1'), stored: await stored('p1'), left: turner() })
+      .toEqual({ asked: [], shown: 'First words', stored: 'First words', left: null });
+    await opensAgain();
+    expect({ shown: shown('p1'), left: turner() }).toEqual({ shown: 'First words', left: null });
   });
 });

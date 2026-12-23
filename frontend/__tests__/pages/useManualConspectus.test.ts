@@ -138,7 +138,7 @@ describe('useManualConspectus writes', () => {
     const { view } = renderConspectus(sermonWithText());
     act(() => { view.result.current.setNodeContent('point-1', 'First version'); });
 
-    let saving: Promise<void> | undefined;
+    let saving: Promise<boolean> | undefined;
     await act(async () => {
       saving = view.result.current.savePoint('point-1', 'introduction', ['point-1']);
       // Writes are ordered now, so the request leaves on the next microtask — wait for it
@@ -372,7 +372,7 @@ describe('overlapping saves of the same node', () => {
 
     act(() => { view.result.current.setNodeContent('point-1', 'Version A'); });
 
-    let firstSave: Promise<void> | undefined;
+    let firstSave: Promise<boolean> | undefined;
     await act(async () => {
       firstSave = view.result.current.savePoint('point-1', 'introduction', ['point-1']);
       await waitFor(() => expect(mockSavePlanText).toHaveBeenCalled());
@@ -380,7 +380,7 @@ describe('overlapping saves of the same node', () => {
 
     // Typed again and pressed Save again while the first request is still out.
     act(() => { view.result.current.setNodeContent('point-1', 'Version B'); });
-    let secondSave: Promise<void> | undefined;
+    let secondSave: Promise<boolean> | undefined;
     act(() => { secondSave = view.result.current.savePoint('point-1', 'introduction', ['point-1']); });
 
     await act(async () => {

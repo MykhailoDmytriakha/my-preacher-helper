@@ -102,7 +102,7 @@ export function useConfirm(): {
   return { confirm, confirmDialog, withdraw };
 }
 
-export type DiscardQuestionKey = 'common.discardChanges' | 'dataSync.confirmDeletedItem' | 'dataSync.confirmStoredField' | 'dataSync.confirmStoredFields' | 'dataSync.confirmStoredPointRemoval' | 'dataSync.confirmStoredGroupRowRemoval' | 'dataSync.groupCopy.discard' | 'bible.marks.conflictDiscard';
+export type DiscardQuestionKey = 'common.discardChanges' | 'dataSync.confirmDeletedItem' | 'dataSync.confirmStoredField' | 'dataSync.confirmStoredFields' | 'dataSync.confirmStoredPointRemoval' | 'dataSync.confirmStoredGroupRowRemoval' | 'dataSync.groupCopy.discard' | 'bible.marks.conflictDiscard' | 'plan.versions.discard';
 
 /**
  * CANCEL THAT THROWS AWAY WHAT THE PERSON CHANGED ASKS FIRST; with nothing changed it just closes.

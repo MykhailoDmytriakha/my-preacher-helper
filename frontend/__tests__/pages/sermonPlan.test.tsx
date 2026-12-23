@@ -338,6 +338,7 @@ const translate = (key: string, options?: Record<string, unknown>) => {
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: translate,
+    i18n: { language: 'en' },
   }),
 }));
 
@@ -402,10 +403,15 @@ async function findIntroRegenerate(openingText = 'Generated Intro Content') {
   return generate;
 }
 
-/** The text of a point that is not in the plan yet: the comparison in the place of the point's own text. */
-const findOffer = async (section = 'introduction') =>
-  within(await screen.findByTestId(`plan-${section}-right-section`)).findByTestId('plan-point-offer');
-const take = async (section?: string) => { fireEvent.click(within(await findOffer(section)).getByRole('button', { name: 'plan.offer.takeNew' })); };
+/** The texts of a point that are not in the plan yet are its versions: ‹ 2 of 2 › beside its name, and one Save. */
+const planSide = (section = 'introduction') => screen.findByTestId(`plan-${section}-right-section`);
+const findTurner = async (section?: string) => within(await planSide(section)).findByRole('group', { name: 'plan.versions.label' });
+const noVersions = () => expect(screen.queryByRole('group', { name: 'plan.versions.label' })).not.toBeInTheDocument();
+const turn = async (name: 'earlier' | 'later' | RegExp) =>
+  fireEvent.click(within(await findTurner()).getByRole('button', { name: typeof name === 'string' ? `plan.versions.${name}` : name }));
+const difference = /plan\.versions\.difference/;
+const take = async (section?: string) => { fireEvent.click(await within(await planSide(section)).findByTitle('plan.versions.save')); };
+const keepStanding = async () => { await turn('earlier'); fireEvent.click(within(await planSide()).getByTitle('plan.versions.keep')); };
 
 const storedPlanText = () => (harness.server.value?.planText ?? {}) as Record<string, string>;
 const storedThoughts = () => (harness.server.value?.thoughts ?? []) as Array<{ id: string; text: string; keyFragments?: string[] }>;
@@ -874,18 +880,17 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     try {
       renderWithQueryClient(<SermonPlanPage />);
       fireEvent.click(await findIntroRegenerate());
-      const offer = await findOffer();
-      const card = offer.parentElement!;
-      const turn = (name: RegExp) => fireEvent.click(within(offer).getByRole('button', { name }));
+      const card = (await findTurner()).closest('h3')!.parentElement!;
       await waitFor(() => expect(card.style.minHeight).toBe('100px'));
-      turn(/viewDifference/);
+      await turn(difference);
       await waitFor(() => expect(card.style.minHeight).toBe('120px'));
-      turn(/viewOld/);
+      await turn(difference);
       await waitFor(() => expect(card.style.minHeight).toBe('100px'));
-      turn(/viewDifference/);
+      await turn(difference);
       await waitFor(() => expect(card.style.minHeight).toBe('120px'));
-      turn(/keepOld/);
+      await keepStanding();
       await waitFor(() => expect(card.style.minHeight).toBe('100px'));
+      noVersions();
       // Another device renames the sermon: nothing in the point has changed, and its cards do not lose their height for a frame.
       expect(fromNothing).toContain(card);
       fromNothing.length = 0;
@@ -904,19 +909,26 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     renderWithQueryClient(<SermonPlanPage />);
     fireEvent.click(await findIntroRegenerate());
 
-    const offer = await findOffer();
-    expect(offer).toHaveAccessibleName('plan.offer.aiTitle');
-    expect(offer).toHaveTextContent('Mock Generated Content');
-    expect(offer).not.toHaveTextContent('Generated Intro Content');
-    fireEvent.click(within(offer).getByRole('button', { name: /plan.offer.viewDifference/ }));
-    expect(Array.from(offer.querySelectorAll('del'), row => row.textContent)).toEqual(['−Generated Intro Content']);
-    expect(Array.from(offer.querySelectorAll('ins'), row => row.textContent)).toEqual(['+Mock Generated Content']);
-    expect(mockToast.success).toHaveBeenCalledWith('plan.offer.ready');
+    await findTurner();
+    const introduction = await planSide();
+    expect(introduction).toHaveTextContent('Mock Generated Content');
+    expect(introduction).not.toHaveTextContent('Generated Intro Content');
+    // He has just asked for it: nothing reminds him of it.
+    expect(introduction).not.toHaveTextContent('plan.versions.undecided');
+    await turn(difference);
+    expect(Array.from(introduction.querySelectorAll('del'), row => row.textContent)).toEqual(['−Generated Intro Content']);
+    expect(Array.from(introduction.querySelectorAll('ins'), row => row.textContent)).toEqual(['+Mock Generated Content']);
+    expect(mockToast.success).toHaveBeenCalledWith('plan.versions.ready');
     expect(storedPlanText()['intro-p1']).not.toBe('Mock Generated Content');
-    // One place for the text and one for the answer: the point's own Save and pencil wait for it.
-    const intro = within(screen.getByTestId('plan-introduction-right-section'));
+    // One Save a point, and it says what it does. A comparison is for looking: the pencil stands with a text.
+    const intro = within(introduction);
     expect(intro.queryByTitle('Save')).not.toBeInTheDocument();
+    expect(intro.getByTitle('plan.versions.save')).toBeEnabled();
     expect(intro.queryByTitle('Edit Mode')).not.toBeInTheDocument();
+    await turn('earlier');
+    expect(introduction).toHaveTextContent('Generated Intro Content');
+    expect(intro.getByTitle('Edit Mode')).toBeEnabled();
+    expect(intro.getByTitle('plan.versions.keep')).toBeEnabled();
     // The rest of the plan is not held.
     const main = within(screen.getByTestId('plan-main-right-section'));
     expect(main.getByTitle('Edit Mode')).toBeEnabled();
@@ -930,7 +942,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
 
     await waitFor(() => expect(storedPlanText()['intro-p1']).toBe('Mock Generated Content'));
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith('Point saved'));
-    expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument();
+    await waitFor(noVersions);
     const intro = within(screen.getByTestId('plan-introduction-right-section'));
     expect(intro.getByText('Mock Generated Content')).toBeInTheDocument();
     await waitFor(() => expect(intro.getByTitle('Save')).toBeDisabled());
@@ -940,16 +952,16 @@ describe('Sermon Plan Page UI Smoke Test', () => {
   it('keeps the saved text with one press and does not offer the declined one again', async () => {
     const view = renderWithQueryClient(<SermonPlanPage />);
     fireEvent.click(await findIntroRegenerate());
-    fireEvent.click(within(await findOffer()).getByRole('button', { name: 'plan.offer.keepOld' }));
+    await keepStanding();
 
     // An answer of the AI can be asked for again: no second question about it.
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument());
+    await waitFor(noVersions);
     expect(readDraft(planPointResultKey('test-user', resource.id, 'intro-p1'))).toBeNull();
     view.unmount();
     const reopened = renderWithQueryClient(<SermonPlanPage />);
     await findIntroRegenerate();
-    expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument();
+    noVersions();
     expect(screen.queryByText('Mock Generated Content')).not.toBeInTheDocument();
     reopened.unmount();
   });
@@ -963,7 +975,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
 
     await waitFor(() => expect(storedPlanText()['intro-p1']).toBe('Mock Generated Content'));
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith('Content generated'));
-    expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument();
+    noVersions();
   });
 
   it('keeps the answer until the engine has verified its device copy', async () => {
@@ -1054,7 +1066,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       expect(mockToast.success).not.toHaveBeenCalledWith('Point saved');
       expect(storedPlanText()['intro-p1']).toBe(earlier);
 
-      fireEvent.click(within(await findOffer()).getByRole('button', { name: 'plan.offer.keepOld' }));
+      await keepStanding();
       await waitFor(() => expect(readDraft(resultKey)).toBeNull());
       fireEvent(window, new Event('pagehide'));
       expect(cellCopies()).toEqual([]);
@@ -1070,7 +1082,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     }
   });
 
-  it('leaves the point open while the AI writes: his words stay, and the new text says in a line that it is here', async () => {
+  it('leaves the point open while the AI writes: his words stay, and the new text only adds to the count', async () => {
     mockRealEditor = true;
     const answer = deferred<Response>();
     const previousFetch = global.fetch;
@@ -1090,18 +1102,19 @@ describe('Sermon Plan Page UI Smoke Test', () => {
         answer.resolve({ ok: true, status: 200, json: async () => ({ content: 'AI replacement.' }) } as Response);
       });
 
-      const line = await within(intro).findByText('plan.offer.quietNew');
+      await findTurner();
       expect(mountedEditor(intro)).toBe(editor);
       expect(markdown(editor)).toBe('Opening. My later sentence.');
-      fireEvent.click(within(line.parentElement!).getByRole('button', { name: 'plan.offer.show' }));
-      const offer = await findOffer();
-      expect(offer).toHaveTextContent('plan.offer.againstUnsaved');
-      expect(offer.querySelector('del')).toHaveTextContent('Opening. My later sentence.');
-      fireEvent.click(within(offer).getByRole('button', { name: 'plan.offer.keepOld' }));
-      await waitFor(() => expect(screen.queryByTestId('plan-point-offer')).not.toBeInTheDocument());
-      expect(within(intro).getByText('Opening. My later sentence.')).toBeInTheDocument();
-      expect(within(intro).getByTitle('Save')).toBeEnabled();
+      await turn('later');
+      expect(within(intro).getByText('AI replacement.')).toBeInTheDocument();
+      await turn(difference);
+      expect(intro.querySelector('del')).toHaveTextContent('Opening. My later sentence.');
       expect(storedPlanText()['intro-p1']).toBe('Opening.');
+      // His words stayed in the point, unsaved. Choosing them saves them and ends the matter.
+      await keepStanding();
+      await waitFor(() => expect(storedPlanText()['intro-p1']).toBe('Opening. My later sentence.'));
+      await waitFor(noVersions);
+      expect(within(intro).getByText('Opening. My later sentence.')).toBeInTheDocument();
     } finally {
       view.unmount();
       mockRealEditor = false;
@@ -1561,21 +1574,22 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     expect(screen.getByTestId('export-result')).not.toHaveTextContent('> Test Verse');
   });
 
-  it('offers words left on the device one at a time, the later first, and saves the one he takes', async () => {
+  it('turns over the words left on the device beside the saved ones, and saves the one he chooses', async () => {
     localStorage.clear();
     saveDraft(draftKey('test-user', 'test-sermon-id', 'plan:intro-p1', 'first'), 'First words.', undefined, false, 1);
     saveDraft(draftKey('test-user', 'test-sermon-id', 'plan:intro-p1', 'second'), 'Second words.', undefined, false, 2);
     const view = renderWithQueryClient(<SermonPlanPage />);
     try {
-      const offer = await findOffer();
-      // Nothing says whether these words are later than the saved ones: he is asked, and told why.
-      expect(offer).toHaveAccessibleName('plan.offer.unknownTitle');
-      expect(offer).toHaveTextContent('plan.offer.unknownHint');
-      expect(screen.getAllByTestId('plan-point-offer')).toHaveLength(1);
-      const words = offer.querySelector('ins')!.textContent!.slice(1);
-      expect(screen.getByText('plan.offer.quietDevice')).toBeInTheDocument();
-      fireEvent.click(within(offer).getByRole('button', { name: 'plan.offer.takeThis' }));
+      expect(await findTurner()).toBeInTheDocument();
+      const intro = await planSide();
+      // Nothing says whether these words are later than the saved ones: he is told so, and shown what would change.
+      expect(within(intro).getByRole('status')).toHaveTextContent('plan.versions.unknown');
+      const words = intro.querySelector('ins')!.textContent!.slice(1);
+      await take();
+      // The other text was typed by hand as well: it does not go without a question.
+      fireEvent.click(await screen.findByRole('button', { name: 'plan.versions.discard.confirm' }));
       await waitFor(() => expect(storedPlanText()['intro-p1']).toBe(words));
+      await waitFor(noVersions);
     } finally { view.unmount(); localStorage.clear(); }
   });
 
@@ -1651,7 +1665,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       await act(async () => {
         answer.resolve({ ok: true, status: 200, json: async () => ({ content: 'AI replacement.' }) } as Response);
       });
-      expect(await within(intro).findByText('plan.offer.quietNew')).toBeInTheDocument();
+      expect(await findTurner()).toBeInTheDocument();
       expect(markdown(editor)).toBe('Phone words.');
       expect(mockToast.success).not.toHaveBeenCalledWith('Content generated');
       fireEvent.click(within(intro).getByTitle('Save'));

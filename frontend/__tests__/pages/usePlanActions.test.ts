@@ -374,7 +374,7 @@ describe("usePlanActions", () => {
       expect(mockPlanWriter.applyPlanProposal).not.toHaveBeenCalled();
       if (change === "other sermon") expect(mockToast.success).not.toHaveBeenCalled();
       else {
-        expect(mockToast.success).toHaveBeenCalledWith("plan.offer.ready");
+        expect(mockToast.success).toHaveBeenCalledWith("plan.versions.ready");
         expect(result.current.answerOffers).toMatchObject([{ pointId: "p1", cells: { p1: "Late generated words" } }]);
       }
     }

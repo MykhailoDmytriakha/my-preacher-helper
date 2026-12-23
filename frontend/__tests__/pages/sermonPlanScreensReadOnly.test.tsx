@@ -5,7 +5,7 @@ jest.unmock('rehype-raw');
 jest.unmock('rehype-sanitize');
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 import '@testing-library/jest-dom';
@@ -654,7 +654,7 @@ describe('drafts across copy and editor', () => {
     switchTo(view, AiPlanPage);
     act(() => { jest.advanceTimersByTime(350); });
 
-    expect(screen.getByTestId('plan-point-offer')).toHaveTextContent('Queued words');
+    expect(document.querySelector('ins')).toHaveTextContent('Queued words');
     expect(draftOf('p1')).toBe('Queued words');
   });
 });
@@ -747,13 +747,14 @@ describe('a device draft while a plan is preached from a copy', () => {
 
 /**
  * BUG-20261028-typing-over-draft-offer: plan text left unsent last time waits in its own point, and nothing is written
- * over it before he answers. Typing into an offered card used to store the new words under that card's draft 250 ms
+ * over it before he answers. Typing into such a card used to store the new words under that card's draft 250 ms
  * later — a reload had nothing left to bring back. The rest of the plan stays open for writing.
  */
 describe('a plan screen while unsent text from last time waits for an answer', () => {
   const key = 'draft:v1:user-1:sermon-1:plan:p1';
   const stored = () => JSON.parse(localStorage.getItem(key)!).value;
-  const offer = () => within(screen.getByTestId('plan-point-offer'));
+  const turners = () => screen.queryAllByRole('group', { name: 'plan.versions.label' });
+  const coming = () => Array.from(document.querySelectorAll('ins'), (row) => row.textContent!.slice(1));
   beforeEach(() => {
     writes.length = 0;
     mockReadOnly = false;
@@ -765,37 +766,44 @@ describe('a plan screen while unsent text from last time waits for an answer', (
 
   it.each([['AI plan', AiPlanPage], ['hand-written plan', ManualConspectusPage]])('leaves the rest of the plan open and keeps the waiting words while he writes there (%s)', async (_name, Page) => {
     renderPage(<Page />);
-    expect(offer().getByText(/Unsent words from before/)).toBeInTheDocument();
-    expect(screen.getAllByTestId('plan-point-offer')).toHaveLength(1);
+    expect(coming()).toEqual(['Unsent words from before']);
+    expect(turners()).toHaveLength(1);
     fireEvent.click(screen.getAllByTitle('plan.editMode')[0]);
     fireEvent.change(screen.getAllByTestId('rich-editor')[0], { target: { value: 'Typed in another point' } });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
 
     expect(stored()).toBe('Unsent words from before');
-    // Not one field of the plan stands over the words that wait: their point is answered first.
-    expect(offer().getByText(/Unsent words from before/)).toBeInTheDocument();
-    expect(screen.getByTestId('plan-point-offer').querySelector('[data-testid="rich-editor"]')).toBeNull();
+    // Not one field of the plan stands over the words that wait.
+    expect(coming()).toEqual(['Unsent words from before']);
+    expect(screen.getAllByTestId('rich-editor')).toHaveLength(1);
   });
 
-  it.each([['AI plan', AiPlanPage], ['hand-written plan', ManualConspectusPage]])('takes one text and leaves the other waiting text intact (%s)', async (_name, Page) => {
+  it.each([['AI plan', AiPlanPage], ['hand-written plan', ManualConspectusPage]])('takes one text and leaves the other intact until he has said that it may go (%s)', async (_name, Page) => {
     localStorage.clear();
     const copies = [['first-opening', 'First independent words', 10], ['second-opening', 'Second independent words', 20]] as const;
     copies.forEach(([opening, value, savedAt]) => localStorage.setItem(draftKey('user-1', 'sermon-1', 'plan:p1', opening), JSON.stringify({ value, savedAt })));
     renderPage(<Page />);
-    // One question at a time: the other text is a line under it.
-    expect(screen.getAllByTestId('plan-point-offer')).toHaveLength(1);
-    expect(screen.getAllByText('plan.offer.quietDevice')).toHaveLength(1);
-    const words = copies.find(([, value]) => screen.getByTestId('plan-point-offer').textContent!.includes(value))![1];
-    fireEvent.click(offer().getByRole('button', { name: 'plan.offer.takeThis' }));
-    await waitFor(() => expect(screen.getByTestId('plan-point-offer').textContent).not.toMatch(new RegExp(`\\+${words}`)));
+    // Three versions of one point: the saved text and the two that wait.
+    expect(turners()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /plan\.versions\.difference/ })).toBeInTheDocument();
+    const [words] = coming();
     const other = copies.find(([, value]) => value !== words)!;
-    expect(JSON.parse(localStorage.getItem(draftKey('user-1', 'sermon-1', 'plan:p1', other[0]))!)).toEqual({ value: other[1], savedAt: other[2] });
+    const kept = () => localStorage.getItem(draftKey('user-1', 'sermon-1', 'plan:p1', other[0]));
+    fireEvent.click(screen.getByRole('button', { name: 'plan.versions.save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'plan.versions.discard.keep' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(JSON.parse(kept()!)).toEqual({ value: other[1], savedAt: other[2] });
+    expect(coming()).toEqual([words]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'plan.versions.save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'plan.versions.discard.confirm' }));
+    await waitFor(() => expect(kept()).toBeNull());
   });
 
   it.each([['AI plan', AiPlanPage], ['hand-written plan', ManualConspectusPage]])('puts the words into their card with one press (%s)', async (_name, Page) => {
     const view = renderPage(<Page />);
-    fireEvent.click(offer().getByRole('button', { name: 'plan.offer.takeThis' }));
-    await waitFor(() => expect(screen.queryByTestId('plan-point-offer')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'plan.versions.save' }));
+    await waitFor(() => expect(turners()).toHaveLength(0));
     // The document tells the page about the save; the stand-in for it has to be asked.
     act(() => { view.rerender(<QueryClientProvider client={new QueryClient()}><Page /></QueryClientProvider>); });
     expect((await screen.findAllByText('Unsent words from before')).length).toBeGreaterThan(0);

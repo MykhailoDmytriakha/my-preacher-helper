@@ -209,12 +209,6 @@ export function comparePlanTexts(before: string, after: string): ComparisonLine[
   });
 }
 
-/** How many lines go and how many come over all the cells of a point. */
-export function countPlanChanges(pairs: readonly (readonly [before: string, after: string])[]): { goes: number; comes: number } {
-  const lines = pairs.flatMap(([before, after]) => comparePlanTexts(before, after));
-  return { goes: lines.filter(({ op }) => op === '-').length, comes: lines.filter(({ op }) => op === '+').length };
-}
-
 /** What a text says, line by line, whatever the Markdown it is typed in. */
 export const planReading = (markdown: string): string =>
   planLines(markdown).map(({ kind, part, text, under }) => `${kind}${under || ''} ${part ?? text}`).join('\n');

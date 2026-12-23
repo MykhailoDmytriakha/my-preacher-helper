@@ -31,15 +31,15 @@ import { PlanCellEditToggle } from "./PlanCellEditToggle";
 import PlanMarkdownGlobalStyles from "./PlanMarkdownGlobalStyles";
 import PlanMissingParts from "./PlanMissingParts";
 import { planNodesForPoint, pointHasContent } from "./planNodes";
-import { PlanPointOffer, PlanPointRequest, PlanQuietOffers, type PlanOfferActions } from "./PlanPointOffer";
+import { PlanPointRequest, PlanVersionCell, PlanVersionNotes, PlanVersionTurn, versionSaveLabel } from "./PlanPointVersions";
 
-import type { PointOffers } from "./planOffers";
 import type { PlanPointResult } from "./planPointResult.client";
 import type {
   RegisterPairedCardRef,
   SectionColors,
   SermonSectionKey,
 } from "./types";
+import type { PlanVersionActions, ShownVersions } from "./usePlanPointVersions";
 import type { WriteSubmission } from '@/utils/recoverableWrite';
 
 const Card = React.forwardRef<HTMLDivElement, { className?: string; children: React.ReactNode }>(
@@ -109,12 +109,10 @@ const MarkdownRenderer = ({ markdown, section }: { markdown: string; section?: S
   );
 };
 
-/** What stands beside the plan's own text in every point: `planOffers.ts` says which text stands where, and when. */
+/** What stands beside the plan's own text in every point: `planVersions.ts` says which text stands where on the line of time. */
 export type PlanPointTexts = {
-  offers: Readonly<Record<string, PointOffers>>;
-  /** The text of each point the person asked to see from a quiet line. */
-  opened: Readonly<Record<string, string | undefined>>;
-  actions: PlanOfferActions;
+  versions: Readonly<Record<string, ShownVersions>>;
+  actions: PlanVersionActions;
   requests: Readonly<Record<string, Exclude<PlanPointResult, { kind: 'ready' }>>>;
   /** Points whose answer the screen waits for after a reload: the button spins, the cells stay open — it will be offered. */
   waiting: Readonly<Record<string, boolean>>;
@@ -124,8 +122,8 @@ export type PlanPointTexts = {
   refit: (pointId: string) => void;
 };
 const NO_TEXTS: PlanPointTexts = {
-  offers: {}, opened: {}, requests: {}, waiting: {},
-  actions: { take: async () => undefined, keep: () => undefined, show: () => undefined },
+  versions: {}, requests: {}, waiting: {},
+  actions: { turn: () => undefined, compare: () => undefined, decide: async () => undefined, write: async () => undefined },
   checkRequest: async () => undefined, dismissRequest: () => undefined, refit: () => undefined,
 };
 
@@ -169,7 +167,7 @@ interface PlanMainLayoutContextValue {
    * skeleton edits several cells before pressing save, and sending only the point's own
    * text would silently drop the rest.
    */
-  onSaveSermonPoint: (outlinePointId: string, contentByNodeId: Record<string, string>, section: keyof Plan) => Promise<void>;
+  onSaveSermonPoint: (outlinePointId: string, contentByNodeId: Record<string, string>, section: keyof Plan) => Promise<boolean>;
   /** One cell (the point's own text or a sub-point's) between reading and writing. */
   onToggleEditMode: (nodeId: string, outlinePointId: string) => void;
   onSyncPairHeights: (section: SermonSectionKey, pointId: string) => void;
@@ -394,24 +392,31 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
       .map((node) => [node.id, generatedContent[node.id] ?? ""])
   );
 
-  /** A text that is not in the plan stands in the place of the one it is compared with, until the person answers. */
-  const { shown: offer, quiet = [] } = (readOnly ? undefined : texts.offers[outlinePoint.id]) ?? {};
+  /** Other texts of the point, and the one of them that is on the screen: undefined while there is nothing to decide. */
+  const versions = readOnly ? undefined : texts.versions[outlinePoint.id];
+  const looked = versions && versions.shown.kind !== "standing" ? versions : undefined;
+  const firstCompared = nodes.find((node) => looked && node.id in looked.shown.cells)?.id;
   const request = readOnly ? undefined : texts.requests[outlinePoint.id];
   const isWaiting = Boolean(texts.waiting[outlinePoint.id]);
   const busy = nodes.some((node) => Boolean(generatingIds[node.id]));
+  const settling = Boolean(versions?.settling);
+  // The Save of a point with versions is lit until one of them is saved; while he writes it is the ordinary one.
+  const choosing = Boolean(versions && !versions.writing);
+  const isLit = isModified || choosing;
+  const save = () => onSaveSermonPoint(outlinePoint.id, cellsOfThisPoint, sectionKey);
 
   useEffect(() => {
     onSyncPairHeights(sectionKey, outlinePoint.id);
-  }, [currentContent, isEditMode, onSyncPairHeights, outlinePoint.id, quiet.length, request?.kind, sectionKey]);
-  // A comparison is taller than either text: when it comes or goes the pair is measured from nothing, not only raised.
+  }, [currentContent, isEditMode, onSyncPairHeights, outlinePoint.id, request?.kind, sectionKey]);
+  // Another version, and a comparison more so, is another height: the pair is measured from nothing, not only raised.
   const { refit } = texts;
-  const offerId = offer?.id;
-  const measuredFor = useRef(offerId);
+  const look = versions && JSON.stringify([versions.shown.id, versions.compared]);
+  const measuredFor = useRef(look);
   useEffect(() => {
-    if (measuredFor.current === offerId) return;
-    measuredFor.current = offerId;
+    if (measuredFor.current === look) return;
+    measuredFor.current = look;
     refit(outlinePoint.id);
-  }, [offerId, outlinePoint.id, refit]);
+  }, [look, outlinePoint.id, refit]);
 
   return (
     <div
@@ -424,26 +429,26 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
           <span className="mr-2 opacity-60">{pointIndex + 1}.</span>
           {outlinePoint.text}
         </span>
-        {!readOnly && !offer && <div className="flex shrink-0 items-center gap-2">
+        {!readOnly && <div className="flex shrink-0 items-center gap-2">
+          {versions && <PlanVersionTurn pointId={outlinePoint.id} versions={versions} actions={texts.actions} />}
           <Button
             className="inline-flex h-8 w-8 items-center justify-center !p-0"
-            onClick={() => onSaveSermonPoint(outlinePoint.id, cellsOfThisPoint, sectionKey)}
-            variant={isModified ? "section" : "default"}
-            sectionColor={isModified ? sectionColors : undefined}
+            onClick={() => void (versions ? texts.actions.decide(outlinePoint.id, save) : save())}
+            variant={isLit ? "section" : "default"}
+            sectionColor={isLit ? sectionColors : undefined}
             // Emptying the text is a legitimate edit — gating on "has content" left the
             // stored text impossible to remove.
-            disabled={!isModified && isSaved}
-            title={t("plan.save")}
+            // A newer text on its way does not hold the choice between the ones that are here.
+            disabled={settling || (!choosing && !isModified && isSaved)}
+            title={t(versions && choosing ? versionSaveLabel(versions) : "plan.save")}
           >
             <Save className="h-4 w-4" />
           </Button>
         </div>}
       </h3>
+      {versions && <PlanVersionNotes versions={versions} />}
 
-      {offer ? <PlanPointOffer key={offer.id} pointId={outlinePoint.id} offer={offer} nodes={nodes} visible={generatedContent} format={formatCell}
-        unsaved={isModified} opened={texts.opened[outlinePoint.id] === offer.id} busy={busy} actions={texts.actions}
-        onResize={() => refit(outlinePoint.id)} subheadingClass={sectionToneClasses.text} />
-      : <div className="space-y-3">
+      <div className="space-y-3">
         {nodes.map((node) => {
           const nodeContent = generatedContent[node.id] ?? "";
           const nodeSaved = savedTextByNodeId?.[node.id] ?? "";
@@ -459,7 +464,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
                   <span className="min-w-0 flex-1">{node.heading}</span>
                 </h4>
               )}
-              {cellEditing(node.id) ? (
+              {cellEditing(node.id) && !looked ? (
                 <PlanCellEditor
                   nodeId={node.id}
                   toolbarEnd={<PlanCellEditToggle editing takeFocus={switchedId === node.id} onToggle={() => toggleCell(node.id)} />}
@@ -482,21 +487,23 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
                   className="relative overflow-visible rounded-md border border-gray-200 bg-gray-50/70 text-base dark:border-gray-700/70 dark:bg-gray-900/20"
                 >
                   <div className={`plan-cell-reading flow-root py-4 ${INNER_FRAME_SIDE[4]}`}>
-                    {!readOnly && <PlanCellEditToggle editing={false} className="float-right -mr-2 -mt-2 ml-2"
-                      takeFocus={switchedId === node.id} onToggle={() => toggleCell(node.id)} />}
-                    <MarkdownRenderer markdown={formatCell(node.id, nodeContent) || noContentText} section={sectionKey} />
+                    {/* A comparison is for looking, and the text of the plan under his own words is to go back to: neither is written in. */}
+                    {!readOnly && !settling && !looked?.compared && looked?.shown.kind !== "saved" && <PlanCellEditToggle editing={false} className="float-right -mr-2 -mt-2 ml-2"
+                      takeFocus={switchedId === node.id} onToggle={() => looked ? void texts.actions.write(outlinePoint.id, node.id) : toggleCell(node.id)} />}
+                    {looked ? <PlanVersionCell nodeId={node.id} versions={looked} format={formatCell} legend={node.id === firstCompared}>
+                      {(markdown) => <MarkdownRenderer markdown={markdown.trim() ? markdown : noContentText} section={sectionKey} />}
+                    </PlanVersionCell> : <MarkdownRenderer markdown={formatCell(node.id, nodeContent) || noContentText} section={sectionKey} />}
                   </div>
                 </div>
               )}
             </div>
           );
         })}
-      </div>}
+      </div>
       {request && <PlanPointRequest result={request} waiting={isWaiting} busy={busy}
         onCheck={() => void texts.checkRequest(outlinePoint.id)} onResume={() => void texts.checkRequest(outlinePoint.id, true)}
         onDismiss={() => texts.dismissRequest(outlinePoint.id)} />}
-      <PlanQuietOffers pointId={outlinePoint.id} offers={quiet} show={texts.actions.show} />
-      {!readOnly && !offer && <PlanMissingParts section={sectionKey} points={sectionPoints} point={outlinePoint} contentByNodeId={generatedContent} t={t} />}
+      {!readOnly && !looked && <PlanMissingParts section={sectionKey} points={sectionPoints} point={outlinePoint} contentByNodeId={generatedContent} t={t} />}
     </div>
   );
 });
@@ -675,7 +682,7 @@ export interface PlanMainLayoutProps {
    * skeleton edits several cells before pressing save, and sending only the point's own
    * text would silently drop the rest.
    */
-  onSaveSermonPoint: (outlinePointId: string, contentByNodeId: Record<string, string>, section: keyof Plan) => Promise<void>;
+  onSaveSermonPoint: (outlinePointId: string, contentByNodeId: Record<string, string>, section: keyof Plan) => Promise<boolean>;
   /** One cell (the point's own text or a sub-point's) between reading and writing. */
   onToggleEditMode: (nodeId: string, outlinePointId: string) => void;
   onSyncPairHeights: (section: SermonSectionKey, pointId: string) => void;

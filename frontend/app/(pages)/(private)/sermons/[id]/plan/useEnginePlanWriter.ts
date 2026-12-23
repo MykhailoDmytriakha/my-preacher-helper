@@ -222,10 +222,14 @@ export function useEnginePlanWriter(sermonId: string, owner: string | null) {
     },
     applyProposal: (cells, before, show) => {
       const current = opening.document;
-      const edits = capturePlanEdits(current, cells, before);
+      const drafts = current.state?.checkpoint.planCellDrafts;
+      // Words he typed before this press are saved with it as they are, under the moment they were typed: laid anew they
+      // would pass for later than what another device has written since.
+      const typed = Object.keys(cells).filter(id => cells[id] === before[id] && drafts?.[id]?.text === cells[id]);
+      const edits = capturePlanEdits(current, Object.fromEntries(Object.entries(cells).filter(([id]) => !typed.includes(id))), before);
       if (!edits) return null;
-      if (!edits.length) return Promise.resolve(true);
-      const ids = edits.map(({ opening: cell }) => cell.nodeId);
+      if (!edits.length && !typed.length) return Promise.resolve(true);
+      const ids = [...edits.map(({ opening: cell }) => cell.nodeId), ...typed];
       return current.stagePlanCells(edits).then(({ checkpoint, published }) => {
         show?.(published);
         if (checkpoint.conflicts.some(({ path }) => path[0] === 'planText' && path.length === 2 && ids.includes(path[1]))) return false;

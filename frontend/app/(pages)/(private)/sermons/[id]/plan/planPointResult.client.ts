@@ -6,7 +6,7 @@ import type { PlanStyle } from '@/api/clients/planTypes';
 import type { PlanPointAnswer } from '@/utils/planPointMarkdown';
 import type { PlanResultOrigin } from '@/utils/planResultOrigin';
 
-type Attempt = { id: string; style: PlanStyle; openingKey?: string; contextKey?: string; inboxOrigin?: PlanResultOrigin };
+type Attempt = { id: string; style: PlanStyle; /** By the clock of this device. */ askedAtMs?: number; openingKey?: string; contextKey?: string; inboxOrigin?: PlanResultOrigin };
 export type PlanPointResult = Attempt & (
   { kind: 'pending'; receiptMissing?: boolean }
   | { kind: 'ready' } & PlanPointAnswer
@@ -74,7 +74,7 @@ export function retainPlanPointResult(key: string, value: PlanPointResult, prior
 /** A new request of the person takes the place of an answer or a failure of the one before; one still running is not asked twice. */
 export function beginPlanPointResult(key: string, style: PlanStyle): PlanPointResult | undefined {
   if (readPlanPointResult(key)?.kind === 'pending') return undefined;
-  const result: PlanPointResult = { id: newClientId(), style, kind: 'pending' };
+  const result: PlanPointResult = { id: newClientId(), style, askedAtMs: Date.now(), kind: 'pending' };
   // A closed tab cannot recover a paid request whose identity never reached storage.
   if (!saveDraft(key, result)) {
     // The request was never sent, so a later storage retry must not restore its pending card.

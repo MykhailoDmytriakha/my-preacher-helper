@@ -17,18 +17,23 @@ export type PlanAnswer = PlanPointAnswer & {
   id: string;
   /** When the server took the request; absent while only this device knows the answer. */
   startedAtMs?: number;
+  /** Its place among the answers of the point, a later one always greater; near the moment it was asked for. */
+  madeAtMs?: number;
   /** What it was asked from, against what stands now. Absent for an answer kept without its origin. */
   origin?: PlanOriginMatch;
   /** The origin is still being read: when it was asked is not known yet. */
   checking?: true;
 };
 
+/** An answer that waited when a newer one was asked for: this device keeps one request a point, so the page holds it. */
+export type EarlierAnswer = Extract<PlanPointResult, { kind: 'ready' }> & { pointId: string };
+
 /**
- * The answers of the AI that wait for each point, from this device and from the server: one answer a point — the
- * newest — and beside it the request that has none yet. An answer that is on the screen already is not waiting.
+ * The answers of the AI that wait for each point, from this device and from the server, newest first, and beside them the
+ * request that has none yet. An answer that is on the screen already is not waiting: `onScreen` names it and the cells it stands in.
  */
 export function usePlanAnswers(inboxItems: PlanInboxItem[] | undefined, localResults: Record<string, PlanPointResult>,
-  sermon: Sermon | null, generatedContent: Record<string, string>) {
+  sermon: Sermon | null, generatedContent: Record<string, string>, earlier: readonly EarlierAnswer[] = []) {
   const pointOf = (pointId: string) => findOutlinePointLocation(sermon?.outline, pointId)?.outlinePoint;
   // Newest first, so the first one met is the one a point shows.
   const items = [...(inboxItems ?? [])].sort((a, b) => b.startedAtMs - a.startedAtMs);
@@ -37,10 +42,12 @@ export function usePlanAnswers(inboxItems: PlanInboxItem[] | undefined, localRes
   const local = Object.entries(localResults).flatMap(([pointId, item]) => item.kind === 'ready' && !kept.some(({ id }) => id === item.id)
     ? [{ ...item, pointId }] : []);
   // The slot of this device holds its last request, so an answer only it knows is newer than any the server listed before.
-  const waiting = new Map<string, (typeof local)[number] | (typeof kept)[number]>();
-  for (const answer of [...local, ...kept]) if (!waiting.has(answer.pointId)) waiting.set(answer.pointId, answer);
+  const known = new Set([...kept, ...local].map(({ id }) => id));
+  const passed = [...earlier].reverse().filter(({ id }) => !known.has(id));
+  const waiting = new Map<string, ((typeof local)[number] | (typeof kept)[number])[]>();
+  for (const answer of [...local, ...passed, ...kept]) waiting.set(answer.pointId, [...(waiting.get(answer.pointId) ?? []), answer]);
 
-  const origins = usePlanResultOriginChecks(sermon ? [...waiting.values()].flatMap((answer) => {
+  const origins = usePlanResultOriginChecks(sermon ? [...waiting.values()].flat().flatMap((answer) => {
     const { id, pointId, openingKey, contextKey } = answer;
     if (!openingKey || !contextKey) return [];
     const point = pointOf(pointId);
@@ -49,14 +56,32 @@ export function usePlanAnswers(inboxItems: PlanInboxItem[] | undefined, localRes
     return [{ id, openingKey, contextKey, cells, ...(alternatives.length && { alternatives }), context: notePlanContextKey(sermon, pointId) }];
   }) : []);
 
-  const answers: Record<string, PlanAnswer> = Object.fromEntries([...waiting].flatMap(([pointId, answer]) => {
-    if (answerOnScreen(generatedContent, pointId, pointOf(pointId), answer)) return [];
-    const { id, content, own, groups } = answer;
-    const origin = origins[id];
-    return [[pointId, { id, content, ...(own !== undefined && { own }), ...(groups && { groups }),
-      ...('startedAtMs' in answer && { startedAtMs: answer.startedAtMs }), ...(origin !== undefined && { origin }),
-      ...(!origin && Boolean(answer.openingKey && answer.contextKey) && { checking: true as const }) }]];
-  }));
+  const answers: Record<string, PlanAnswer[]> = {};
+  const onScreen: Record<string, { id: string; cells: Record<string, string> }> = {};
+  for (const [pointId, own] of waiting) {
+    // The clocks of this device and of the server differ; which answer came after which is known without them.
+    let before = 0;
+    const moments = new Map([...own].reverse().map((answer) => {
+      const asked = 'startedAtMs' in answer ? answer.startedAtMs : answer.askedAtMs;
+      // One kept without its moment stands after the answers before it; alone, it has none to name.
+      if (asked === undefined && !before) return [answer.id, undefined] as const;
+      before = Math.max(asked ?? 0, before + 1);
+      return [answer.id, before] as const;
+    }));
+    answers[pointId] = own.flatMap((answer) => {
+      const { id, content, own: ownText, groups } = answer;
+      const cells = answerOnScreen(generatedContent, pointId, pointOf(pointId), answer);
+      if (cells) {
+        onScreen[pointId] ??= { id, cells };
+        return [];
+      }
+      const origin = origins[id], madeAtMs = moments.get(id);
+      return [{ id, content, ...(ownText !== undefined && { own: ownText }), ...(groups && { groups }),
+        ...('startedAtMs' in answer && { startedAtMs: answer.startedAtMs }), ...(madeAtMs !== undefined && { madeAtMs }),
+        ...(origin !== undefined && { origin }),
+        ...(!origin && Boolean(answer.openingKey && answer.contextKey) && { checking: true as const }) }];
+    });
+  }
 
   const pending: Record<string, Unfinished> = {};
   for (const { id, state, value } of items) {
@@ -70,5 +95,5 @@ export function usePlanAnswers(inboxItems: PlanInboxItem[] | undefined, localRes
     if (item.kind === 'ready') delete unfinished[pointId];
     else unfinished[pointId] = item;
   }
-  return { answers, unfinished, pending };
+  return { answers, onScreen, unfinished, pending };
 }

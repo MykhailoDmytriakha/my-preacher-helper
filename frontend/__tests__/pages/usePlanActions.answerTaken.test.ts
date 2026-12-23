@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import usePlanActions from "@/(pages)/(private)/sermons/[id]/plan/usePlanActions";
 import { generatePlanPointContent } from "@/(pages)/(private)/sermons/[id]/plan/planApi";
 import { listPlanResultInbox, queuedPlanInboxClosures } from "@/(pages)/(private)/sermons/[id]/plan/planResultInbox.client";
-import { beginPlanPointResult, planPointResultKey, retainPlanPointResult } from "@/(pages)/(private)/sermons/[id]/plan/planPointResult.client";
+import { beginPlanPointResult, planPointResultKey, retainPlanPointResult, readPlanPointResult } from "@/(pages)/(private)/sermons/[id]/plan/planPointResult.client";
 import { PlanWriterContext } from "@/(pages)/(private)/sermons/[id]/plan/planWriter";
 import { serializeContent } from "@/utils/contentFingerprint";
 import { notePlanContextKey } from "@/utils/notePlan";
@@ -81,14 +81,15 @@ const waiting = kept("came-after-he-left", "p3");
 
 const onSaved = jest.fn();
 const onGenerated = jest.fn();
-type Page = { p2?: string; isWriting?: boolean };
+type Page = { p2?: string; isWriting?: boolean; confirmed?: string };
 /** The plan page as it opens; the point holds `p2` when it is given. */
 const open = ({ p2 = "", isWriting = false }: Page = {}) => renderHook((props: Page) => usePlanActions({
-  sermon, planStyle: "memory", outlineLookup, generatedContent: { p2: props.p2 ?? "", p3: "" },
+  sermon, planStyle: "memory", outlineLookup, generatedContent: { p2: props.p2 ?? "", p3: "" }, confirmedPlanText: { p2: props.confirmed ?? "" },
   t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated, onSaved, isWriting: () => Boolean(props.isWriting),
-}), { wrapper, initialProps: { p2, isWriting } });
+}), { wrapper, initialProps: { p2, isWriting } as Page });
 type View = ReturnType<typeof open>;
 const offerOf = (view: View, pointId = "p2") => view.result.current.answerOffers.find((offer) => offer.pointId === pointId);
+const offersOf = (view: View, pointId = "p2") => view.result.current.answerOffers.filter((offer) => offer.pointId === pointId);
 const closed = () => queuedPlanInboxClosures({ ownerId: sermon.userId, sermonId: sermon.id, mode: "thoughts" });
 const ask = async (view: View) => {
   await waitFor(() => expect(mockInbox).toHaveBeenCalled());
@@ -150,7 +151,7 @@ it("never lays an answer over words that stand in the point: it waits there as a
   expect(writer.applyPlanProposal).not.toHaveBeenCalled();
   expect(onGenerated).not.toHaveBeenCalled();
   expect(offerOf(view)).toMatchObject({ kind: "ai", cells: { p2: answer }, latest: true, fresh: true });
-  expect(toast.success).toHaveBeenCalledWith("plan.offer.ready");
+  expect(toast.success).toHaveBeenCalledWith("plan.versions.ready");
   expect(closed()).toEqual([]);
 });
 
@@ -183,7 +184,7 @@ it("says so and asks nothing when the AI offered the text that stands already, h
   const view = open({ p2: "*Luke 15:18* — I will arise and go\n\n**Explanation:**\n\n- the son decides" });
   await ask(view);
 
-  expect(toast.info).toHaveBeenCalledWith("plan.offer.same");
+  expect(toast.info).toHaveBeenCalledWith("plan.versions.same");
   expect(closed()).toEqual([mockGenerate.mock.calls[0][1].operationId]);
 });
 
@@ -203,23 +204,35 @@ it("takes the text and saves it with one press, over exactly the words on the sc
 it("closes the answer on this device and on the server when he has decided about it", async () => {
   mockInbox.mockResolvedValue({ items: [kept("older"), { ...kept("newer"), startedAtMs: 2 }, waiting], closed: [] });
   const view = await reopen({ p2: "My own words" });
-  // One question a point: the newest answer. Deciding about it is deciding about the ones before it.
-  expect(offerOf(view)).toMatchObject({ id: "newer" });
-  await act(async () => { offerOf(view)!.retire(["p2"]); });
+  // Every one of them is a version to turn to, the newest first and in the order they were asked for.
+  expect(offersOf(view).map(({ id }) => id)).toEqual(["newer", "older"]);
+  expect(offersOf(view)[0].madeAtMs).toBeGreaterThan(offersOf(view)[1].madeAtMs!);
+  await act(async () => { offersOf(view)[0].retire(["p2"]); });
+  expect(closed()).toEqual(["newer"]);
+  expect(offersOf(view).map(({ id }) => id)).toEqual(["older"]);
 
+  await act(async () => { offersOf(view)[0].retire(["p2"]); });
   expect([...closed()].sort()).toEqual(["newer", "older"]);
   expect(offerOf(view)).toBeUndefined();
   expect(offerOf(view, "p3")).toBeDefined();
 });
 
-it("closes the answer that waited when a newer one he asked for has come", async () => {
+it("keeps the answer that waited beside the newer one he asked for: he may turn back to it", async () => {
   mockGenerate.mockResolvedValueOnce({ content: answer }).mockResolvedValueOnce({ content: "Another answer" });
   const view = open({ p2: "My own words" });
   await ask(view);
   await ask(view);
 
-  expect(closed()).toEqual([mockGenerate.mock.calls[0][1].operationId]);
-  expect(offerOf(view)).toMatchObject({ cells: { p2: "Another answer" } });
+  expect(closed()).toEqual([]);
+  const [first, second] = mockGenerate.mock.calls.map(([, { operationId }]) => operationId);
+  expect(offersOf(view)).toMatchObject([
+    { id: second, cells: { p2: "Another answer" }, fresh: true }, { id: first, cells: { p2: answer }, fresh: true },
+  ]);
+  expect(offersOf(view)[0].madeAtMs).toBeGreaterThan(offersOf(view)[1].madeAtMs!);
+  // The device holds one request a point, and the page the ones before it: each is closed by its own name.
+  await act(async () => { offersOf(view).forEach((offer) => offer.retire(["p2"])); });
+  expect([...closed()].sort()).toEqual([first, second].sort());
+  expect(offerOf(view)).toBeUndefined();
 });
 
 it("gives back the answer that waited when the request for a newer one fails for good", async () => {
@@ -231,6 +244,20 @@ it("gives back the answer that waited when the request for a newer one fails for
   expect(toast.error).toHaveBeenCalledWith("errors.failedToGenerateContent");
   expect(offerOf(view)).toMatchObject({ cells: { p2: answer } });
   expect(closed()).toEqual([]);
+});
+
+it("does not bring back an answer he has decided about while the request for a newer one was running", async () => {
+  let refuse!: (error: Error) => void;
+  mockGenerate.mockResolvedValueOnce({ content: answer }).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+  const view = open({ p2: "My own words" });
+  await ask(view);
+  let asking!: Promise<void>;
+  await act(async () => { asking = view.result.current.generateSermonPointContent("p2"); });
+  await act(async () => { offerOf(view)!.retire(["p2"]); });
+  await act(async () => { refuse(Object.assign(new Error("Refused"), { status: 422 })); await asking; });
+
+  expect(offerOf(view)).toBeUndefined();
+  expect(readPlanPointResult(planPointResultKey(sermon.userId, sermon.id, "p2"))).toMatchObject({ kind: "failed" });
 });
 
 it("keeps the answer when it could not be laid into the point", async () => {
@@ -252,10 +279,10 @@ it("keeps the answer when the point changed under the press, and says so", async
 
   expect(laid).toBe(false);
   expect(onSaved).not.toHaveBeenCalled();
-  expect(toast.info).toHaveBeenCalledWith("plan.offer.changed");
+  expect(toast.info).toHaveBeenCalledWith("plan.versions.changed");
 });
 
-it("counts words that were laid but not saved as taken: they are his unsaved text, not an offer", async () => {
+it("does not close an answer whose words were laid but not saved; it is over when the server holds them", async () => {
   (writer.applyPlanProposal as jest.Mock).mockImplementationOnce((cells, _before, show) => {
     show?.(cells);
     return Promise.reject(Object.assign(new Error("Refused"), { status: 500 }));
@@ -266,7 +293,65 @@ it("counts words that were laid but not saved as taken: they are his unsaved tex
 
   expect(onSaved).not.toHaveBeenCalled();
   expect(toast.error).toHaveBeenCalled();
+  expect(closed()).toEqual([]);
+  // They stand in the point as his unsaved text: the same words are not a second version of it.
+  await act(async () => { view.rerender({ p2: answer }); });
+  expect(offerOf(view)).toBeUndefined();
+  await act(async () => { view.rerender({ p2: answer, confirmed: answer }); });
   expect(closed()).toEqual([mockGenerate.mock.calls[0][1].operationId]);
+});
+
+it("lays nothing into an empty point by itself while another answer waits there: he turns between the two", async () => {
+  mockInbox.mockResolvedValue({ items: [kept("left-undecided"), waiting], closed: [] });
+  mockGenerate.mockResolvedValue({ content: "Another answer" });
+  const view = await reopen();
+  await ask(view);
+
+  expect(writer.applyPlanProposal).not.toHaveBeenCalled();
+  expect(offersOf(view).map(({ cells }) => cells.p2)).toEqual(["Another answer", answer]);
+  expect(closed()).toEqual([]);
+});
+
+it("lays nothing into an emptied point while an answer of this visit still waits there, though the device keeps only the last one", async () => {
+  mockGenerate.mockResolvedValueOnce({ content: answer }).mockResolvedValueOnce({ content: "Typed by hand" }).mockResolvedValueOnce({ content: "The third answer" });
+  const view = open({ isWriting: true });
+  await ask(view);
+  await act(async () => { view.rerender({ p2: "Typed by hand" }); });
+  // The second answer is word for word what stands: it is over at once, and the first one still waits.
+  await ask(view);
+  await act(async () => { view.rerender({ p2: "" }); });
+  await ask(view);
+
+  expect(writer.applyPlanProposal).not.toHaveBeenCalled();
+  expect(offersOf(view).map(({ cells }) => cells.p2)).toEqual(["The third answer", answer]);
+});
+
+it("does not keep on the device an answer another device has closed, when the request for a newer one fails", async () => {
+  let refuse!: (error: Error) => void;
+  mockGenerate.mockResolvedValueOnce({ content: answer }).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+  const view = open({ p2: "My own words" });
+  await ask(view);
+  let asking!: Promise<void>;
+  await act(async () => { asking = view.result.current.generateSermonPointContent("p2"); });
+  const [first] = mockGenerate.mock.calls.map(([, { operationId }]) => operationId);
+  mockInbox.mockResolvedValue({ items: [], closed: [first] });
+  await act(async () => { window.dispatchEvent(new Event("online")); });
+  await waitFor(() => expect(offerOf(view)).toBeUndefined());
+  await act(async () => { refuse(Object.assign(new Error("Refused"), { status: 422 })); await asking; });
+
+  expect(readPlanPointResult(planPointResultKey(sermon.userId, sermon.id, "p2"))).toMatchObject({ kind: "failed" });
+});
+
+it("lets go of an earlier answer of this visit when another device has decided about it", async () => {
+  mockGenerate.mockResolvedValueOnce({ content: answer }).mockResolvedValueOnce({ content: "Another answer" });
+  const view = open({ p2: "My own words" });
+  await ask(view);
+  await ask(view);
+  const [first, second] = mockGenerate.mock.calls.map(([, { operationId }]) => operationId);
+  mockInbox.mockImplementation(async (_scope, _signal, known) => ({ items: [], closed: [first, second].filter((id) => known?.includes(id)) }));
+  await act(async () => { window.dispatchEvent(new Event("online")); });
+
+  await waitFor(() => expect(offersOf(view)).toEqual([]));
 });
 
 it("keeps the answer when a cell kept words typed while the text was being laid", async () => {

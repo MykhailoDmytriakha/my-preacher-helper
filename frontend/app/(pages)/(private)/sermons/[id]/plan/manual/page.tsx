@@ -29,18 +29,19 @@ import { copyFormattedFromElement } from "../copyFormattedFromElement";
 import { mergeOrphans, OrphanedPlanText, orphanedCells } from "../OrphanedPlanText";
 import { PlanCellDocument, PlanCellEditor } from "../PlanCellEditor";
 import { PlanCellEditToggle } from "../PlanCellEditToggle";
+import { savedPlanCells } from "../planDraftCheckpoint";
 import PlanImmersiveView from "../PlanImmersiveView";
 import { PlanModeHistory, PlanModeStatus, usePlanRecovery, type PlanRecovery } from '../PlanModeStatus';
 import { planNodesForPoint, pointHasContent } from "../planNodes";
 import PlanOverlayPortal from "../PlanOverlayPortal";
 import PlanPageHeader from "../PlanPageHeader";
-import { PlanPointOffer, PlanQuietOffers, type PlanOfferActions } from "../PlanPointOffer";
+import { PlanVersionCell, PlanVersionNotes, PlanVersionTurn, versionSaveLabel } from "../PlanPointVersions";
 import PlanPreachingView from "../PlanPreachingView";
 import { PlanWriterContext } from "../planWriter";
 import useCopyFormattedContent from "../useCopyFormattedContent";
 import { useEnginePlanWriter } from "../useEnginePlanWriter";
 import { usePlanDraftSources } from "../usePlanDraftSources";
-import { usePlanPointOffers } from "../usePlanPointOffers";
+import { usePlanPointVersions, type PlanVersionActions, type ShownVersions } from "../usePlanPointVersions";
 import usePlanViewMode, { usePlanScreenOnCopy } from "../usePlanViewMode";
 
 
@@ -48,7 +49,6 @@ import { AddNodeButton, DeleteNodeButton } from "./NodeControls";
 import { NoteNodeText, NotePlanWorkspace, NotePointActions, NotePointGenerateButton, NoteNodeReminder } from "./NotePlanWorkspace";
 import { useManualConspectus, type ManualConspectus } from "./useManualConspectus";
 
-import type { PointOffers } from "../planOffers";
 import type { PlanTimerState, SermonSectionKey } from "../types";
 import type { Sermon, SermonPoint } from "@/models/models";
 
@@ -86,10 +86,9 @@ interface ManualPointCardProps {
   /** Cells open for writing, each on its own, by the switch standing with its text. */
   editingIds: Readonly<Record<string, boolean>>;
   onSetEditing: (nodeIds: string[], editing: boolean) => void;
-  /** Words of this point left on the device without a save (`planOffers.ts`). */
-  offers?: PointOffers;
-  openedOffer?: string;
-  offerActions: PlanOfferActions;
+  /** Words of this point left on the device without a save, beside the text that stands (`planVersions.ts`). */
+  versions?: ShownVersions;
+  versionActions: PlanVersionActions;
   format: (nodeId: string, markdown: string) => string;
 }
 
@@ -161,7 +160,7 @@ const EditableTitle = ({
 };
 
 const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text, noteMode, readOnly = false, awaitingChoice, filedNotes,
-  editingIds, onSetEditing, offers, openedOffer, offerActions, format }: ManualPointCardProps) => {
+  editingIds, onSetEditing, versions: allVersions, versionActions, format }: ManualPointCardProps) => {
   const { t } = useTranslation();
   // The keyboard follows the switch: it moves to the toolbar's end on opening, back to the corner on closing.
   const [switchedId, setSwitchedId] = useState<string | null>(null);
@@ -178,8 +177,13 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
   // last cell is a legitimate edit, and gating on content left the old server text
   // impossible to remove.
   const isModified = nodeIds.some((id) => conspectus.modifiedNodeIds[id]);
-  /** Words that are not in the plan stand in the place of the ones they are compared with, until the person answers. */
-  const { shown: offer, quiet = [] } = (readOnly ? undefined : offers) ?? {};
+  /** Other texts of the point, and the one of them that is on the screen: undefined while there is nothing to decide. */
+  const versions = readOnly ? undefined : allVersions;
+  const looked = versions && versions.shown.kind !== "standing" ? versions : undefined;
+  const firstCompared = nodeIds.find((id) => looked && id in looked.shown.cells);
+  const choosing = Boolean(versions && !versions.writing);
+  const isLit = isModified || choosing;
+  const save = () => conspectus.savePoint(point.id, section, nodeIds);
 
   return (
     <div className={`h-full rounded-lg border bg-white py-4 ${INNER_FRAME_SIDE[4]} shadow-sm dark:bg-gray-800`}>
@@ -190,26 +194,29 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
             value={point.text}
             ariaLabel={t("plan.renamePoint")}
             onRename={(next) => conspectus.renamePoint(point.id, next)}
+            // On a phone the versions leave the name a third of the line: it goes on to the next one instead of being cut.
+            className={versions && "max-sm:whitespace-normal"}
           />}
         </span>
-        {!readOnly && !offer && <div className="flex shrink-0 items-center gap-2">
+        {!readOnly && <div className="flex shrink-0 items-center gap-2">
+          {versions && <PlanVersionTurn pointId={point.id} versions={versions} actions={versionActions} />}
           {noteMode && <NotePointGenerateButton point={point} section={section} />}
           <button
             type="button"
-            onClick={() => void conspectus.savePoint(point.id, section, nodeIds)}
-            disabled={!isModified || nodeIds.some(id => conspectus.busyNodeIds.has(id))}
+            onClick={() => void (versions ? versionActions.decide(point.id, save) : save())}
+            disabled={!isLit || Boolean(versions?.settling) || (choosing && awaitingChoice) || nodeIds.some(id => conspectus.busyNodeIds.has(id))}
             /**
              * THE SAME SIGNAL AS THE PAIRED SCREEN: the button lights up in the section's
              * colour while something is unsaved. Two screens over one plan teaching different
              * things about "is my work stored" is how a card gets left behind.
              */
             className={`inline-flex h-8 items-center rounded-md px-2 py-1 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-              isModified
+              isLit
                 ? `${tone.saveButton} text-white`
                 : "bg-gray-200 text-gray-800 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
             }`}
-            title={t("plan.save")}
-            aria-label={t("plan.save")}
+            title={t(versions && choosing ? versionSaveLabel(versions) : "plan.save")}
+            aria-label={t(versions && choosing ? versionSaveLabel(versions) : "plan.save")}
           >
             <Save className="h-4 w-4" />
           </button>
@@ -224,9 +231,7 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
         </div>}
       </h3>
 
-      {offer ? <PlanPointOffer key={offer.id} pointId={point.id} offer={offer} nodes={nodes} visible={text} format={format} unsaved={isModified}
-        opened={openedOffer === offer.id} busy={awaitingChoice || nodeIds.some(id => conspectus.busyNodeIds.has(id))} actions={offerActions} subheadingClass={tone.text} />
-      : <>
+      {versions && <PlanVersionNotes versions={versions} />}
       {noteMode && <NotePointActions point={point} />}
       <div className="space-y-3">
         {nodes.map((node) => (
@@ -265,7 +270,7 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
               hasPlan={Boolean(text[node.id]?.trim())}
             />}
             <NoteNodeText point={point} nodeId={node.id}>
-              {editingIds[node.id] && !readOnly ? (
+              {editingIds[node.id] && !readOnly && !looked ? (
                 <PlanCellEditor
                   nodeId={node.id}
                   acceptsInput={() => !conspectus.isTransferringText(node.id)}
@@ -284,9 +289,12 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
                 />
               ) : (
                 <div className={`flow-root rounded-md border border-gray-200 bg-gray-50/70 py-4 ${INNER_FRAME_SIDE[4]} dark:border-gray-700/70 dark:bg-gray-900/20`}>
-                  {!readOnly && <PlanCellEditToggle editing={false} className="float-right -mr-2 -mt-2 ml-2"
-                    takeFocus={switchedId === node.id} onToggle={() => setCellEditing(node.id, true)} />}
-                  <MarkdownDisplay content={text[node.id] || t(NO_PLAN_CONTENT_KEY)} />
+                  {/* A comparison is for looking, and the text of the plan under his own words is to go back to: neither is written in. */}
+                  {!readOnly && !versions?.settling && !looked?.compared && looked?.shown.kind !== "saved" && <PlanCellEditToggle editing={false} className="float-right -mr-2 -mt-2 ml-2"
+                    takeFocus={switchedId === node.id} onToggle={() => looked ? void versionActions.write(point.id, node.id) : setCellEditing(node.id, true)} />}
+                  {looked ? <PlanVersionCell nodeId={node.id} versions={looked} format={format} legend={node.id === firstCompared}>
+                    {(markdown) => <MarkdownDisplay content={markdown.trim() ? markdown : t(NO_PLAN_CONTENT_KEY)} />}
+                  </PlanVersionCell> : <MarkdownDisplay content={text[node.id] || t(NO_PLAN_CONTENT_KEY)} />}
                 </div>
               )}
             </NoteNodeText>
@@ -301,8 +309,6 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
           onAdd={(text) => conspectus.addSubPoint(point.id, text)}
         />}
       </div>
-      </>}
-      <PlanQuietOffers pointId={point.id} offers={quiet} show={offerActions.show} />
     </div>
   );
 };
@@ -364,6 +370,8 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
    * editor's cells are merged over time and would keep text a newer copy no longer has.
    */
   const storedText = useMemo(() => readPlanText(sermon), [sermon]);
+  const checkpoint = source.document.state?.checkpoint;
+  const savedText = useMemo(() => savedPlanCells(storedText, checkpoint), [storedText, checkpoint]);
   const filedNotes = useMemo(() => (sermon ? notePlanFiledNotes(sermon) : {}), [sermon]);
   const shownText = copyReadOnly ? storedText : conspectus.contentByNodeId;
 
@@ -393,7 +401,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
     const point = SECTIONS.flatMap((section) => sermon?.outline?.[section] ?? []).find(({ id }) => id === pointId);
     return point ? planNodesForPoint(point).map((node) => node.id) : [];
   };
-  /** Words left on this device without a save stand in their own point, as on the paired screen (`planOffers.ts`). */
+  /** Words left on this device without a save stand in their own point, as on the paired screen (`planVersions.ts`). */
   const confirmedText = useMemo(() => {
     const confirmed = source.document.confirmed?.value as unknown as Sermon | undefined;
     return confirmed && readPlanText(confirmed);
@@ -401,34 +409,30 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
   const deviceTexts = usePlanDraftSources({
     owner, sermonId, outline: sermon?.outline, confirmed: confirmedText, recovery, legacy: draft, enabled: !readOnly,
   });
-  const { offers: pointOffers, opened: openedOffers, show: showOffer } = usePlanPointOffers({
-    sermonId, revision: confirmedRevision, sources: deviceTexts.sources, saved: storedText, visible: conspectus.contentByNodeId,
+  const standingWords = (cells: Record<string, string>) =>
+    Object.fromEntries(Object.keys(cells).map((id) => [id, conspectus.contentByNodeId[id] ?? ""]));
+  const { versions, actions: versionActions, question: versionQuestion } = usePlanPointVersions({
+    sermonId, revision: confirmedRevision, sources: deviceTexts.sources, saved: savedText, visible: conspectus.contentByNodeId,
     cellsOf: cellsOfPoint, isWriting: (pointId) => cellsOfPoint(pointId).some((id) => editingIds[id]),
-    isUnsaved: (nodeId) => Boolean(conspectus.modifiedNodeIds[nodeId]),
-  });
-  const offerActions: PlanOfferActions = {
-    take: async (pointId, offer) => {
-      const before = Object.fromEntries(Object.keys(offer.cells).map((id) => [id, conspectus.contentByNodeId[id] ?? ""]));
-      const applying = conspectus.applyProposal({ ...offer.cells }, before);
+    isUnsaved: (nodeId) => Boolean(conspectus.modifiedNodeIds[nodeId]), setWriting: setCellsEditing,
+    lay: (_pointId, cells) => conspectus.layProposal(cells, standingWords(cells)),
+    take: async (_pointId, cells) => {
+      const applying = conspectus.applyProposal(cells, standingWords(cells));
       if (!applying) {
-        toast.info(t("plan.offer.changed"));
-        return;
+        toast.info(t("plan.versions.changed"));
+        return false;
       }
       try {
         // A save another device answered differently is asked about above the plan; the words are kept there.
-        if (await applying) toast.success(t("plan.pointSaved"));
-        offer.retire();
-        showOffer(pointId);
+        const saved = await applying;
+        if (saved) toast.success(t("plan.pointSaved"));
+        return saved;
       } catch (error) {
         toast.error(t(writeFailureTranslationKey(error, "errors.failedToSavePoint")));
+        return false;
       }
     },
-    keep: (offer) => offer.retire(),
-    show: (pointId, offerId) => {
-      if (offerId) setCellsEditing(cellsOfPoint(pointId), false);
-      showOffer(pointId, offerId);
-    },
-  };
+  });
   const awaitingChoice = !readOnly && structureChoicePending(source.document);
   /** Unsaved text whose card is gone — typed here, or left by an earlier session — kept in sight. */
   const orphans = mergeOrphans(
@@ -550,6 +554,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
 
   return (
     <div className={`space-y-6 py-4 ${PAGE_SIDE[4]}`}>
+      {versionQuestion}
       {unavailable && <RecordUnavailable presence={source.document.presence}
         onBack={() => router.push('/sermons')} onRetry={source.refreshSermon} />}
       <PlanOverlayPortal
@@ -643,9 +648,8 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
                   filedNotes={filedNotes}
                   editingIds={editingIds}
                   onSetEditing={setCellsEditing}
-                  offers={pointOffers[point.id]}
-                  openedOffer={openedOffers[point.id]}
-                  offerActions={offerActions}
+                  versions={versions[point.id]}
+                  versionActions={versionActions}
                   format={formatCell}
                 />
               ))}

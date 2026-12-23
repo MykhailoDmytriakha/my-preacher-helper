@@ -6,7 +6,7 @@ import { planNodesForPoint } from './planNodes';
 
 import type { PlanOrphanCell } from './planDraftTypes';
 import type { PlanRecovery } from './PlanModeStatus';
-import type { PlanOfferSource } from './planOffers';
+import type { PlanOfferSource } from './planVersions';
 import type usePlanTextDraft from './usePlanTextDraft';
 import type { SermonOutline } from '@/models/models';
 
@@ -24,7 +24,7 @@ function pointsOfCells(outline: SermonOutline | null | undefined): Map<string, s
 }
 
 /**
- * Words of the plan that stayed on this device without a save, each as a text of its own point (`planOffers.ts`):
+ * Words of the plan that stayed on this device without a save, each as a text of its own point (`planVersions.ts`):
  * the drafts the document's editor kept, and the copies older versions of the app left beside them.
  */
 export function usePlanDraftSources({ owner, sermonId, outline, confirmed, recovery, legacy, enabled }: {
