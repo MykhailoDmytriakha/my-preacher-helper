@@ -2,19 +2,22 @@
 
 import { isPreparationTextField } from '@/utils/preparationFieldValues';
 
+import { shareNoteOpenings } from './checkpointCopy';
 import { checkpointKey, protectedCheckpointReference } from './checkpointKeys';
+import { readAnsweredProjections, validateCheckpointReferences } from './checkpointReferences.client';
 import { orderCommitRequests } from './commits';
+import { packPendingNoteText } from './pendingNoteText';
 import { equalValues } from './protocol';
 import { isResumableStudyNoteReturn, reconcileRecoveryRecord, recoveryCheckpointEditorId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
 import { recoveryChoiceFingerprint } from './recoveryChoice';
 import { recoveryOrigins } from './recoverySource';
 import { retireRecoveryVersions, versionRecoveryRecord } from './recoverySource.client';
 import { activeOrdinaryEditorKey, checkpointCommitReferences, collectCommitRows, commitProjectionKey, commitSnapshotKey, type CommitCollector } from './retention.client';
-import { validateCommitReferences, type StorageRead } from './storage.client';
 import { storeDraftActionTimes } from './storedActionTimes';
 
 import type { CommitRequest } from './commits';
 import type { EditorRecord, SettledCheckpoint } from './controller';
+import type { StorageRead } from './storage.client';
 
 export { checkpointKey } from './checkpointKeys';
 
@@ -28,25 +31,28 @@ export const STUDY_NOTE_RETURN_ROW = 'study-note-content-return';
 export const studyNoteReturnKey = (owner: string, noteId: string, editorId: string) => [STUDY_NOTE_RETURN_ROW, owner, noteId, editorId];
 
 function deviceCheckpointRecord(record: EditorRecord) {
-  const { sermonTextRetry, ...checkpoint } = record.checkpoint;
+  const stored = shareNoteOpenings(record.checkpoint);
+  const { sermonTextRetry, ...checkpoint } = stored;
   // Preserve the field name already understood by older readers of preparation drafts.
   return sermonTextRetry && isPreparationTextField(sermonTextRetry.field)
-    ? { ...record, checkpoint: { ...checkpoint, preparationTextRetry: sermonTextRetry } } : record;
+    ? { ...record, checkpoint: { ...checkpoint, preparationTextRetry: sermonTextRetry } } : { ...record, checkpoint: stored };
 }
 
 /** Reuse the same validation and retention rules inside an existing native transaction. */
 export function writeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record: EditorRecord,
   creating: boolean, done: () => void, collect: CommitCollector = collectCommitRows, mode: 'collect' | 'defer' | 'quiet' = 'collect'): void {
-  placeCheckpointRecord(store, read, record, creating, versionRecoveryRecord, released => {
+  placeCheckpointRecord(store, read, record, creating, versionRecoveryRecord, (released, uncertain) => {
     // A letter remains a local write. If it dropped the last reference, the next maintenance pass must know.
     if (mode === 'defer') {
-      if (released) collect.released?.(record.owner);
+      // A collector with bounded quiet passes rechecks unknown releases on its
+      // regular sweep, just like releases by other tabs. Known releases stay eager.
+      if (released || (uncertain && !collect.quiet)) collect.released?.(record.owner);
       done();
       return;
     }
     const run = !released && mode === 'quiet' ? collect.quiet ?? collect : collect;
     run(store, read, record.owner, done);
-  });
+  }, mode !== 'collect');
 }
 
 /** Store the deciding copy and any later work it leaves for recovery in the same transaction. */
@@ -145,40 +151,58 @@ function whenAcceptedCopiesReleased(store: IDBObjectStore, read: StorageRead, ow
 
 /** The editor's rule for its own copy — kept while it holds the person's work, otherwise removed — without collecting rows. */
 function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record: EditorRecord,
-  creating: boolean, version: (record: EditorRecord) => EditorRecord, done: (released: boolean) => void): void {
+  creating: boolean, version: (record: EditorRecord) => EditorRecord, done: (released: boolean, uncertain?: boolean) => void,
+  allowQuiet = false): void {
   const frozen = validateRecoveryRecord(record, record.owner, record.editorId);
-  read(store.get(checkpointKey(record.owner, record.editorId)), current => {
-    if (creating && current !== undefined) throw new Error('Recovery target already exists');
-    const references = checkpointCommitReferences(frozen);
-    validateCommitReferences(store, read, record.owner, references, () => {
-      if (frozen.checkpoint.confirmed.resource.collection === 'studyNotes') {
-        const wasTracked = Boolean(current?.checkpoint?.studyNoteContentReturn || current?.checkpoint?.studyNoteContentDraft?.noteReturn);
-        if (wasTracked || frozen.checkpoint.studyNoteContentReturn || frozen.checkpoint.studyNoteContentDraft?.noteReturn) {
-          const witness = studyNoteReturnKey(frozen.owner, frozen.checkpoint.confirmed.resource.id, frozen.editorId);
-          if (isResumableStudyNoteReturn(frozen)) store.put(true, witness);
-          else if (wasTracked) store.delete(witness);
-        }
+  const completed = frozen.completedCommits ?? [];
+  const { resource } = frozen.checkpoint.confirmed;
+  const witness = resource.collection === 'studyNotes' ? studyNoteReturnKey(frozen.owner, resource.id, frozen.editorId) : undefined;
+  const references = checkpointCommitReferences(frozen);
+  const key = checkpointKey(record.owner, record.editorId);
+  const place = (current: EditorRecord | undefined, projections: readonly string[], refreshMarker = false, mayRelease = false) => {
+    if (witness) {
+      const refresh = refreshMarker || current?.checkpoint?.studyNoteContentReturn || current?.checkpoint?.studyNoteContentDraft?.noteReturn;
+      if (refresh || frozen.checkpoint.studyNoteContentReturn || frozen.checkpoint.studyNoteContentDraft?.noteReturn) {
+        if (isResumableStudyNoteReturn(frozen)) store.put(true, witness);
+        else if (refresh) store.delete(witness);
       }
-      const keeps = shouldRetainCheckpoint(frozen);
-      const retained = new Set(references);
-      const released = Boolean(frozen.completedCommits?.length) || (!keeps && Boolean(frozen.recoveryOrigins?.length))
-        || checkpointCommitReferences(current).some(id => !retained.has(id));
-      if (keeps) {
-        store.put(storeDraftActionTimes(deviceCheckpointRecord(version(frozen)), 'checkpoint'), checkpointKey(record.owner, record.editorId));
-        // An older tab can deliver a request without being able to read the protected checkpoint.
-        const reference = protectedCheckpointReference(record.owner, record.editorId);
-        if (reference) {
-          if (references.length) store.put({ commitReferences: references }, reference);
-          else store.delete(reference);
-        }
-      } else deleteCheckpointRecord(store, record.owner, record.editorId);
-      for (const id of frozen.completedCommits ?? []) store.delete(commitProjectionKey(record.owner, id));
-      retireRecoveryVersions(store, read, keeps ? [] : recoveryOrigins(frozen.recoveryOrigins), id => {
-        const editorId = recoveryCheckpointEditorId(frozen.owner, id);
-        if (editorId === null || editorId === frozen.editorId) return null;
-        return { key: checkpointKey(frozen.owner, editorId), remove: () => deleteCheckpointRecord(store, frozen.owner, editorId), owns: value => Boolean(validateRecoveryRecord(value,
-          frozen.owner, editorId, frozen.checkpoint.confirmed.resource)) };
-      }, () => done(released));
-    });
+    }
+    const keeps = shouldRetainCheckpoint(frozen);
+    const retained = current && new Set(references);
+    const released = completed.length > 0 || (!keeps && Boolean(frozen.recoveryOrigins?.length))
+      || (retained !== undefined && checkpointCommitReferences(current).some(id => !retained.has(id)));
+    if (keeps) {
+      store.put(packPendingNoteText(storeDraftActionTimes(deviceCheckpointRecord(version(frozen)), 'checkpoint')), key);
+      // An older tab can deliver a request without being able to read the protected checkpoint.
+      const reference = protectedCheckpointReference(record.owner, record.editorId);
+      if (reference) {
+        if (references.length) store.put({ commitReferences: references }, reference);
+        else store.delete(reference);
+      }
+    } else deleteCheckpointRecord(store, record.owner, record.editorId);
+    for (const id of projections) store.delete(commitProjectionKey(record.owner, id));
+    retireRecoveryVersions(store, read, keeps ? [] : recoveryOrigins(frozen.recoveryOrigins), id => {
+      const editorId = recoveryCheckpointEditorId(frozen.owner, id);
+      if (editorId === null || editorId === frozen.editorId) return null;
+      return { key: checkpointKey(frozen.owner, editorId), remove: () => deleteCheckpointRecord(store, frozen.owner, editorId), owns: value => Boolean(validateRecoveryRecord(value,
+        frozen.owner, editorId, frozen.checkpoint.confirmed.resource)) };
+    }, () => done(released, mayRelease));
+  };
+  const validate = () => validateCheckpointReferences(store, read, record.owner, references, completed.length, coversOwner => {
+    if (creating) return place(undefined, completed);
+    // Receipts already trigger collection. If every live Save is still referenced,
+    // there is nothing to release. Neither case needs a copy of the previous draft.
+    if (witness && completed.length) return readAnsweredProjections(store, read, frozen.owner, completed, ids => place(undefined, ids, true));
+    if (witness && coversOwner) return read(store.getKey(witness), existing => place(undefined, completed, existing !== undefined));
+    // A mixed queue cannot prove that no hold was dropped. A later sweep can
+    // check this without cloning the previous note on every letter and pause.
+    if (witness && allowQuiet && references.length >= 12) return read(store.getKey(witness), existing =>
+      place(undefined, completed, existing !== undefined, true));
+    read(store.get(key), current => place(current, completed));
+  });
+  if (!creating) return validate();
+  read(store.get(key), current => {
+    if (current !== undefined) throw new Error('Recovery target already exists');
+    validate();
   });
 }

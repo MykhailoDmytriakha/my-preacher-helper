@@ -1,8 +1,10 @@
 'use client';
 
-import { hasAcceptedProjectionCandidates } from './acceptedProjectionIndex';
+import { acceptedNoteBatch } from './acceptedNoteBatch';
+import { hasAcceptedProjectionCandidates, hasDocumentAnswerCandidates } from './acceptedProjectionIndex';
 import { cancellationScope } from './atomicCommits';
 import { PendingStartupAutosave } from './automaticDraftResume';
+import { readWaitingNoteRoot } from './blockedNoteQueue.client';
 import { isCapturedTransferReplay, planCaptureTransfer } from './captureTransfer';
 import { checkpointKey, deleteCheckpointRecord, withClosedActionComparison, writeCheckpointRecord, writeChoiceCheckpoints } from './checkpointStorage.client';
 import { closedManualSave } from './closedManualSave';
@@ -31,6 +33,7 @@ import { projectServiceOrderInput, serviceOrderInputKey } from './serviceOrderIn
 import { createEngineStorageTransaction, engineOwnerRange, validateCommitReferences, type StorageRead } from './storage.client';
 import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
 
+import type { WaitingNoteCapture } from './blockedNoteQueue';
 import type { EditorRecord } from './controller';
 import type { OrdinaryEditorLease, OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
 import type { ResourceRef } from './types';
@@ -82,7 +85,9 @@ function retainPredecessor(store: IDBObjectStore, request: CommitRequest): void 
     }
     for (const id of request.deleteAfter ?? []) references.add(id);
   }
-  if (references.size) store.put({ commitReferences: [...references] }, key);
+  const waitingNote = request.revision === 0 && request.state === 'queued' && !request.initialized
+    && !request.command && !request.atomic && request.predecessor && request.baseline.resource.collection === 'studyNotes';
+  if (references.size) store.put({ commitReferences: [...references], ...(waitingNote && { waitingNoteGeneration: request.editGeneration }) }, key);
   else store.delete(key);
 }
 
@@ -382,13 +387,29 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
     const requests = await reading;
     return await isolateLegacyHardQuestionRequests(transaction, owner, requests) ? list(owner) : requests;
   };
+  const readHistory = (store: IDBObjectStore, read: StorageRead, owner: string, done: (rows: CommitRequest[]) => void,
+    history?: WaitingNoteCapture | null) => {
+    if (!history) return readCommitRows(store, read, owner, done);
+    readWaitingNoteRoot(store, read, owner, history.hint, (root, mixed) => {
+      if (!root) return readCommitRows(store, read, owner, done);
+      const verified = [root, ...history.successors];
+      if (!mixed) return done(verified);
+      readCommitRows(store, read, owner, done, undefined, verified);
+    }, 'capture');
+  };
   return {
     validatesClosedManualSource: true,
     validatesMembershipChoiceSource: true,
     list: owner => listWithLegacyRepair(owner, list(owner)),
-    listForAcceptedProjections: owner => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
+    readWaitingNoteRoot: (owner, hint) => transaction('readonly', (store, read, done) =>
+      readWaitingNoteRoot(store, read, owner, hint, done)),
+    listForNoteCapture: (owner, history) => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly',
+      (store, read, done) => readHistory(store, read, owner, done, history))),
+    mayHaveDocumentAnswers: owner => transaction('readonly', (store, read, done) =>
+      hasDocumentAnswerCandidates(store, read, owner, done)),
+    listForAcceptedProjections: (owner, history) => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
       hasAcceptedProjectionCandidates(store, read, owner, possible => {
-        if (possible) readCommitRows(store, read, owner, done);
+        if (possible) readHistory(store, read, owner, done, history?.());
         else done([]);
       });
     })),
@@ -403,12 +424,25 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
     readByIds: (owner, ids) => transaction('readonly', (store, read, done) => {
       readCommitIdentities(store, read, owner, ids, requests => done([...requests.values()]));
     }),
-    readChainStep: (owner, knownIds, ids) => transaction('readonly', (store, read, done) => {
-      // Every request kind already shares this durable identity index, including older writers.
+    readChainStep: (owner, knownIds, expected) => transaction('readonly', (store, read, done) => {
+      // The preceding pass already knows the addresses. Issue all reads together,
+      // but accept no body until this transaction has checked its identity too.
+      const rows: CommitRequest[] = [];
+      let remaining = 1 + 2 * expected.length, valid = true;
+      const finish = (matches: boolean) => {
+        valid = valid && matches;
+        if (!--remaining) done(valid ? rows : null);
+      };
       read(store.getAllKeys(engineOwnerRange('identity', owner)), keys => {
-        if (keys.some(key => !Array.isArray(key) || typeof key[2] !== 'string' || !knownIds.has(key[2]))) { done(null); return; }
-        readCommitIdentities(store, read, owner, ids, requests => {
-          done(requests.size === ids.length ? ids.map(id => requests.get(id)!) : null);
+        finish(keys.every(key => Array.isArray(key) && typeof key[2] === 'string' && knownIds.has(key[2])));
+      });
+      expected.forEach((item, i) => {
+        const address = commitRowKey(item);
+        read(store.get(['identity', owner, item.id]), stored => finish(equalValues(stored, address)));
+        read(store.get(address), (row: CommitRequest | undefined) => {
+          if (!row || row.owner !== owner || row.id !== item.id) return finish(false);
+          rows[i] = readDraftActionTimes(row, 'commit');
+          finish(true);
         });
       });
     }),
@@ -628,8 +662,14 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
         });
       });
     }),
-    releaseProjection: (owner, ids) => transaction('readwrite', (store, read, done) => {
+    releaseProjection: (owner, ids, cachedRevisions) => transaction('readwrite', (store, read, done) => {
       readCommitIdentities(store, read, owner, ids, requested => {
+        // A newer answer may have arrived while the snapshot was being written.
+        // Leave its holds for the next repair, including the rest of an atomic action.
+        if (cachedRevisions && [...requested.values()].some(row => cachedRevisions.get(row.id) !== row.revision)) {
+          done(undefined);
+          return;
+        }
         const missing = [...requested.values()].flatMap(request =>
           request.atomic?.participants.filter(id => !requested.has(id)) ?? []);
         readCommitIdentities(store, read, owner, missing, participants => {
@@ -638,6 +678,10 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
               const item = requested.get(id) ?? participants.get(id);
               return item && ['acknowledged', 'cancelled'].includes(item.state) && !item.unfinalized.length;
             }));
+          const release = (request: CommitRequest) => {
+            store.delete(commitProjectionKey(owner, request.id));
+            store.delete(commitSnapshotKey(owner, request.id));
+          };
           let ordered: CommitRequest[] | undefined;
           const projectNext = (index: number): void => {
             const request = ready[index];
@@ -646,8 +690,7 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
               else done(undefined);
               return;
             }
-            store.delete(commitProjectionKey(owner, request.id));
-            store.delete(commitSnapshotKey(owner, request.id));
+            release(request);
             read(store.get(checkpointKey(owner, request.editorId)), record => {
               const closedField = recordedClosedChoice(request);
               if (record && closedField && request.result?.kind === 'acknowledged'
@@ -668,7 +711,15 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
               else readCommitRows(store, read, owner, requests => { ordered = orderCommitRequests(requests); project(ordered); });
             });
           };
-          projectNext(0);
+          // Recheck the actual rows in this transaction. A recovered editor still
+          // needs the ordinary ordered reconciliation against its current draft.
+          const batch = acceptedNoteBatch(owner, ready);
+          if (!batch) return projectNext(0);
+          read(store.get(checkpointKey(owner, batch.editorId)), record => {
+            if (record?.recoveryOrigins?.length) return projectNext(0);
+            ready.forEach(release);
+            collect(store, read, owner, () => done(undefined));
+          });
         });
       });
     }),

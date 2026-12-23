@@ -67,8 +67,23 @@ const recoveryVersion = (record: unknown) =>
 const noTime = ([field]: readonly string[]) =>
   ['analysisFrameActionTime', 'bibleMarkStroke', 'studyNoteReferenceEvidence'].includes(field) ? undefined : null;
 
+/** Every keystroke writes this checkpoint. Find the kinds of pending actions once,
+ * then keep the declared order of their clock paths for older readers. */
+function checkpointTimePaths(record: unknown) {
+  const pending = (record as { checkpoint?: { pending?: unknown } } | null)?.checkpoint?.pending;
+  if (!pending || typeof pending !== 'object' || Array.isArray(pending)) return paths.checkpoint;
+  const present = new Set<string>();
+  for (const intent of Object.values(pending)) {
+    if (!intent || typeof intent !== 'object') continue;
+    for (const name of Object.getOwnPropertyNames(intent)) present.add(name);
+  }
+  return paths.checkpoint.filter(([root, key, wildcard, action]) => root !== 'checkpoint' || key !== 'pending'
+    || wildcard !== '*' || !action || action === '*' || action === '[]' || present.has(action));
+}
+
 function visitTimes<T>(record: T, kind: RecordKind, visit: ActionTimeVisitor, missingKeys?: (path: readonly string[]) => readonly string[]): T {
-  return paths[kind].reduce<T>((current, path) => visitActionTimePath(current, path, visit, missingKeys) as T, record);
+  const declared = kind === 'checkpoint' ? checkpointTimePaths(record) : paths[kind];
+  return declared.reduce<T>((current, path) => visitActionTimePath(current, path, visit, missingKeys) as T, record);
 }
 
 /** The old readers keep the action and see its original clockless representation. */

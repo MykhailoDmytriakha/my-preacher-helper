@@ -1,6 +1,7 @@
 'use client';
 
 import { CHECKPOINT_ROW, PROTECTED_CHECKPOINT_ROW_KINDS } from './checkpointKeys';
+import { checkpointsHoldQueue } from './checkpointReferences.client';
 import { captureLifetimeEditor, manualScopeParentPrefix, protectedSermonRecoveryKind, retirableManualParent,
   RETIRABLE_EDITOR_PREFIX, RETIRABLE_MANUAL_SCOPE_PREFIX, sharesEditorOpening } from './editorIdentity';
 import { HARD_QUESTION_GROUP_TITLE_CAPABILITY, hasHardQuestionEvidence } from './hardQuestionEvidence';
@@ -90,11 +91,28 @@ export const commitDependencyKey = (owner: string, id: string): IDBValidKey => [
 
 /** Each capability has its own range so older bundles cannot prepare unsupported participants. */
 export function readCommitRows(store: IDBObjectStore, read: StorageRead, owner: string, done: (requests: CommitRequest[]) => void,
-  remember?: (key: IDBValidKey, request: CommitRequest) => void): void {
+  remember?: (key: IDBValidKey, request: CommitRequest) => void, verified?: readonly CommitRequest[]): void {
   const batches: CommitRequest[][] = [];
   let remaining = COMMIT_ROW_KINDS.length;
   COMMIT_ROW_KINDS.forEach((kind, position) => {
     const range = engineOwnerRange(kind, owner);
+    if (kind === 'request' && verified?.length) {
+      // Preserve native order, including unrelated rows that have no identity entry.
+      const known = new Map(verified.map(row => [JSON.stringify(commitRowKey(row)), row]));
+      read(store.getAllKeys(range), keys => {
+        const values: CommitRequest[] = [];
+        batches[position] = values;
+        let left = keys.length;
+        const finish = () => { if (!left && !--remaining) done(batches.flat()); };
+        keys.forEach((key, i) => {
+          const row = known.get(JSON.stringify(key));
+          if (row) { values[i] = row; left--; }
+          else read(store.get(key), value => { values[i] = readDraftActionTimes(value, 'commit'); left--; finish(); });
+        });
+        finish();
+      });
+      return;
+    }
     read(store.getAll(range), (values: CommitRequest[]) => {
       const decoded = values.map(value => readDraftActionTimes(value, 'commit'));
       batches[position] = decoded;
@@ -186,7 +204,7 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
   let requests: CommitRequest[] = [];
   const references = new Set<string>();
   const meetingStages = new Map<string, ManualScopeRecord>();
-  let remaining = 4;
+  let remaining = 3;
   const collectible = (request: CommitRequest) => ['acknowledged', 'cancelled'].includes(request.state)
     && !request.unfinalized.length && !references.has(request.id);
   const removeCollectedRequests = () => {
@@ -245,12 +263,7 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
       if (!--unchecked) removeCollectedRequests();
     });
   };
-  readCommitRows(store, read, owner, values => { requests = values; finish(); });
-  read(store.getAll(engineOwnerRange(CHECKPOINT_ROW, owner)), (values: unknown[]) => {
-    readCheckpointReferences(values);
-    finish();
-  });
-  for (const kind of ['manual', 'reference']) {
+  const readReferences = (kind: 'manual' | 'reference') => {
     read(store.getAll(engineOwnerRange(kind, owner)), values => {
       for (const envelope of values as Array<{ commitReferences?: string[]; record?: ManualScopeRecord | null }>) {
         for (const id of envelope.commitReferences ?? []) references.add(id);
@@ -260,7 +273,16 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
       }
       finish();
     });
-  }
+  };
+  read(store.getAll(engineOwnerRange(CHECKPOINT_ROW, owner)), (values: unknown[]) => {
+    readCheckpointReferences(values);
+    checkpointsHoldQueue(store, read, owner, references, COMMIT_ROW_KINDS, held => {
+      if (held) return done();
+      readCommitRows(store, read, owner, rows => { requests = rows; finish(); });
+      readReferences('manual');
+      readReferences('reference');
+    });
+  });
 }
 
 // Give consecutive writes one sweep while keeping released payloads out of later queue reads.

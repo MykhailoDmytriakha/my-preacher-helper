@@ -1,4 +1,5 @@
 import { collectionHeadRef, feedVersion } from './feed';
+import { NoteReceiptRefresh } from './noteReceiptRefresh';
 import { equalValues, getResourcePolicy, isValidIdentifier } from './protocol';
 import { canReplaceSnapshot, storesNewCopy } from './snapshotFreshness';
 
@@ -127,6 +128,7 @@ export class CollectionReader {
   private visible = true;
   private disposed = false;
   private readonly entries = new Map<string, CollectionEntry>();
+  private readonly noteListRefresh = new NoteReceiptRefresh();
   private readonly pageSize: number;
   private readonly maxPages: number;
   private readonly retryIntervalMs: number;
@@ -152,6 +154,7 @@ export class CollectionReader {
   setOwner(owner: string | null): void {
     if (this.disposed || this.owner === owner) return;
     this.owner = owner;
+    this.noteListRefresh.clear();
     this.generation += 1;
     for (const entry of this.entries.values()) {
       entry.closed = true;
@@ -326,6 +329,17 @@ export class CollectionReader {
     return this.requestRefresh(collection, true);
   }
 
+  async refreshAfterNoteSave(delivery: Promise<void>): Promise<void> {
+    const entry = this.entries.get('studyNotes'), generation = this.generation;
+    if (!entry?.listeners.size || !this.online || !this.visible) return;
+    if (!await this.noteListRefresh.afterBurst(entry.collection, delivery, true)) return;
+    if (!this.current(entry, generation) || !entry.listeners.size || !this.online || !this.visible) return;
+    // Live notifications can precede the HTTP reply. Catch up on known versions
+    // without waiting for the extra probe, which may itself stall.
+    this.followHead(entry, generation);
+    await this.options.observer.refresh(collectionHeadRef(entry.owner, entry.collection));
+  }
+
   private requestRefresh(collection: string, explicit: boolean, reuseOpeningCache = false): Promise<CollectionState> {
     const entry = this.entry(collection);
     const generation = this.generation;
@@ -359,10 +373,7 @@ export class CollectionReader {
     };
     void operation.then(answer => {
       finish(answer.fromServer ? 'server' : 'skipped');
-      if (answer.fromServer && this.current(entry, generation) && this.online && this.visible
-        && entry.listeners.size && this.needsRefresh(entry)) {
-        this.background(this.requestRefresh(collection, false), entry, generation);
-      }
+      if (answer.fromServer) this.followHead(entry, generation);
     }, error => finish('failed', error));
     return promise.then(copy);
   }
@@ -370,6 +381,7 @@ export class CollectionReader {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.noteListRefresh.clear();
     this.generation += 1;
     for (const entry of this.entries.values()) {
       entry.closed = true;
@@ -676,13 +688,20 @@ export class CollectionReader {
           && entry.state.complete && entry.headVersion !== null && entry.state.version >= entry.headVersion
           ? 'server' : entry.state.snapshots.length || entry.state.complete ? 'cache' : 'unknown' };
         this.emit(entry);
-        if (entry.loaded && this.online && this.visible && this.needsRefresh(entry)) {
-          this.background(this.requestRefresh(entry.collection, false), entry, this.generation);
-        }
+        this.followHead(entry, this.generation);
       } catch (error) { this.report(entry, error); }
     });
     if (entry.closed || !entry.listeners.size) stop();
     else entry.stopHead = stop;
+  }
+
+  /** Keep the latest version while the list projects local saves. Only automatic
+   * catch-up waits (at most two seconds). Opening and explicit reads go through. */
+  private followHead(entry: CollectionEntry, generation: number): void {
+    if (this.current(entry, generation) && entry.loaded && entry.listeners.size && this.online && this.visible
+      && !this.noteListRefresh.isWaiting(entry.collection) && this.needsRefresh(entry)) {
+      this.background(this.requestRefresh(entry.collection, false), entry, generation);
+    }
   }
 
   private needsRefresh(entry: CollectionEntry): boolean {
@@ -693,6 +712,7 @@ export class CollectionReader {
 
   private restart(): void {
     this.generation += 1;
+    this.noteListRefresh.clear();
     for (const entry of this.entries.values()) {
       this.clearRefreshTimer(entry);
       entry.state = { ...entry.state, checking: false, freshness: entry.state.snapshots.length || entry.state.complete ? 'cache' : 'unknown' };

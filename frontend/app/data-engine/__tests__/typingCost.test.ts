@@ -17,6 +17,32 @@ let storage: ReturnType<typeof installStorageHarness>;
 beforeEach(() => { jest.clearAllMocks(); storage = installStorageHarness(); });
 const budget = (gets = 1, puts = 1, deletes = 0) => ({ transactions: 1, enumerations: 0, rows: 0, gets, puts, deletes });
 
+it('shows queued delivery without copying the whole note and its history to look for unanswered work', async () => {
+  const resource = { collection: 'studyNotes', id: 'offline' };
+  const h = documentEngineHarness({ resource,
+    value: { userId: 'owner', content: 'First', title: 'Opening', tags: [], scriptureRefs: [] },
+    metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false } });
+  const tab = h.createBrowser(), engine = tab.engine;
+  engine.setOnline(false); engine.setOwner('owner');
+  try {
+    const editor = await engine.openEditor(resource, tab.editorId(resource));
+    for (let index = 1; index <= 8; index++) {
+      const shown = editor.getState().checkpoint;
+      await editor.edit({ ...shown.draft, content: 'Paragraph ' + index }, shown);
+      await editor.save();
+      await settleEngine();
+    }
+    expect(Object.keys(editor.getState().checkpoint.pending)).toHaveLength(8);
+    const copies = jest.spyOn(DataSession.prototype, 'checkpoint');
+    try {
+      expect(editor.getDelivery()[0]).toMatchObject({ state: 'queued' });
+      engine['publishOpenAnswers']();
+      expect(engine.getOpenAnswerScopes()).toEqual([]);
+      expect(copies).not.toHaveBeenCalled();
+    } finally { copies.mockRestore(); }
+  } finally { tab.dispose(); }
+});
+
 it.each([0, 100, 1000])('keeps an open editor independent of %i unrelated unfinished Saves when typing', async size => {
   const resource = { collection: 'groups', id: 'group' };
   const baseline = { resource, value: { userId: 'owner', title: 'Original group', description: '' },
@@ -487,7 +513,9 @@ it('retains all participants and dependent requests required for a choice across
     index.set(saved, records.get(saved.id));
     records.set(saved.id, saved);
   };
+  expect(index.hasDecision()).toBe(false);
   [unrelated, other, tail, answered, root].forEach(remember);
+  expect(index.hasDecision()).toBe(true);
   remember({ ...other, revision: 1 });
   const select = () => cancellationScope(index.forChoice(records, 'owner', [answered.id]), '', [answered.id]);
   expect(select()).toEqual(cancellationScope([...records.values()], '', [answered.id]));
@@ -499,7 +527,15 @@ it('retains all participants and dependent requests required for a choice across
   index.delete(other);
   records.delete(other.id);
   expect(select).toThrow('Incomplete atomic commit ownership');
+  remember({ ...answered, state: 'cancelled', revision: 1 });
+  expect(index.hasDecision()).toBe(false);
+  remember({ ...tail, state: 'conflict', revision: 1 });
+  expect(index.hasDecision()).toBe(true);
+  index.delete(tail);
+  expect(index.hasDecision()).toBe(false);
+  remember(answered);
   index.clear(); records.clear();
+  expect(index.hasDecision()).toBe(false);
   expect(index.forChoice(records, 'owner', [answered.id], answered.editorId)).toEqual([]);
 });
 

@@ -505,7 +505,7 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
   displayRef.current = displayValue;
 
   const readWaiting = useCallback(async (engine: NonNullable<typeof browser>['engine']) => {
-    const view = await engine.readWorkspaceRecovery();
+    const view = await engine.readWorkspaceRecovery('notice');
     const documents = waitingDocuments(view.records, view.journal, fieldNameRef.current, displayRef.current, settingsAnswerRef.current);
     const routes = await view.routes(documents.filter(entry => entry.screen).map(entry => entry.resource));
     let index = 0;

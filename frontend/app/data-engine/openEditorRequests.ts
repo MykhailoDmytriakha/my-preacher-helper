@@ -23,6 +23,7 @@ export class OpenEditorRequests {
   private readonly collections = new Map<string, RequestBucket>();
   private readonly editors = new Map<string, RequestBucket>();
   private readonly dependents = new Map<string, RequestBucket>();
+  private readonly decisions = new Set<string>();
   private readonly order = new Map<string, number>();
   private sequence = 0;
 
@@ -44,6 +45,8 @@ export class OpenEditorRequests {
     add(this.resources, resource, request);
     add(this.collections, collection, request);
     add(this.editors, request.editorId, request);
+    if (request.state === 'conflict' || request.state === 'refused') this.decisions.add(request.id);
+    else this.decisions.delete(request.id);
     if (request.predecessor) add(this.dependents, request.predecessor, request);
   }
 
@@ -56,6 +59,7 @@ export class OpenEditorRequests {
 
   delete(request: CommitRequest): void {
     this.removeBuckets(request);
+    this.decisions.delete(request.id);
     this.order.delete(request.id);
   }
 
@@ -64,6 +68,7 @@ export class OpenEditorRequests {
     this.collections.clear();
     this.editors.clear();
     this.dependents.clear();
+    this.decisions.clear();
     this.order.clear();
     this.sequence = 0;
   }
@@ -76,6 +81,11 @@ export class OpenEditorRequests {
     const bucket = this.collections.get(JSON.stringify([owner, collection]));
     if (!bucket) return [];
     return [...bucket.values()].sort((a, b) => this.order.get(a.id)! - this.order.get(b.id)!);
+  }
+
+  /** Without a durable refusal or conflict, canCancelSavedIntent always returns false. */
+  hasDecision(): boolean {
+    return this.decisions.size > 0;
   }
 
   /** Follow every dependent and whole-action participant, including those on other documents. */

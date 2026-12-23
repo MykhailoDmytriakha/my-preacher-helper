@@ -51,6 +51,17 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); });
 
 describe('the current owner of a held verse', () => {
+  it('lets the mouse select while reading but stops native selection while choosing verses', () => {
+    render(<Reader />);
+    const target = verse();
+    const blocked = () => !fireEvent(target, new Event('selectstart', { bubbles: true, cancelable: true }));
+    pointer(target, 'pointerdown', 'mouse');
+    expect(blocked()).toBe(false);
+    advance(LONG_PRESS_MS + 1);
+    pointer(target, 'pointerup', 'mouse');
+    expect(blocked()).toBe(true);
+  });
+
   it.each([200, LONG_PRESS_MS + 30])('does not open a menu after a tool takes the input at %ims', (delay) => {
     const { rerender } = render(<Reader />);
     const words = verse();

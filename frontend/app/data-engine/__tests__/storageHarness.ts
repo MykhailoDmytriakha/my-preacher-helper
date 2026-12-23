@@ -11,6 +11,7 @@ export function installStorageHarness(indexes: Record<string, (value: unknown) =
   const harness = { counts: freshCounts(), resetCounts: () => { harness.counts = freshCounts(); }, rows: new Map<string, unknown>(), holdCommit: false, finishCommit: undefined as (() => void) | undefined,
     readFailure: false, writeFailure: false,
     onGet: undefined as ((key: unknown, keyOnly: boolean) => void) | undefined,
+    onKeyBatch: undefined as ((keys: readonly unknown[]) => void) | undefined,
     onEnumeration: undefined as ((keys: boolean, count: number, wholeStore: boolean) => void) | undefined,
     writeFailureFor: undefined as ((key: unknown, value: unknown) => boolean) | undefined,
     onFullRead: undefined as ((kind: unknown, mode: IDBTransactionMode, count: number) => void) | undefined,
@@ -101,15 +102,16 @@ export function installStorageHarness(indexes: Record<string, (value: unknown) =
           if (harness.writeFailureFor?.(key, undefined)) throw new Error('disk full');
           draft.delete(JSON.stringify(key));
         },
-        getAll: (range?: KeyRange) => {
-          const rows = inRange(range).map(([, value]) => value);
+        getAll: (range?: KeyRange, limit?: number) => {
+          const rows = inRange(range).slice(0, limit).map(([, value]) => value);
           harness.counts.enumerations += 1; harness.counts.rows += rows.length;
           harness.onFullRead?.(range?.lower[0], mode, rows.length);
           harness.onEnumeration?.(false, rows.length, !range);
           return read(rows);
         },
-        getAllKeys: (range?: KeyRange) => {
-          const keys = inRange(range).map(([key]) => JSON.parse(key));
+        getAllKeys: (range?: KeyRange, limit?: number) => {
+          const keys = inRange(range).slice(0, limit).map(([key]) => JSON.parse(key));
+          harness.onKeyBatch?.(keys);
           harness.counts.enumerations += 1; harness.counts.rows += keys.length;
           harness.onEnumeration?.(true, keys.length, !range);
           return read(keys);

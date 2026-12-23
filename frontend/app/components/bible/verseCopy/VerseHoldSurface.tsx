@@ -107,7 +107,7 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
   /*
    * A FINGER'S OR A PENCIL'S PRESS NEVER STARTS THE SYSTEM'S SELECTION (the owner's iPad, 31.10: its handle stood over the
    * verse's menu). Decided by the press, not by the screen: `(hover: none)` is false on an iPad with a trackpad. A mouse or a
-   * trackpad still selects. In Safari this guard is all there is: `user-select: none` on the text would put out the Pencil's
+   * trackpad still selects during reading, but never while choosing verses. In Safari this guard is all there is: `user-select: none` on the text would put out the Pencil's
    * lines (`TEXT_UNSELECTABLE`), and before Safari 26.2 it also blinds the word-under-a-point lookups the marks use
    * (`.howto/paint-marks-over-bible-text.md`). A selection that comes all the same is taken off, and the technical report says
    * so once per press. One begun while a finger's or a Pencil's menu is open lands outside the text — the menu stands over it —
@@ -137,9 +137,9 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
       recordDiagnostic('verse-pick', { source: 'touch', result });
     };
     const onSelectStart = (event: Event) => {
-      if (!lastTouch.current || inEditable(event.target as Node | null)) return;
+      if ((!lastTouch.current && !copy.picking) || inEditable(event.target as Node | null)) return;
       event.preventDefault();
-      say('selection-stopped');
+      if (lastTouch.current) say('selection-stopped');
     };
     const onSelectionChange = () => {
       if (lastTouch.current && dropSystemSelection(article)) say('selection-cleared');
@@ -160,7 +160,7 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
       article.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('selectionchange', onSelectionChange);
     };
-  }, [articleRef]);
+  }, [articleRef, copy.picking]);
 
   // A hold back at rest has no holder, whatever lift or loss of the pointer ended it — a lift taken by another element (a
   // grip's capture) never leaves the next press locked out.

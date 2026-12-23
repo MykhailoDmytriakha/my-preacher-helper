@@ -3,6 +3,19 @@ import { planSentences, saidWhole } from '@/utils/planThoughts';
 
 import type { AppLocale } from '@/utils/appLocale';
 
+it('finishes the thought beyond an example between commas, even in a short plan', () => {
+  const head = 'Часто бывает, что после яркого духовного события';
+  const said = head + ', например семейной конференции, у нас возникает искреннее желание изменить свою жизнь';
+  for (const cue of [head, said]) expect(cutLine(said, cue).text).toContain('у нас возникает искреннее желание');
+});
+
+it.each([
+  ['Часто бывает, что после яркого духовного события', 'например семейной конференции', 'мы сможем начать другую жизнь'],
+  ['Все знают, что благодать', 'как говорил Павел', 'приходит свыше'],
+])('does not stop at the aside in %s', (head, aside, end) => {
+  expect(cutLine([head, aside, end].join(', '), head).text).toContain(end);
+});
+
 /**
  * THE PLAN NEVER SAYS THE OPPOSITE OF WHAT HE SAID. Sentences as they are said from a pulpit, each with a word that
  * governs the rest; the cue a hurried model would leave of it; and the line that stands in the plan.

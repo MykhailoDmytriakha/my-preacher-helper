@@ -1,22 +1,31 @@
-interface CaptureAttempt {
+interface CaptureAttempt<Opening> {
   run(): Promise<unknown>;
   retire(): void;
   failed: boolean;
+  opening?: Opening;
 }
 
 /**
  * Remember an explicit Save until its owner transfers it to the canonical request.
  * The owner supplies serialization; this has no runner, storage or delivery policy.
  */
-export class CaptureContinuations {
-  private attempts = new Set<CaptureAttempt>();
+export class CaptureContinuations<Opening = never> {
+  private attempts = new Set<CaptureAttempt<Opening>>();
 
   get pending(): boolean { return this.attempts.size > 0; }
   get failed(): boolean { return [...this.attempts].some(attempt => attempt.failed); }
   /** Queued or running captures still own the checkpoint; a failed capture must not block later drafts. */
   get capturing(): boolean { return [...this.attempts].some(attempt => !attempt.failed); }
 
-  register<T>(operation: (captured: () => void) => Promise<T>): () => Promise<T> {
+  /** The newest submitted copy belongs to its attempt, including during a retry.
+   * Completion or retirement removes both together. */
+  get latestOpening(): Opening | undefined {
+    let latest: Opening | undefined;
+    for (const attempt of this.attempts) latest = attempt.opening;
+    return latest;
+  }
+
+  register<T>(operation: (captured: () => void) => Promise<T>, opening?: Opening): () => Promise<T> {
     let running: Promise<T> | null = null;
     let captured = false, retired = false;
     const run = (): Promise<T> => {
@@ -42,7 +51,7 @@ export class CaptureContinuations {
       });
       return running;
     };
-    const attempt: CaptureAttempt = { run, failed: false, retire: () => { retired = true; this.attempts.delete(attempt); } };
+    const attempt: CaptureAttempt<Opening> = { run, opening, failed: false, retire: () => { retired = true; this.attempts.delete(attempt); } };
     this.attempts.add(attempt);
     return run;
   }

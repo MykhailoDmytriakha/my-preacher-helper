@@ -2,6 +2,7 @@ import { getLocalizedAbbrev } from '@/utils/bibleBooks';
 
 import { matchingPhraseForms, type SearchPhrase } from './phrases';
 import { matchersOf, partBooks, type BookGroups, type SearchQuery, type SearchScope } from './query';
+import { fitsText } from './seated';
 import { familyMatcher } from './wordFamilies';
 import { matcherOf, matchesSurface, withoutEnding, type SearchLanguage, type WordMatcher } from './wordForms';
 import { piecesOfText, wordsOfText } from './words';
@@ -168,16 +169,7 @@ export function answerSearch(index: BibleSearchIndex, query: SearchQuery, books:
   // One pass over the index: the widened words find every verse, and a verse is the word's own when each own word
   // stands in it — the line is read at every keystroke (Codex review, 2026-10-27: two searches per reading).
   const found = index.search(kinned ? widened : matchers, query.phrases);
-  const usesSurface = matchers.some(matcher => matcher.testSurface);
-  const isOwn = (hit: VerseHit) => {
-    if (usesSurface) {
-      const pieces = piecesOfText(hit.text);
-      return matchers.every(matcher => pieces.some(({ word, text }) =>
-        word !== null && matchesSurface(matcher, word, text)));
-    }
-    const words = wordsOfText(hit.text);
-    return matchers.every((matcher) => words.some((word) => matcher.test(word)));
-  };
+  const isOwn = (hit: VerseHit) => fitsText(hit.text, matchers);
   const ownAll = kinned ? found.filter(isOwn) : found;
   const ownKeys = new Set(ownAll.map(hitKey));
   const kinAll = kinned ? found.filter((hit) => !ownKeys.has(hitKey(hit))) : [];

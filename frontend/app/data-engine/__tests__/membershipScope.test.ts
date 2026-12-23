@@ -999,14 +999,21 @@ describe('DataEngine membership ownership', () => {
         : { kind: 'conflict', operationId: prior.id, snapshot: stored, conflicts: [{ path: ['title'],
           base: { exists: true, value: 'a' }, mine: { exists: true, value: 'Edited title while offline' },
           theirs: { exists: true, value: 'Title saved elsewhere' } }] } });
+      const recovery: ReturnType<typeof t.engine.listMembershipRecoveryChoices>[] = [];
+      const stop = t.engine.subscribeMembership(() => { recovery.push(t.engine.listMembershipRecoveryChoices()); });
       t.engine.setOnline(true);
       await t.engine.retry();
       await settleEngine();
 
+      expect((await Promise.all(recovery)).at(-1)).toMatchObject([{ scopeId, requestIds: [id] }]);
       expect(await t.engine.listMembershipRecoveryChoices()).toMatchObject([{ scopeId, requestIds: [id] }]);
       expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused', canDiscard: true, code: 'atomic-predecessor-conflict' });
       expect(t.send).not.toHaveBeenCalled();
+      recovery.length = 0;
       await t.engine.discardMembership(scopeId);
+      await settleEngine();
+      stop();
+      expect((await Promise.all(recovery)).at(-1)).toEqual([]);
       expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
       expect((await t.commits.list('owner')).find(row => row.id === prior.id)?.state).toBe(state);
     } finally { t.engine.dispose(); }

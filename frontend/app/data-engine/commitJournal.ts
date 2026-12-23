@@ -9,7 +9,7 @@ export function pendingCommitRetirement(request: CommitRequest): string[] {
 /** Retry only journal cleanup, never delivery of already decided work. */
 export async function retireCommitJournal(requests: readonly CommitRequest[], runtime: DataEngineRuntime, assertCurrent: () => void): Promise<void> {
   const discarded = new Set(requests.flatMap(request => request.state === 'cancelled' && request.command ? [request.command.operationId] : []));
-  const journal = await runtime.list();
+  const journal = discarded.size ? await runtime.list() : [];
   assertCurrent();
   // One relation may be acknowledged while rebasing its remaining fields still conflicts.
   const acknowledged = new Set(journal.filter(entry => entry.state === 'acknowledged').map(entry => entry.command.operationId));

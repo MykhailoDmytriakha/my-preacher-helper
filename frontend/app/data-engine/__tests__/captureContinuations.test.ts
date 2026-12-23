@@ -1,6 +1,26 @@
 import { CaptureContinuations } from '../captureContinuations';
 
 describe('Explicit Save capture continuations', () => {
+  it('keeps the newest opening through failure and forgets it on capture or retirement', async () => {
+    const captures = new CaptureContinuations<string>();
+    let blocked = true;
+    const first = captures.register(async captured => { captured(); }, 'first');
+    const second = captures.register(async captured => {
+      if (blocked) throw new Error('disk full');
+      captured();
+    }, 'second');
+    await first();
+    expect(captures.latestOpening).toBe('second');
+    await expect(second()).rejects.toThrow('disk full');
+    expect(captures.latestOpening).toBe('second');
+    blocked = false;
+    await captures.retry();
+    expect(captures.latestOpening).toBeUndefined();
+    captures.register(async captured => { captured(); }, 'third');
+    captures.retire();
+    expect(captures.latestOpening).toBeUndefined();
+  });
+
   it('retries only the words that were already waiting when a gesture was made', async () => {
     const captures = new CaptureContinuations(), seen: string[] = [];
     const earlier = captures.register(async captured => {

@@ -17,6 +17,23 @@ describe('IndexedDB commit storage', () => {
   let storage: ReturnType<typeof installStorageHarness>;
   beforeEach(() => { jest.clearAllMocks(); storage = installStorageHarness(); });
 
+  it('rechecks both the identity and the body before advancing a known chain', async () => {
+    const store = createIndexedDbCommitStore();
+    const first = await store.create(request('first'));
+    const second = await store.create({ ...request('second'), editGeneration: 2, predecessor: first.id });
+    const probe = () => store.readChainStep!('owner', new Set([first.id, second.id]), [first, second]);
+    expect(await probe()).toEqual([first, second]);
+    const identity = JSON.stringify(['identity', 'owner', second.id]);
+    const address = storage.rows.get(identity);
+    storage.rows.set(identity, ['request', 'owner', 'editor', 1]);
+    expect(await probe()).toBeNull();
+    storage.rows.set(identity, address);
+    storage.rows.set(JSON.stringify(address), { ...second, id: 'replacement' });
+    expect(await probe()).toBeNull();
+    storage.rows.delete(JSON.stringify(address));
+    expect(await probe()).toBeNull();
+  });
+
   it('captures every participant in one durable transaction and deduplicates across tabs', async () => {
     const a = createIndexedDbCommitStore(), b = createIndexedDbCommitStore();
     const participants = [request('a'), { ...request('b'), editorId: 'other-editor', baseline: { ...snapshot, resource: { ...snapshot.resource, id: 'two' } } }];

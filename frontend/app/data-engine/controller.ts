@@ -6,6 +6,7 @@ import { isAnchoredPlacementRefusal } from './anchoredRowPlacement';
 import { isLiveWholeAction, isRetiredActionDependent, orderActionProjections, type AtomicCommitIdentity } from './atomicCommits';
 import { firstBookMarksIntent, isFirstBookMarksDraft } from './bibleMarksCreation';
 import { CaptureContinuations } from './captureContinuations';
+import { sameRecoveryCopy } from './checkpointCopy';
 import { keepUncontestedCommentFields } from './commentKindChoice';
 import { commentCompanionProofs, commentPlaceChoiceOpening, commentPlaceTextChange, commentPlaceTextTail, commentTextChoiceBasis, keepUncontestedCommentPlace, keepUncontestedCommentText, readCommentPlaceComparison, readReturnedCommentText } from './commentPlaceChoice';
 import { assertCommitCapture } from './commits';
@@ -49,6 +50,8 @@ import { chooseLocalPlacement } from './localPlacementChoice';
 import { addsOnlyStored, outsideAnswer, projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
 import { sameManualSources } from './manualReturnSources';
 import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
+import { noteFeedEcho } from './noteFeedEcho';
+import { canReplayNoteReceipt } from './noteReceiptCheckpoint';
 import { answersPlainFields, answersShownFields, besideComparedFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, ownAnswerScope, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources, type OrdinaryAnswerChoice } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
@@ -184,7 +187,7 @@ export interface RecoveryCheckpoint {
 }
 
 export interface CheckpointRecoveryStore extends CheckpointStore {
-  listRecoverable(owner: string, resource?: ResourceRef): Promise<RecoveryCheckpoint[]>;
+  listRecoverable(owner: string, resource?: ResourceRef, omitEditors?: ReadonlySet<string>): Promise<RecoveryCheckpoint[]>;
   listResumableStudyNoteReturns?(owner: string, resource: ResourceRef): Promise<EditorRecord[]>;
   /** Move an unchanged note return to a fresh editor without creating another copy. */
   resumeStudyNoteReturn?(expected: EditorRecord, editorId: string): Promise<void>;
@@ -379,9 +382,10 @@ export class EditorController {
   private preparations = 0;
   private choices = 0;
   /** Submitted generations must reach the request store before a future RAM draft reaches a checkpoint. */
-  private pendingCaptures = new CaptureContinuations();
+  private pendingCaptures = new CaptureContinuations<SessionCheckpoint>();
   private disposed = false;
   private queue: Promise<unknown> = Promise.resolve();
+  private noteEcho?: ReturnType<typeof noteFeedEcho>;
   private listeners = new Set<() => void>();
   private unsubscribe: () => void = () => undefined;
   private stopCommits: () => void = () => undefined;
@@ -464,9 +468,7 @@ export class EditorController {
         const scoped = options.scopedOpening && !saved && !options.submittedCheckpoint;
         const requests = await (scoped ? options.commits.listForCollection(options.snapshot.resource.collection) : options.commits.list());
         controller.assertCurrent();
-        for (const request of orderActionProjections(requests)) {
-          if (request.editorId === options.editorId || controller.session.checkpoint().pending[request.id]) await controller.applyCommit(request);
-        }
+        await controller.restoreCommits(orderActionProjections(requests));
         // The queue lists its branches in no order of their own. The question before the reload was the one about the earliest Save.
         if (controller.asked.size > 1) { controller.question = null; controller.showQuestion(true); }
       }
@@ -481,6 +483,11 @@ export class EditorController {
   captureRecoveryChoice(): EditorRecord {
     this.assertCurrent();
     return JSON.parse(JSON.stringify(this.record())) as EditorRecord;
+  }
+
+  pendingOperations() {
+    this.assertCurrent();
+    return this.session.pendingOperations();
   }
 
   getState(): EditorState {
@@ -502,7 +509,7 @@ export class EditorController {
   /** `shown` — the copy the screen showed while typing (`DataSession.edit`). */
   edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp): Promise<void> {
     this.assertCurrent();
-    this.session.edit(value, shown, autosaveStamp);
+    this.session.edit(value, shown, autosaveStamp, undefined, this.pendingCaptures.latestOpening);
     if (autosaveStamp?.field === 'service-order-input') {
       this.options.serviceOrderInputReserve?.admit(this.session.checkpoint(), autosaveStamp.input);
     }
@@ -1069,8 +1076,10 @@ export class EditorController {
         captureComplete();
         if (capture) onCaptured!(capture.receipt);
         if (request && planCellSaveIds) this.session.leaveRestToNextSave(request);
-        if (request) await this.applyCommit(request);
-        else await this.persist();
+        if (request) {
+          this.session.continueTypingAfterCapture(request, this.options.editorId);
+          await this.applyCommit(request);
+        } else await this.persist();
         return;
       }
       if (onCaptured) throw new Error('Write receipts require the commit queue');
@@ -1087,7 +1096,7 @@ export class EditorController {
       await this.persist();
       await this.options.runtime.submit(this.prepared);
     };
-    const attempt = this.options.commits ? this.pendingCaptures.register(capture) : () => capture(() => undefined);
+    const attempt = this.options.commits ? this.pendingCaptures.register(capture, frozen) : () => capture(() => undefined);
     this.emit();
     return this.enqueue(attempt).finally(() => { this.preparations -= 1; this.emit(); });
   }
@@ -1155,16 +1164,31 @@ export class EditorController {
   }
 
   observe(snapshot: ResourceSnapshot, source: 'server' | 'cache'): Promise<void> {
-    return this.enqueue(async () => {
+    const observing: Promise<void> = this.enqueue(async () => {
       const retaining = this.preserveDraftOnObservation() ? undefined : this.retainRemovedPlanCells(snapshot);
       const settlement = retaining && await retaining;
+      const before = this.durableNoteBeforeEvent();
       this.session.observe(snapshot, { source, preserveDraft: this.preserveDraftOnObservation() });
       this.showQuestion();
+      // Keep feed → receipt order. Only adjacent events may share the write;
+      // typing or any other work releases this observation immediately.
+      if (before && source === 'server' && this.queue === observing && this.options.commits?.deliveryInProgress) {
+        const echo = noteFeedEcho(snapshot, before.checkpoint);
+        if (echo) {
+          this.noteEcho = echo;
+          const receipt = await echo.next;
+          this.noteEcho = undefined;
+          if (this.disposed) return; // The closing handoff owns the unwritten observation.
+          this.assertCurrent();
+          if (receipt) return this.applyCommit(receipt);
+        }
+      }
       await this.persist(settlement && (async () => {
         for (const [id, text] of settlement.settled) this.options.planCellEmergency?.settleRetained(id, text);
         await Promise.allSettled(settlement.replaced.map(async copy => copy.discard()));
-      }));
+      }), before);
     });
+    return observing;
   }
 
   observeReplacement(snapshot: ResourceSnapshot, replacedGeneration: string, stillCurrent: () => boolean): Promise<void> {
@@ -1405,6 +1429,7 @@ export class EditorController {
   }
 
   dispose(): void {
+    this.noteEcho?.release();
     this.pendingCaptures.retire();
     this.disposed = true;
     this.unsubscribe();
@@ -1452,7 +1477,7 @@ export class EditorController {
    */
   unwrittenRecord(): EditorRecord | null {
     this.assertCurrent();
-    return this.durable ? null : this.record();
+    return this.durable && !this.noteEcho ? null : this.record();
   }
 
   /** The device's database refused the last write of these words. */
@@ -1498,21 +1523,35 @@ export class EditorController {
     this.emit();
   }
 
-  private async persist(afterWrite?: () => Promise<void>): Promise<void> {
+  /** An echo can only repeat an already durable note. A new editor, failed
+   * write or edit still being captured needs its own storage transaction. */
+  private durableNoteBeforeEvent(): EditorRecord | undefined {
+    if (this.options.snapshot.resource.collection !== 'studyNotes' || !this.held || !this.durable
+      || this.pendingCaptures.pending || this.prepared || this.unfinalized.length || this.error) return;
+    const record = this.record();
+    return Object.keys(record.checkpoint.pending).length ? record : undefined;
+  }
+
+  private async persist(afterWrite?: () => Promise<void>, before?: EditorRecord, receipt?: CommitRequest): Promise<void> {
     if (this.pendingCaptures.capturing) return;
     const record = this.record();
     const keeps = shouldRetainCheckpoint(record);
+    // Preparing the next Save can echo an already replayable copy. It does not
+    // clear a receipt. Only a successful write does that.
+    const reusable = keeps && this.held && this.durable && !afterWrite && !this.error
+      && ((before && sameRecoveryCopy(before, record))
+        || (receipt && canReplayNoteReceipt(record, receipt, this.openingRequests, this.clearedCommits)));
     // Reading a document writes nothing to the device: with nothing to keep, nothing held and no
     // commits to clear there is no transaction at all. Each write is one Safari can freeze mid-flight
     // when the page is left, holding the store for every other page (owner, 2026-10-20).
-    if (keeps || this.held || record.completedCommits!.length > this.clearedCommits) {
+    if (!reusable && (keeps || this.held || record.completedCommits!.length > this.clearedCommits)) {
       await this.options.store.put(record);
       this.assertCurrent();
       this.held = keeps;
       this.clearedCommits = record.completedCommits!.length;
     }
     // Another keystroke may have arrived during the storage transaction.
-    this.durable = this.session.getState().editGeneration === record.checkpoint.editGeneration;
+    this.durable = reusable || this.session.getState().editGeneration === record.checkpoint.editGeneration;
     if (this.durable) {
       this.options.planCellEmergency?.stored(record.checkpoint, !this.pendingCaptures.pending);
       this.options.serviceOrderInputReserve?.stored(record.checkpoint);
@@ -1600,10 +1639,12 @@ export class EditorController {
     const resource = this.options.snapshot.resource;
     if (request.owner !== this.options.owner || this.disposed
       || request.baseline.resource.collection !== resource.collection || request.baseline.resource.id !== resource.id) return;
+    if (this.noteEcho?.take(request)) return;
     void this.enqueue(async () => {
-      const held = request.editorId === this.options.editorId || this.session.checkpoint().pending[request.id];
+      const held = request.editorId === this.options.editorId || this.session.hasPending(request.id);
       if (!held && !await this.adoptSubmittedSuccessor(request)) return;
-      await this.applyCommit(request);
+      const waiting = request.state === 'queued' || request.state === 'prepared';
+      await this.applyCommit(request, held && waiting ? this.durableNoteBeforeEvent() : undefined);
     }).catch(() => undefined);
   }
 
@@ -1651,16 +1692,49 @@ export class EditorController {
     }
   }
 
-  private async applyCommit(request: CommitRequest): Promise<void> {
+  /** Waiting Saves already live in the queue. Rebuild their editable copy synchronously
+   * and pin it once. Answers and cancellations still get their own durable boundary. */
+  private async restoreCommits(requests: readonly CommitRequest[]): Promise<void> {
+    let waiting = false;
+    for (const request of requests) {
+      if (request.editorId !== this.options.editorId && !this.session.hasPending(request.id)) continue;
+      if (request.state === 'queued' || request.state === 'prepared') {
+        if (!this.trackCommit(request)) continue;
+        this.projectCommit(request);
+        this.keepQuestion(request);
+        waiting = true;
+      } else {
+        if (waiting) await this.persist();
+        waiting = false;
+        await this.applyCommit(request);
+      }
+    }
+    if (waiting) await this.persist();
+  }
+
+  private trackCommit(request: CommitRequest): boolean {
     this.assertCurrent();
     // Forms and action scopes resolve their own refusals. A recovered editor can still own a document deletion.
-    if (this.session.checkpoint().pending[request.id] && (editorSlot(request.editorId) === null
+    if (this.session.hasPending(request.id) && (editorSlot(request.editorId) === null
       || (request.retentionScope && readManualScopeIdentity(request.retentionScope)
         && (request.hardQuestionFieldActions || request.baseline.resource.collection === 'hardQuestionThemes')))
       && !isDocumentDeletion(request)) this.manualRequests.add(request.id);
-    if (this.completedCommits.includes(request.id)) return;
+    if (this.completedCommits.includes(request.id)) return false;
     if (request.atomic && !['acknowledged', 'cancelled'].includes(request.state)) this.atomicPending.set(request.id, request.atomic);
     else this.atomicPending.delete(request.id);
+    return true;
+  }
+
+  private projectCommit(request: CommitRequest): void {
+    if (this.session.applyCommit(request, this.knowsRowTextRequest(request))) this.completedCommits.push(request.id);
+  }
+
+  private async applyCommit(request: CommitRequest, before?: EditorRecord): Promise<void> {
+    if (!this.trackCommit(request)) return;
+    const receipt = request.state === 'acknowledged' && request.baseline.resource.collection === 'studyNotes'
+      && this.session.hasPending(request.id)
+      && this.options.commits?.deliveryInProgress && !this.confirmedReplacement && this.canFollowSubmittedWork()
+      ? request : undefined;
     if (request.state === 'cancelled' && request.cancelledByAction) {
       const priorId = request.predecessor;
       const separateRankAnswer = request.atomic?.kind === HARD_QUESTION_REORDER && this.result
@@ -1674,19 +1748,19 @@ export class EditorController {
       }
     }
     if (request.result && ['acknowledged', 'conflict', 'refused'].includes(request.state)) this.result = request.result;
-    if (this.session.applyCommit(request, this.knowsRowTextRequest(request))) this.completedCommits.push(request.id);
+    this.projectCommit(request);
     if (request.state === 'acknowledged') this.followReplacementAfterDelivery();
     if (request.state === 'cancelled' && this.session.standsOnAnswered()) await this.takeAnswerOfAnotherTab();
     this.keepQuestion(request);
     // Cancelled elsewhere with nothing of ours left in flight: the old refusal or conflict answers nothing.
     if (request.state === 'cancelled' && !this.prepared && !Object.keys(this.session.checkpoint().pending).length) this.result = null;
-    await this.persist();
+    await this.persist(undefined, before, receipt);
   }
 
   /** The answer to one Save cannot take away the question about another one. */
   private keepQuestion(request: CommitRequest): void {
-    const { pending } = this.session.checkpoint();
-    if (request.state !== 'conflict' || !pending[request.id]) this.asked.delete(request.id);
+    if (!this.asked.size && request.state !== 'conflict') return;
+    if (request.state !== 'conflict' || !this.session.hasPending(request.id)) this.asked.delete(request.id);
     else {
       this.asked.set(request.id, request);
       if (this.asked.size === 1) { this.question = request.id; return; }
@@ -2822,6 +2896,7 @@ export class EditorController {
   }
 
   private enqueue<T>(action: () => Promise<T>, finishOnClose?: () => boolean, reportFailure = true): Promise<T> {
+    this.noteEcho?.release();
     const next = this.queue.catch(() => undefined).then(async () => {
       if (!finishOnClose?.()) this.assertCurrent();
       try { return await action(); } catch (error) {

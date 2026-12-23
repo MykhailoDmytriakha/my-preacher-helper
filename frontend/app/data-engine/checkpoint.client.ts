@@ -38,19 +38,20 @@ export function createIndexedDbCheckpoints(collect: CommitCollector = collectCom
       });
     });
   };
-  const list = (owner: string, range: IDBKeyRange, resource?: ResourceRef) =>
+  const list = (owner: string, range: IDBKeyRange, resource?: ResourceRef, omitEditors?: ReadonlySet<string>) =>
     transaction<Array<[string, unknown]>>('readonly', (store, read, done) => {
       const ranges = [range, ...PROTECTED_CHECKPOINT_ROW_KINDS.map(kind => engineOwnerRange(kind, owner))];
       const batches: Array<Array<[string, unknown]>> = [];
       let remaining = ranges.length;
       const editorFromKey = (key: IDBValidKey): string | undefined => Array.isArray(key) && key[1] === owner
         && typeof key[2] === 'string' && equalValues(checkpointKey(owner, key[2]), key) ? key[2] : undefined;
-      const matches = resource && ((key: IDBValidKey) => {
+      const matches = resource || omitEditors?.size ? (key: IDBValidKey) => {
         const editorId = editorFromKey(key);
-        if (editorId === undefined) return false;
+        if (editorId === undefined || omitEditors?.has(editorId)) return false;
+        if (!resource) return true;
         const address = editorResourceFromIdentity(editorId);
         return !address || (address.collection === resource.collection && address.id === resource.id);
-      });
+      } : undefined;
       ranges.forEach((range, position) => {
         readMatchingStoreEntries<unknown>(store, range, read, entries => {
           batches[position] = entries.flatMap(([key, value]) => {
@@ -61,11 +62,12 @@ export function createIndexedDbCheckpoints(collect: CommitCollector = collectCom
         }, matches);
       });
     });
-  const all = (owner: string, resource?: ResourceRef) => list(owner, engineOwnerRange(CHECKPOINT_ROW, owner), resource);
+  const all = (owner: string, resource?: ResourceRef, omitEditors?: ReadonlySet<string>) =>
+    list(owner, engineOwnerRange(CHECKPOINT_ROW, owner), resource, omitEditors);
   const select = (records: Array<[string, unknown]>, owner: string, resource?: ResourceRef) =>
     examineRecoveryCheckpoints(records, owner, resource).selected;
   return {
-    listRecoverable: async (owner, resource) => select(await all(owner, resource), owner, resource),
+    listRecoverable: async (owner, resource, omitEditors) => select(await all(owner, resource, omitEditors), owner, resource),
     listResumableStudyNoteReturns: (owner, resource) => transaction<EditorRecord[]>('readonly', (store, read, done) => {
       if (resource.collection !== 'studyNotes') { done([]); return; }
       read(store.getAllKeys(engineOwnerRange(STUDY_NOTE_RETURN_ROW, owner, resource.id)), keys => {

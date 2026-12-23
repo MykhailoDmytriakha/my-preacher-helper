@@ -342,6 +342,22 @@ class Cutting {
     const along = actsAlong(clause);
     const hangs = along || clause.words.slice(0, 2).some(({ key }) => RELATIVE.test(key) || WHEN.test(key) || WHERE.test(key)) || (THAT.test(clause.words[0].key) && this.headed(at));
     if (at > 0 && hangs && this.cut(clause).length) return { why: clause.words[0].text, back: clause.words, hangs: clause };
+    // «что после события, например конференции, у нас возникает…»: a comma can open an aside,
+    // not finish the clause. Do not borrow a verb from the next sentence or the other side of a contrast.
+    if (at > 0 && hangs && !along && !clause.words.some(finite)) {
+      const rest = this.clauses.slice(at + 1);
+      const end = rest.findIndex(other => other.part !== clause.part || other.against || joins(other.words[0]));
+      const continuation = rest.slice(0, end < 0 ? undefined : end);
+      // An aside can have a verb of its own («как говорил Павел»). A known example
+      // also has an end even if our verb endings miss the next predicate («сможем»).
+      const aside = continuation[0]?.words[0].key ?? '';
+      const explicit = /^(?:например|наприклад|как|як|as)$/u.test(aside);
+      const says = explicit ? 1 : continuation.findIndex(other => !under(other) && !actsAlong(other) && other.words.some(finite));
+      const tail = continuation[says];
+      if (says > 0 && tail && !this.stays(tail)) {
+        return { why: clause.words[0].text, back: continuation.slice(0, says + 1).flatMap(other => other.words) };
+      }
+    }
     // «…, утверждая, что помогли бы, если бы увидели»: a condition stands with the clause it was said of.
     const head = this.clauses[at - 1];
     if (/^(?:если|якщо|if)$/u.test(clause.words[0].key) && head?.part === clause.part && under(head) && !this.stays(head)) return { why: head.words[0].text, back: head.words };

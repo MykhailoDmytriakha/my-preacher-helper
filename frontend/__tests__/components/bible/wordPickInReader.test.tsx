@@ -32,6 +32,7 @@ jest.mock('@/data-engine/react.client', () => {
       return { state: collection === 'bibleOwnWords' ? state : null, loading: false };
     },
     useDocumentActions: () => ({
+      captureActionTime: () => undefined,
       create: (resource: { collection: string; id: string }, value: unknown) => write(() => mockKeep([...mockKept.rows, { resource, value, deleting: false }])),
       remove: ({ id }: { id: string }) => write(() => mockKeep(mockKept.rows.filter((row) => row.resource.id !== id))),
     }),
@@ -127,6 +128,7 @@ const part = (selector: string) => (list: HTMLElement) => within(list.querySelec
 const wordsOf = part('[data-found-words]');
 const ordersOf = part('[role="group"]');
 const leadOf = part('[data-found-lead]');
+const ZEAL_VERSES = 83; // Includes the four forms of «ревнования» in Numbers 5.
 const ITSELF = ['2 Chronicles 31:4', 'Nehemiah 3:20', '2 Corinthians 5:9', 'Titus 2:14', 'Revelation 3:19'];
 /** The search of «ревностный» opened beside the text, its verses there. */
 async function findZealous() {
@@ -134,7 +136,7 @@ async function findZealous() {
   press('ревностный');
   await userEvent.click(searchButton(bar));
   const list = await screen.findByRole('navigation', { name: '«ревностный»' });
-  await waitFor(() => expect(rows(list)).toHaveLength(79), { timeout: 20000 });
+  await waitFor(() => expect(rows(list)).toHaveLength(ZEAL_VERSES), { timeout: 20000 });
   return list;
 }
 
@@ -247,7 +249,8 @@ describe('words of a verse taken for a search', () => {
     const byBooks = ordersOf(list).getByRole('button', { name: 'bible.wordPick.orders.books' });
     await userEvent.click(byBooks);
     expect(rows(list).slice(0, 3)).toEqual(['Exodus 20:5', 'Exodus 34:14', 'Numbers 5:14']);
-    expect(rows(list)).toHaveLength(79);
+    expect(rows(list)).toHaveLength(ZEAL_VERSES);
+    expect(rows(list)).toEqual(expect.arrayContaining([15, 18, 25, 29].map(verse => 'Numbers 5:' + verse)));
     expect(byBooks).toHaveAttribute('aria-pressed', 'true');
     // The list is the same one: the switch just pressed keeps the keyboard.
     expect(byBooks).toHaveFocus();
@@ -269,14 +272,14 @@ describe('words of a verse taken for a search', () => {
     expect({ shown: question.shown, verse: question.verse }).toEqual({ shown: 'ревностный', verse: 'Titus 2:14' });
     await act(async () => { give(zealForGod(question)); });
     await waitFor(() => expect(rows(list).slice(0, 3)).toEqual(['John 2:17', 'Titus 2:14', 'Revelation 3:19']));
-    expect(rows(list)[78]).toBe('Numbers 5:14');
+    expect(rows(list).at(-1)).toBe('Numbers 5:14');
     expect(within(list).getByText('усердный для добра')).toBeInTheDocument();
     // A word this Bible does not have is not offered.
     expect(leadOf(list).queryByRole('button', { name: /энтузиазм/ })).toBeNull();
     const close = leadOf(list).getByRole('button', { name: /^усердие\s?\d/ });
     expect(close).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(close);
-    await waitFor(() => expect(rows(list).length).toBeGreaterThan(79));
+    await waitFor(() => expect(rows(list).length).toBeGreaterThan(ZEAL_VERSES));
     expect(leadOf(list).getByRole('button', { name: /^усердие\s?\d/ })).toHaveAttribute('aria-pressed', 'true');
     expect(rows(list).slice(0, 3)).toEqual(['John 2:17', 'Titus 2:14', 'Revelation 3:19']);
     expect(askSense).toHaveBeenCalledTimes(1);
@@ -300,15 +303,19 @@ describe('words of a verse taken for a search', () => {
       expect(field(list)).toHaveFocus();
       await userEvent.type(field(list), 'Старание{Enter}');
       await waitFor(() => expect(names(list)).toEqual([expect.stringMatching(/^\+усердие\d+$/), expect.stringMatching(/^✓старание\d+ on$/)]));
-      expect(rows(list).length).toBeGreaterThan(79);
+      expect(rows(list).length).toBeGreaterThan(ZEAL_VERSES);
       expect(mockKept.rows.map((row) => row.value)).toEqual([expect.objectContaining({ userId: 'owner', bible: 'rst', verse: 'Titus 2:14', term: 'ревностный', word: 'старание' })]);
       // Added, the field has done its work; the keyboard stays at «+».
       expect(leadOf(list).queryByRole('textbox')).toBeNull();
       expect(leadOf(list).getByRole('button', { name: 'bible.wordPick.near.add' })).toHaveFocus();
       // The model's words are everyone's: only his own is removed.
       await userEvent.click(leadOf(list).getByRole('button', { name: 'bible.wordPick.drop' }));
-      await waitFor(() => expect(rows(list)).toHaveLength(79));
-      expect(mockKept.rows).toEqual([]);
+      await waitFor(() => expect(rows(list)).toHaveLength(ZEAL_VERSES));
+      await waitFor(() => expect(mockKept.rows.map(row => row.value)).toEqual([
+        expect.objectContaining({ removedKey: expect.any(String), verse: 'Titus 2:14' }),
+      ]));
+      expect(mockKept.rows[0].value).not.toHaveProperty('word');
+      expect(leadOf(list).queryByRole('button', { name: 'bible.wordPick.drop' })).toBeNull();
       expect(askSense).toHaveBeenCalledTimes(1);
     }, 40000);
 
@@ -437,7 +444,7 @@ describe('words of a verse taken for a search', () => {
     const lines = Array.from(both.querySelectorAll('[data-found-row="Titus 2:14"] .underline')).map((node) => [node.textContent, /decoration-(amber|sky)-500/.exec(node.className)?.[1]]);
     expect(lines).toEqual([['ревностный', 'amber'], ['делам', 'sky']]);
     await userEvent.click(wordsOf(both).getAllByRole('button', { name: 'bible.wordPick.drop' })[1]);
-    await waitFor(() => expect(rows(both)).toHaveLength(79));
+    await waitFor(() => expect(rows(both)).toHaveLength(ZEAL_VERSES));
     expect(opened).not.toHaveBeenCalled();
   }, 40000);
 
@@ -447,7 +454,7 @@ describe('words of a verse taken for a search', () => {
     press('ревностный');
     await userEvent.click(searchButton(bar));
     const sheet = await screen.findByRole('dialog', { name: '«ревностный»' });
-    await waitFor(() => expect(rows(sheet)).toHaveLength(79), { timeout: 20000 });
+    await waitFor(() => expect(rows(sheet)).toHaveLength(ZEAL_VERSES), { timeout: 20000 });
     expect(opened).not.toHaveBeenCalled();
   }, 40000);
 
@@ -458,7 +465,7 @@ describe('words of a verse taken for a search', () => {
     press('ревностный');
     await userEvent.click(searchButton(bar));
     const sheet = await screen.findByRole('dialog', { name: '«ревностный»' });
-    await waitFor(() => expect(rows(sheet)).toHaveLength(79), { timeout: 20000 });
+    await waitFor(() => expect(rows(sheet)).toHaveLength(ZEAL_VERSES), { timeout: 20000 });
     await userEvent.keyboard('{Escape}');
     const next = await screen.findByRole('button', { name: 'bible.found.next' });
     expect(screen.getByRole('button', { name: 'bible.found.previous' })).toBeDisabled();
@@ -493,7 +500,7 @@ describe('words of a verse taken for a search', () => {
       const list = await findZealous();
       const close = await waitFor(() => leadOf(list).getByRole('button', { name: /^усердие\s?\d/ }));
       await userEvent.click(close);
-      await waitFor(() => expect(rows(list).length).toBeGreaterThan(79));
+      await waitFor(() => expect(rows(list).length).toBeGreaterThan(ZEAL_VERSES));
       const found = rows(list).length;
       await userEvent.click(within(list.firstElementChild as HTMLElement).getByRole('button', { name: 'bible.found.close' }));
       expect(screen.queryByRole('navigation', { name: '«ревностный»' })).toBeNull();

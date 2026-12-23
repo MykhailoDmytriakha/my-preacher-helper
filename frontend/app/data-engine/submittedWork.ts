@@ -12,18 +12,20 @@ function readChain(related: readonly CommitRequest[], unfinished: readonly Commi
   if (tips.length !== 1) return undefined;
   const byId = new Map(related.map(request => [request.id, request]));
   const chain: CommitRequest[] = [];
+  const visited = new Set<string>();
   let current: CommitRequest | undefined = tips[0];
   while (current) {
-    if (chain.some(request => request.id === current!.id)) throw new Error('Invalid submitted-work dependency cycle');
+    if (visited.has(current.id)) throw new Error('Invalid submitted-work dependency cycle');
+    visited.add(current.id);
     if (current.state === 'cancelled') return undefined;
-    chain.unshift(current);
+    chain.push(current);
     const predecessor: CommitRequest | undefined = current.predecessor && !current.settledHardQuestionRankPredecessor
       ? byId.get(current.predecessor) : undefined;
     if (current.predecessor && !predecessor && !current.initialized) return undefined;
     current = predecessor;
   }
-  if (unfinished.some(request => !chain.some(member => member.id === request.id))) return undefined;
-  return chain.map(request => ({ request, screen: chain.length === 1 && request.initialized ? request.intended : request.value }));
+  if (unfinished.some(request => !visited.has(request.id))) return undefined;
+  return chain.reverse().map(request => ({ request, screen: chain.length === 1 && request.initialized ? request.intended : request.value }));
 }
 
 /**
@@ -32,6 +34,13 @@ function readChain(related: readonly CommitRequest[], unfinished: readonly Commi
  * Competing branches remain separate recovery choices instead of a guessed winner.
  */
 export function submittedWorkCheckpoint(owner: string, resource: ResourceRef, requests: readonly CommitRequest[]): SessionCheckpoint | null {
+  const basis = submittedWorkBasis(owner, resource, requests);
+  return basis && JSON.parse(JSON.stringify(basis));
+}
+
+/** The pending entries are new. Their values and the opening documents are borrowed
+ * for this read only. Editors receive an owned copy through submittedWorkCheckpoint. */
+export function submittedWorkBasis(owner: string, resource: ResourceRef, requests: readonly CommitRequest[]): SessionCheckpoint | null {
   const related = requests.filter(request => request.owner === owner && equalValues(request.baseline.resource, resource));
   const unfinished = related.filter(request => !['acknowledged', 'cancelled'].includes(request.state));
   if (!unfinished.length) return null;
@@ -41,18 +50,19 @@ export function submittedWorkCheckpoint(owner: string, resource: ResourceRef, re
   const first = chain[0].request, draft = chain[chain.length - 1].screen;
   // A compacted ancestor is already represented by the initialized working copy.
   const confirmed = first.initialized ? first.working : first.baseline;
-  return JSON.parse(JSON.stringify({ confirmed, draft, dirty: !equalValues(confirmed.value, draft),
-    editGeneration: chain.length, remoteCandidate: null, conflicts: [],
-    pending: Object.fromEntries(chain.map(({ request, screen }, index) => {
-      const operationId = request.atomic?.id ?? request.command?.operationId;
-      return [request.id, { generation: index + 1, value: request.value,
-        ...(ownLine && !equalValues(screen, request.value) && { screen }),
-        ...(request.outlinePointPlacement && { outlinePointPlacement: request.outlinePointPlacement }),
-        ...(request.groupFlowStepPlacement && { groupFlowStepPlacement: request.groupFlowStepPlacement }),
-        ...(request.councilTopicPlacement && { councilTopicPlacement: request.councilTopicPlacement }),
-        ...(request.commentPlaceAction && { commentPlaceAction: request.commentPlaceAction }),
-        ...(operationId && operationId !== request.id ? { operations: [operationId] } : {}),
-      }];
-    })),
+  const pending = Object.fromEntries(chain.map(({ request, screen }, index) => {
+    const operationId = request.atomic?.id ?? request.command?.operationId;
+    return [request.id, { generation: index + 1, value: request.value,
+      ...(ownLine && screen !== null && !equalValues(screen, request.value) && { screen }),
+      ...(request.outlinePointPlacement && { outlinePointPlacement: request.outlinePointPlacement }),
+      ...(request.groupFlowStepPlacement && { groupFlowStepPlacement: request.groupFlowStepPlacement }),
+      ...(request.councilTopicPlacement && { councilTopicPlacement: request.councilTopicPlacement }),
+      ...(request.commentPlaceAction && { commentPlaceAction: request.commentPlaceAction }),
+      ...(operationId && operationId !== request.id ? { operations: [operationId] } : {}),
+    }];
   }));
+  return {
+    confirmed, draft, dirty: !equalValues(confirmed.value, draft),
+    editGeneration: chain.length, remoteCandidate: null, conflicts: [], pending,
+  };
 }

@@ -18,7 +18,7 @@ import type { BrowserDataEngine } from '@/data-engine/browser.client';
 import type { OrdinaryEditorLeases } from '@/data-engine/ordinaryEditorLeases.client';
 import type { RecoveryPresencePort } from '@/data-engine/recoveryPresence';
 import type { ManualScopeStore } from '@/data-engine/manualScopes.client';
-import type { CommandResult, DataCommand, DocumentData, EngineTransport, JournalEntry, ResourceRef, ResourceSnapshot } from '@/data-engine/types';
+import type { CollectionTransport, CommandResult, DataCommand, DocumentData, EngineTransport, JournalEntry, ResourceRef, ResourceSnapshot } from '@/data-engine/types';
 
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 export const settleEngine = async () => { for (let i = 0; i < 150; i++) await Promise.resolve(); };
@@ -62,7 +62,7 @@ export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDev
   let activeRuntime!: DataEngineRuntime;
   let activeObserver!: ResourceObserver;
   const createBrowser = (options?: {
-    withCollections?: boolean;
+    withCollections?: boolean | CollectionTransport;
     onError?: (error: unknown) => void;
     beforeSnapshotRead?: () => Promise<void>;
     beforeSnapshotWrite?: (snapshot: ResourceSnapshot) => Promise<void>;
@@ -94,7 +94,7 @@ export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDev
     const collections = options?.withCollections ? new CollectionReader({ observer, snapshots, cursors: {
       read: async () => cursor,
       put: async (_owner, _collection, _expected, next) => (cursor = { ...next, revision: (cursor?.revision ?? 0) + 1 }),
-    }, transport: {
+    }, transport: typeof options.withCollections === 'object' ? options.withCollections : {
       list: async () => ({ snapshots: [copy(readServer(initial.resource))], nextCursor: null, version: 0 }),
       changes: async () => ({ snapshots: [copy(readServer(initial.resource))], cursor: 0, version: 0, hasMore: false }),
     } }) : undefined;

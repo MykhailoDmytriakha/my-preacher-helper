@@ -210,6 +210,16 @@ describe('verseReferences — every place a sermon\'s verse names', () => {
     ]);
   });
 
+  it('reads a Bible named after the last comma inside the same parentheses and keeps the offsets', () => {
+    const text = 'См. (Пс. 22:1, KJV) и (1Цар 3:5, 6, Огиенко).';
+    const refs = referencesInText(text, 'ru', 'ru');
+    expect(refs.map(r => [text.slice(r.start, r.end), r.reference.book, r.citationBible])).toEqual([
+      ['Пс. 22:1', 'Psalms', 'kjv'], ['1Цар 3:5', '1 Kings', 'ubio'], ['6', '1 Kings', 'ubio'],
+    ]);
+    expect(referencesInText('(1Цар 30:4, 5, Огиенко)', 'ru', 'ru')).toEqual([]);
+    expect(referencesInText('(Пс. 22:1, примечание)', 'ru', 'ru')[0].citationBible).toBeUndefined();
+  });
+
   it('reads an explicit mark on a quotation inside ordinary text without adding another mark', () => {
     const result = referencesInText('Прочитайте 1Цар 3:5 (Ohienko).', 'ru', 'ru');
     expect(result).toMatchObject([{ raw: '1Цар 3:5', citationBible: 'ubio', reference: { book: '1 Kings', bible: 'ubio' } }]);

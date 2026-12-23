@@ -171,6 +171,49 @@ describe('Durable commit requests', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
 
+  // BUG-20261213-long-offline-queue-reread-on-every-write. Capture must own the
+  // current words immediately without encoding the entire queue of frozen texts.
+  it.each(['save', 'admitSave'] as const)('isolates a note at %s without serializing every earlier version', async mode => {
+    const opening: ResourceSnapshot = { resource: { collection: 'studyNotes', id: 'note' }, metadata: initial().metadata,
+      value: { userId: 'owner', content: 'Opening', title: 'Note', tags: [], scriptureRefs: [], isDraft: false } };
+    const s = setup({ opening });
+    const { queue } = s.makeQueue();
+    const editor = new DataSession(opening);
+    for (let i = 0; i < 12; i++) {
+      editor.edit({ ...opening.value, content: 'Earlier words ' + i });
+      editor.applyCommit((await queue.save('note-editor', editor.checkpoint()))!);
+    }
+    editor.edit({ ...opening.value, content: 'Saved words' });
+    const shown = editor.checkpoint();
+    expect(Object.keys(shown.pending)).toHaveLength(12);
+    const stringify = JSON.stringify;
+    let copies = 0;
+    const encoded = jest.spyOn(JSON, 'stringify').mockImplementation(((...args: Parameters<typeof stringify>) => {
+      const [row] = args;
+      if (row?.confirmed && Object.keys(row.pending ?? {}).length >= 12) copies++;
+      return stringify(...args);
+    }) as typeof stringify);
+    try {
+      const admitted = mode === 'admitSave' ? queue.admitSave('note-editor', shown) : undefined;
+      const immediate = admitted ? undefined : queue.save('note-editor', shown);
+      shown.draft!.content = 'Later words';
+      shown.pending = {};
+      const saved = await (admitted ? admitted() : immediate);
+      expect(saved?.value?.content).toBe('Saved words');
+    } finally { encoded.mockRestore(); }
+    const send = jest.mocked(s.transport.send).getMockImplementation()!;
+    const received: unknown[] = [];
+    jest.mocked(s.transport.send).mockImplementation(async command => {
+      const result = await send(command);
+      if (result.kind === 'acknowledged') received.push(result.snapshot.value?.content);
+      return result;
+    });
+    await queue.drain(true);
+    expect(received).toEqual([...Array.from({ length: 12 }, (_, i) => 'Earlier words ' + i), 'Saved words']);
+    expect(s.transport.send).toHaveBeenCalledTimes(13);
+    expect(copies).toBe(0);
+  });
+
   it.each(['edit', 'remove', 'write words'] as const)('keeps later offline work after equivalent references coalesce: %s', async action => {
     const opening: ResourceSnapshot = { resource: { collection: 'studyNotes', id: 'note' }, metadata: initial().metadata,
       value: { userId: 'owner', type: 'note', content: 'Keep these words', tags: [], scriptureRefs: [], isDraft: false,
@@ -3166,6 +3209,19 @@ describe('Durable commit requests', () => {
     }
     expect((await queue.list()).every(row => row.state === 'acknowledged' && !row.unfinalized.length)).toBe(true);
     expect(fullRows).toBeLessThanOrEqual(4 * commands.length);
+  });
+
+  it('uses the durable end-of-pass journal for each successor without polling it again for answers or cancellation', async () => {
+    const s = setup({ nativeChoice: true });
+    const { queue } = s.makeQueue();
+    const count = 16;
+    const { operations } = await captureSermonChains(s, queue, [count, 0]);
+    s.journal.list.mockClear();
+    await queue.drain(true);
+    expect(jest.mocked(s.transport.send).mock.calls.map(([command]) => command.operationId)).toEqual(operations.get('sermon-a'));
+    expect(s.entries.size).toBe(0);
+    // Custom stores need submit + two drain snapshots + two retirement snapshots, plus the final sweeps.
+    expect(s.journal.list.mock.calls.length).toBeLessThanOrEqual(count * 5 + 6);
   });
 
   it('finishes the other chain after losing an exact reply and retries only the unresolved command', async () => {

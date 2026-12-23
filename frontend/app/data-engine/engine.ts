@@ -7,8 +7,10 @@ import { noteCaptureWriter } from '@/utils/draftCaptureRecovery.client';
 import { preparationSavePathForSlot } from '@/utils/preparationFieldValues';
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
+import { acceptedNoteBatch } from './acceptedNoteBatch';
 import { ATOMIC_PROJECTION_KINDS } from './acceptedProjectionIndex';
 import { needsAccountPreferenceReview, readAccountPreferenceComparison, readAccountPreferenceReview, type AccountPreferenceResolution } from './accountPreference';
+import { isNoteDelivery, isNoteProgress } from './actionRecoveryProgress';
 import { analysisCreationScope } from './analysisCreation';
 import { ANALYSIS_CREATION_TRANSFER_PREFIX, analysisCreationReview, captureAnalysisCreation } from './analysisCreationCapture';
 import { captureAnalysisReshape, type StudyAnalysisWrite } from './analysisReshape';
@@ -19,6 +21,7 @@ import { CheckpointReserve, type CheckpointReserveStorage } from './checkpointRe
 import { closedCopySettlement } from './checkpointStorage.client';
 import { closedManualSave, canCheckClosedManualSave, latestMatchingManualSave, serverMatchesClosedManualSave } from './closedManualSave';
 import { distinctPreparationChoices } from './closedPreparationReaders';
+import { StudyNoteListReplay } from './collectionDraft';
 import { collectionDocumentViews } from './collectionView';
 import { isCommentCreationCopy, isNewCommentEditor } from './commentEditorScope';
 import { captureCommentKind, matchesCommentKindPlace, matchesCommentKindRequest } from './commentKindAction';
@@ -63,6 +66,8 @@ import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, 
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, GUARDED_MEMBERSHIP_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
+import { NoteProjectionFailure, NoteProjectionReleases } from './noteProjectionReleases';
+import { NoteReceiptRefresh } from './noteReceiptRefresh';
 import { continueRefusedNote, reviewRefusedNote, type NoteBodyContinuation } from './noteRefusalContinuation';
 import { isOccasionTopicDeletion, OCCASION_TOPIC_PLACES_CHANGED, occasionTopicDeletionFailed, pendingOccasionTopicOpening } from './occasionTopicDeletion';
 import { OpenEditorJournal, OpenEditorRequests } from './openEditorRequests';
@@ -345,6 +350,7 @@ const hasFormWork = (owner: string, resource: ResourceRef, requests: readonly Co
 const reviewedFormSaves = (roots: readonly CommitRequest[], requests: readonly CommitRequest[], sources?: ManualChoiceSources) =>
   new Set(roots.flatMap(root => ordinaryAnswerChoice(root, requests, sources)?.manual.map(request => request.id) ?? []));
 const SERVER_SNAPSHOT_IDENTITY_MISMATCH = 'Server snapshot identity mismatch';
+const STUDY_NOTE_SLOT = 'study-note';
 /** How long the press «Оставить как на сервере» waits for its proof before it answers no. */
 const KEEP_SERVER_PROOF_MS = 15_000;
 
@@ -422,6 +428,7 @@ export class DataEngine {
   private pendingByOperation = new OpenEditorJournal([]);
   private pendingVersion = 0;
   private readonly pendingListeners = new Set<() => void>();
+  private readonly commitViews = new Set<(request: CommitRequest) => void>();
   private openAnswers: readonly ResourceRef[] = Object.freeze([]);
   private readonly openAnswerListeners = new Set<() => void>();
   private openAnswerScopes: readonly OpenDocumentAnswer[] = Object.freeze([]);
@@ -434,9 +441,13 @@ export class DataEngine {
   private readonly stopCommits: () => void;
   private readonly commitRecords = new Map<string, CommitRequest>();
   private readonly editorRequests = new OpenEditorRequests();
+  private readonly noteListReplay = new StudyNoteListReplay();
+  private readonly noteProjectionReleases = new NoteProjectionReleases();
+  private readonly noteReceiptRefresh = new NoteReceiptRefresh();
   private readonly projectedCommitEvents = new Map<string, number>();
   private localRefresh: { generation: number; requested: boolean; operation: Promise<void> } | null = null;
   private settling: { owner: string; generation: number; operation: Promise<void> } | null = null;
+  private queuedProjection: { owner: string; generation: number; operation: Promise<void> } | null = null;
   private resumingAutosaves: StartupDraftRecovery | null = null;
   private readonly serviceOrderEditorsOpenedHere = new Set<string>();
   private manualForms = new Map<string, ManualFormEntry>();
@@ -453,20 +464,28 @@ export class DataEngine {
   constructor(private readonly options: DataEngineOptions) {
     this.localWriteback = options.localWriteback ?? new LocalWriteback();
     this.recoveryPresence = new RecoveryPresence(options.recoveryPresence);
-    this.commits = new CommitQueue({ store: options.commits, runtime: options.runtime,
+    this.commits = new CommitQueue({ store: options.commits, runtime: options.runtime, knownRequests: this.commitRecords,
       operationId: options.operationId, readConfirmed: resource => this.read(resource),
       readWriteTarget: resource => this.readWriteTarget(resource),
       readCommitted: (resource, proof) => this.readCommittedSnapshot(resource, proof), canDeliver: () => this.canSend() });
     this.stopCommits = this.commits.subscribe(({ request }) => {
       if (request.owner !== this.owner || this.disposed) return;
       this.rememberCommit(request);
+      // These private predicates only schedule invalidation. Share the engine's
+      // isolated copy instead of cloning every paragraph for every open view.
+      for (const notify of this.commitViews) {
+        try { notify(request); } catch { /* A view cannot interrupt a receipt. */ }
+      }
       const manual = [...this.manualForms.values()].find(item => item.scopeId === request.editorId && !item.parent.closed);
       if (manual?.parent.controller && request.state !== 'cancelled') {
         try { this.background(manual.parent.controller.adoptManualCommit(request, manual.selection), request.owner, this.generation, request.baseline.resource); }
         catch (error) { this.reportFailure(error, request.baseline.resource); }
         manual.emit();
       }
-      if (['acknowledged', 'cancelled'].includes(request.state) && this.options.manualScopes) {
+      // A note page has its own checkpoint. Only its separate forms can own a
+      // manual scope. Keep the lookup for opaque addresses from older clients.
+      if (['acknowledged', 'cancelled'].includes(request.state) && this.options.manualScopes
+        && !(request.baseline.resource.collection === 'studyNotes' && isDocumentEditor(request.editorId, request.baseline.resource))) {
         this.background(this.options.manualScopes.compact(request.owner, request.editorId), request.owner, this.generation, request.baseline.resource);
       }
       if (request.result?.kind === 'acknowledged' && (this.projectedCommitEvents.get(request.id) ?? -1) < request.revision) {
@@ -477,6 +496,10 @@ export class DataEngine {
         }).catch(error => {
           if (this.current(request.owner, generation) && this.projectedCommitEvents.get(request.id) === request.revision) {
             this.projectedCommitEvents.delete(request.id);
+          }
+          if (error instanceof NoteProjectionFailure) {
+            if (error.reportFor !== request.id) return;
+            throw error.cause;
           }
           throw error;
         });
@@ -518,6 +541,9 @@ export class DataEngine {
     this.commits.setOwner(owner);
     this.commitRecords.clear();
     this.editorRequests.clear();
+    this.noteListReplay.clear();
+    this.noteProjectionReleases.flush();
+    this.noteReceiptRefresh.clear();
     this.projectedCommitEvents.clear();
     this.options.collections?.setOwner(owner);
     this.options.observer.setOwner(owner);
@@ -607,6 +633,7 @@ export class DataEngine {
       if (!present.has(id) && this.commitRecords.get(id) === request) {
         this.commitRecords.delete(id);
         this.editorRequests.delete(request);
+        this.noteListReplay.finished(id);
         this.projectedCommitEvents.delete(id);
       }
     }
@@ -768,6 +795,7 @@ export class DataEngine {
     if (current && current.revision >= request.revision) return;
     this.commitRecords.set(request.id, request);
     this.editorRequests.set(request, current);
+    if (request.state === 'acknowledged' || request.state === 'cancelled') this.noteListReplay.finished(request.id);
   }
 
   private requestsForChoice(owner: string, ids: readonly string[], editorId?: string): CommitRequest[] {
@@ -780,7 +808,7 @@ export class DataEngine {
   }
 
   private canReplaceOpenIntent(owner: string, editorId: string, ids: readonly string[]): boolean {
-    if (!ids.length) return false;
+    if (!ids.length || !this.editorRequests.hasDecision()) return false;
     const requests = this.requestsForChoice(owner, ids, editorId);
     return canReplaceDocumentIntent(owner, editorId, ids, requests, this.journalForRequests(requests));
   }
@@ -797,7 +825,7 @@ export class DataEngine {
     const journal = collection === 'studyNoteShareLinks' ? this.pendingByOperation.forShareLinks(owner)
       : collection === 'occasionTopics' || collection === 'occasionPlaces' ? this.pendingByOperation.forOccasionDeletions(owner) : [];
     return { ...state,
-      documents: collectionDocumentViews(owner, collection, state.snapshots, this.editorRequests.forCollection(owner, collection), journal) };
+      documents: collectionDocumentViews(owner, collection, state.snapshots, this.editorRequests.forCollection(owner, collection), journal, this.noteListReplay) };
   }
 
   readCollection(collection: string): Promise<CollectionState> {
@@ -823,8 +851,16 @@ export class DataEngine {
       listener(this.projectCollection(owner, collection, latest));
     };
     const stopRead = reader.watch(collection, state => { latest = state; emit(); });
-    const stopCommits = this.subscribeCommitViewChanges(emit, request =>
-      request.owner === owner && request.baseline.resource.collection === collection);
+    // A new Save changes the words immediately. Preparing and acknowledging
+    // already queued words only advances delivery. Bound the list's lag even
+    // when the next network call stalls. The document still sees every event.
+    const { progress, cancel } = this.deliveryProgress(emit, 200);
+    const stopCommits = this.subscribeCommitViewChanges(emit, request => {
+      if (request.owner !== owner || request.baseline.resource.collection !== collection) return false;
+      if (request.state === 'queued' || !isNoteProgress(request) || !this.commits.deliveryInProgress) return true;
+      progress();
+      return false;
+    });
     this.background(this.commits.listForCollection(collection).then(requests => {
       if (!active || !this.current(owner, generation)) return;
       requests.forEach(request => this.rememberCommit(request));
@@ -832,7 +868,7 @@ export class DataEngine {
     }), owner, generation);
     const projectsJournal = collection === 'studyNoteShareLinks' || collection === 'occasionTopics' || collection === 'occasionPlaces';
     const stopPending = projectsJournal ? this.subscribePending(emit) : () => undefined;
-    return () => { active = false; stopRead(); stopCommits(); stopPending(); };
+    return () => { active = false; cancel(); stopRead(); stopCommits(); stopPending(); };
   }
 
   refreshCollection(collection: string): Promise<CollectionState> {
@@ -1421,7 +1457,7 @@ export class DataEngine {
     const owner = this.requireOwner(), generation = this.generation;
     const notify = () => { if (this.current(owner, generation)) listener(); };
     this.membershipListeners.add(notify);
-    const stopSavedWork = this.subscribeSavedWork(notify);
+    const stopSavedWork = this.subscribeSavedWork(notify, { actionRecovery: true });
     return () => { this.membershipListeners.delete(notify); stopSavedWork(); };
   }
 
@@ -1853,8 +1889,26 @@ export class DataEngine {
     if (repairing) await repairing;
     this.assertCurrent(owner, generation);
     await this.importCheckpointReserves(owner, generation, resource, this.recoveryStore());
-    const stored = await this.recoveryStore().listRecoverable(owner, resource && copy(resource));
+    const store = this.recoveryStore();
+    return this.listClosedCheckpoints(owner, generation, store.listRecoverable.bind(store), resource, matches);
+  }
+
+  private async listClosedCheckpoints(owner: string, generation: number, list: CheckpointRecoveryStore['listRecoverable'],
+    resource?: ResourceRef, matches?: (record: EditorRecord) => boolean) {
+    // A live note's checkpoint contains the entire offline queue. Exclude it by
+    // its exact editor key, never by note ID: another tab can have its own draft.
+    const open = new Set([...this.editors.keys()].filter(id => {
+      const about = editorResourceFromIdentity(id);
+      return about?.collection === 'studyNotes' && (!resource || sameResource(resource, about));
+    }));
+    let stored = await list(owner, resource && copy(resource), open);
     this.assertCurrent(owner, generation);
+    // The user may have left the editor while the read was in flight. In
+    // that case take an unrestricted snapshot before checking current owners.
+    if ([...open].some(id => !this.editors.has(id))) {
+      stored = await list(owner, resource && copy(resource));
+      this.assertCurrent(owner, generation);
+    }
     return stored.filter(({ record }) => !this.editors.has(record.editorId) && (!matches || matches(record)));
   }
 
@@ -2165,11 +2219,22 @@ export class DataEngine {
   }
 
   /** Discovery and routing for one workspace notice share its owner, journal and queue view. */
-  async readWorkspaceRecovery() {
+  async readWorkspaceRecovery(scope: 'all' | 'notice' = 'all') {
     const owner = this.requireOwner(), generation = this.generation;
     const [stored, journal] = await Promise.all([this.readRecoveryRecords(owner, generation), this.listPending()]);
     this.assertCurrent(owner, generation);
-    const requests = stored.length ? await this.commits.list() : undefined;
+    // A note screen appears in the banner only for a conflict or refusal. Never
+    // narrow ordinary recovery, one-shot choices or retained comment text.
+    const answered = (entry: JournalEntry) => entry.state === 'conflict' || entry.state === 'refused';
+    const silent = scope === 'notice' && stored.length > 0 && !journal.some(answered)
+      && stored.every(({ record }) => {
+        const resource = record.checkpoint.confirmed.resource;
+        return resource.collection === 'studyNotes' && isDocumentEditorSlot(record.editorId, resource, STUDY_NOTE_SLOT)
+          && !record.retainedManualChoice;
+      })
+      && await this.options.commits.mayHaveDocumentAnswers?.(owner) === false && !this.pending.some(answered);
+    this.assertCurrent(owner, generation);
+    const requests = stored.length && !silent ? await this.commits.list() : undefined;
     this.assertCurrent(owner, generation);
     const projected = requests ? this.projectRecoverable(owner, stored, requests) : [];
     const open = await Promise.all(projected.map(source => this.recoveryPresence.held(owner, 'checkpoint', source.id)));
@@ -2239,10 +2304,11 @@ export class DataEngine {
     for (const [editorId, entry] of [...this.editors.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       // A transient action has no answering screen; opening it cannot hide the global question.
       if (editorSlot(editorId) === ACTION_SLOT) continue;
-      const checkpoint = !entry.closed ? entry.controller?.getState().checkpoint : null;
-      if (!checkpoint || !entry.controller!.hasChoiceAuthority(checkpoint)) continue;
-      const operationIds = Object.keys(checkpoint.pending);
-      if (!this.answerForOpenIntent(owner, checkpoint.confirmed.resource, operationIds, journal)) continue;
+      if (entry.closed || !entry.controller) continue;
+      const { resource, operationIds } = entry.controller.pendingOperations();
+      if (!operationIds.length || !this.answerForOpenIntent(owner, resource, operationIds, journal)) continue;
+      const { checkpoint } = entry.controller.getState();
+      if (!entry.controller.hasChoiceAuthority(checkpoint)) continue;
       const scope = { owner, resource: checkpoint.confirmed.resource,
         operationIds: operationIds.sort(), draft: checkpoint.draft,
         ...ordinaryAnswerCoverage(checkpoint, this.requestsForChoice(owner, operationIds), entry.manualChoices) };
@@ -2715,8 +2781,9 @@ export class DataEngine {
     if (this.settling?.owner === owner && this.settling.generation === generation) return this.settling.operation;
     const store = this.options.checkpoints as Partial<CheckpointRecoveryStore>;
     if (typeof store.settleClosed !== 'function' || typeof store.listRecoverable !== 'function') return Promise.resolve();
+    const list = store.listRecoverable.bind(store);
     const operation: Promise<void> = (async () => {
-      const stored = (await store.listRecoverable!(owner)).filter(({ record }) => !this.editors.has(record.editorId));
+      const stored = await this.listClosedCheckpoints(owner, generation, list);
       this.assertCurrent(owner, generation);
       if (!stored.length) return;
       // Reconciliation only applies requests belonging to the copy's document.
@@ -3078,7 +3145,11 @@ export class DataEngine {
     return store as CheckpointRecoveryStore;
   }
 
-  async retry(resource?: ResourceRef): Promise<void> {
+  retry(resource?: ResourceRef): Promise<void> {
+    return this.runRetry(resource);
+  }
+
+  private async runRetry(resource?: ResourceRef, preparing?: Promise<void>): Promise<void> {
     if (this.disposed || !this.owner) return;
     const owner = this.requireOwner();
     const generation = this.generation;
@@ -3088,16 +3159,23 @@ export class DataEngine {
     // insertion has no queued remote result that could repair it through replay.
     // The first failure ends the retry, as it always did, and stays about its own document
     // (BUG-20261003-background-failure-without-address).
+    let repairedEditor = false;
     await Promise.all([...this.editors.values()].map(entry => {
       const controller = entry.controller;
-      return controller?.needsPersistenceRetry() ? aboutEditor(controller, controller.retryPersistence()) : undefined;
+      if (!controller?.needsPersistenceRetry()) return;
+      repairedEditor = true;
+      return aboutEditor(controller, controller.retryPersistence());
     }));
     this.assertCurrent(owner, generation);
     // Started beside delivery, never ahead of it; what the pass releases is settled again at its end, also on failure.
     const finishCollection = this.options.deferCommitCollection?.(owner);
     const settling = this.settleClosedEditors(owner, generation);
     try {
-      await this.commits.drain(this.canSend());
+      // Only this capture's own offline preparation covers its follow-up. A repair may
+      // have added requests since it started, and reconnect must upgrade to delivery.
+      if (preparing && !repairing && !repairedEditor && !this.canSend()) {
+        try { await preparing; } catch { return; } // Already reported by prepareCommitsInBackground.
+      } else await this.commits.drain(this.canSend());
       this.assertCurrent(owner, generation);
       // Only an explicit document retry requests a fresh read; the background
       // delivery timer must not turn into an extra polling loop for every editor.
@@ -3137,8 +3215,34 @@ export class DataEngine {
     if (this.canSend() && startup?.generation === generation && !startup.operation && this.answeredDraftReceipts(startup).length) this.backgroundDrain();
   }
 
-  private async completeAcceptedProjections(owner: string, generation: number): Promise<void> {
+  /** Retries returning from one delivery pass can request the same repair together.
+   * Stop accepting callers before reading the queue. A later call can already
+   * know about an answer written by another tab. */
+  private completeAcceptedProjections(owner: string, generation: number): Promise<void> {
+    const queued = this.queuedProjection;
+    if (queued?.owner === owner && queued.generation === generation) return queued.operation;
+    const operation = Promise.resolve().then(() => {
+      if (this.queuedProjection?.operation === operation) this.queuedProjection = null;
+      this.assertCurrent(owner, generation);
+      return this.repairAcceptedProjections(owner, generation);
+    });
+    this.queuedProjection = { owner, generation, operation };
+    return operation;
+  }
+
+  private async repairAcceptedProjections(owner: string, generation: number): Promise<void> {
     const requests = await this.commits.list({ acceptedProjection: true }); this.assertCurrent(owner, generation);
+    const batch = acceptedNoteBatch(owner, requests);
+    if (batch && this.options.commits.releaseProjection) {
+      const { latest } = batch;
+      const cached = await about(latest.resource, this.persistSnapshot(owner, generation, latest));
+      this.assertCurrent(owner, generation);
+      if (!canReplaceSnapshot(latest, cached)) return;
+      const revisions = new Map(requests.map(row => [row.id, row.revision]));
+      await about(latest.resource, this.options.commits.releaseProjection(owner, [...revisions.keys()], revisions));
+      this.assertCurrent(owner, generation);
+      return;
+    }
     const completed = new Set<string>();
     for (const request of requests) {
       const group = request.atomic?.id ?? request.id;
@@ -3173,7 +3277,17 @@ export class DataEngine {
     }
     await this.completeMembershipEffects(participants[0]!, owner, generation);
     // Checkpoints/manual captures retain any proofs still needed for later unsent words.
-    await about(request.baseline.resource, this.options.commits.releaseProjection(owner, ids)); this.assertCurrent(owner, generation);
+    // Live note replies may share one check of the editor. Explicit repair
+    // already groups cached answers and must finish even during a stalled send.
+    const pass = !loaded && !request.atomic && request.baseline.resource.collection === 'studyNotes' && this.commits.deliveryInProgress;
+    if (pass) return this.noteProjectionReleases.add(owner, request, pass, async revisions => {
+      this.assertCurrent(owner, generation);
+      await about(request.baseline.resource, this.options.commits.releaseProjection!(owner, [...revisions.keys()], revisions));
+      this.assertCurrent(owner, generation);
+    });
+    const revisions = new Map(participants.map(row => [row!.id, row!.revision]));
+    revisions.set(request.id, request.revision);
+    await about(request.baseline.resource, this.options.commits.releaseProjection(owner, ids, revisions)); this.assertCurrent(owner, generation);
   }
 
   private async completeMembershipEffects(request: CommitRequest, owner: string, generation: number): Promise<void> {
@@ -3277,32 +3391,66 @@ export class DataEngine {
   }
 
   /** Recovery and whole-action delivery depend on both journal rows and durable request answers. */
-  subscribeSavedWork(listener: () => void, options?: { workspaceNotice: true }): () => void {
+  subscribeSavedWork(listener: () => void, options?: { workspaceNotice?: true; actionRecovery?: true }): () => void {
     if (options?.workspaceNotice) return this.subscribeWorkspaceNotice(listener);
+    if (options?.actionRecovery) return this.subscribeActionRecovery(listener);
     const stopPending = this.subscribePending(listener);
     const stopCommits = this.subscribeCommitViewChanges(listener);
     return () => { stopPending(); stopCommits(); };
+  }
+
+  private deliveryProgress(listener: () => void, maxWait?: number) {
+    let scheduled: Promise<void> | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancel = () => {
+      scheduled = null;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    };
+    const progress = () => {
+      const pass = this.commits.deliveryInProgress;
+      if (!pass) return listener();
+      if (scheduled === pass) return;
+      cancel();
+      scheduled = pass;
+      const generation = this.generation;
+      const finish = () => {
+        if (scheduled !== pass) return;
+        cancel();
+        if (generation !== this.generation || this.disposed) return;
+        try { listener(); } catch { /* Rendering never changes delivery state. */ }
+      };
+      if (maxWait !== undefined) timer = setTimeout(finish, maxWait);
+      void pass.then(finish, finish);
+    };
+    return { progress, cancel };
+  }
+
+  /** The series and passage recovery panels have no work for each individual
+   * note paragraph. Compare the remaining journal so a removal, too, is heard
+   * immediately even if delivery of another document stalls. */
+  private subscribeActionRecovery(refresh: () => void): () => void {
+    const generation = this.generation;
+    const listener = () => { if (!this.disposed && generation === this.generation) refresh(); };
+    const { progress, cancel } = this.deliveryProgress(listener);
+    const relevant = () => this.pending.filter(entry => !isNoteDelivery(entry, this.commitRecords));
+    let previous = relevant();
+    const stopPending = this.subscribePending(() => {
+      const next = relevant();
+      const changed = !equalValues(previous, next);
+      previous = next;
+      if (changed) listener(); else progress();
+    });
+    const stopAction = this.subscribeCommitViewChanges(listener, request => !isNoteProgress(request));
+    const stopProgress = this.subscribeCommitViewChanges(progress, isNoteProgress);
+    return () => { cancel(); stopPending(); stopAction(); stopProgress(); };
   }
 
   /** The workspace notice reads all recoverable copies. During an ordinary delivery pass,
    * read them once at the end. Choices and their withdrawal still refresh immediately,
    * even if a previous read or the next network request hasn't returned yet. */
   private subscribeWorkspaceNotice(listener: () => void): () => void {
-    let scheduled: Promise<void> | null = null;
-    const progress = () => {
-      const pass = this.commits.deliveryInProgress;
-      if (!pass) return listener();
-      if (scheduled === pass) return;
-      scheduled = pass;
-      const generation = this.generation;
-      const finish = () => {
-        if (scheduled !== pass) return;
-        scheduled = null;
-        if (generation !== this.generation || this.disposed) return;
-        try { listener(); } catch { /* Rendering never changes delivery state. */ }
-      };
-      void pass.then(finish, finish);
-    };
+    const { progress, cancel } = this.deliveryProgress(listener);
     // Many records can fail or come through in one pass: the first is told at once, the rest together a moment later.
     let quiet: ReturnType<typeof setTimeout> | undefined, missed = false, quietFor = -1;
     const standing = () => {
@@ -3348,7 +3496,7 @@ export class DataEngine {
     const decision = (request: CommitRequest) => ['conflict', 'refused', 'cancelled'].includes(request.state);
     const stopDecision = this.subscribeCommitViewChanges(listener, decision);
     const stopProgress = this.subscribeCommitViewChanges(progress, request => !decision(request));
-    return () => { scheduled = null; if (quiet) clearTimeout(quiet); stopPending(); stopResult(); stopDecision(); stopProgress(); };
+    return () => { cancel(); if (quiet) clearTimeout(quiet); stopPending(); stopResult(); stopDecision(); stopProgress(); };
   }
 
   /** Durable answers and reported delivery problems can change which local copies to show. */
@@ -3372,7 +3520,7 @@ export class DataEngine {
 
   private subscribeCommitViewChanges(listener: () => void, includes?: (request: CommitRequest) => boolean): () => void {
     let scheduled: number | undefined;
-    const stopCommits = this.commits.subscribe(({ request }) => {
+    const notify = (request: CommitRequest) => {
       const owner = request.owner, generation = this.generation;
       if (!this.current(owner, generation) || scheduled === generation || (includes && !includes(request))) return;
       scheduled = generation;
@@ -3384,8 +3532,9 @@ export class DataEngine {
         if (!this.current(owner, generation)) return;
         try { listener(); } catch { /* Rendering never changes delivery state. */ }
       });
-    });
-    return () => { scheduled = undefined; stopCommits(); };
+    };
+    this.commitViews.add(notify);
+    return () => { scheduled = undefined; this.commitViews.delete(notify); };
   }
 
   dispose(): void {
@@ -3396,6 +3545,7 @@ export class DataEngine {
     this.stopRuntime();
     this.stopCommits();
     this.commits.setOwner(null);
+    this.commitViews.clear();
     this.pendingListeners.clear();
     this.openAnswerListeners.clear();
     this.openAnswerScopeListeners.clear();
@@ -3544,12 +3694,12 @@ export class DataEngine {
         await admit(fresh ? undefined : options?.shownRecovery);
       }
       const reservedNote = creating && frozen.collection === 'studyNotes'
-        && (editorSlot(editorId) === 'study-note' || (recovering && isNewCommentEditor(editorId)));
+        && (editorSlot(editorId) === STUDY_NOTE_SLOT || (recovering && isNewCommentEditor(editorId)));
       let requests: CommitRequest[] = [];
       let scopedOpening = false;
       if (!creating || reservedNote) {
         if (!creating && !recovering && !options?.shownRecovery && frozen.collection === 'studyNotes'
-          && isDocumentEditorSlot(editorId, frozen, 'study-note')) {
+          && isDocumentEditorSlot(editorId, frozen, STUDY_NOTE_SLOT)) {
           requests = await this.commits.listForCollection(frozen.collection);
           assertOpening();
           // Choosing an unfinished chain can require its complete cancellation and atomic scope.
@@ -3586,7 +3736,7 @@ export class DataEngine {
         : await this.openingSnapshot(owner, generation, frozen, editorId));
       assertOpening();
       const recovery = this.options.checkpoints as Partial<CheckpointRecoveryStore>;
-      if (!creating && !recovering && frozen.collection === 'studyNotes' && editorSlot(editorId) === 'study-note'
+      if (!creating && !recovering && frozen.collection === 'studyNotes' && editorSlot(editorId) === STUDY_NOTE_SLOT
         && recovery.listResumableStudyNoteReturns && recovery.resumeStudyNoteReturn) {
         const candidates = await recovery.listResumableStudyNoteReturns(owner, frozen);
         assertOpening();
@@ -4385,7 +4535,12 @@ export class DataEngine {
         commit: (updater, action, onCaptured) => commit(updater, onCaptured, undefined, action),
         commitWithReceipt: (updater, options) => withReceipt(captured => commit(updater, captured, options?.captureScope, options?.action, options?.noteContent)),
         removeWithReceipt: options => withReceipt(captured => remove(captured, options?.captureScope)),
-        save: async () => { active(); await controller.saveCurrentDraft(); active(); this.backgroundDrain(); this.prepareCommitsInBackground(); active(); },
+        save: async () => {
+          active(); await controller.saveCurrentDraft(); active();
+          if (this.online) { this.backgroundDrain(); this.prepareCommitsInBackground(); }
+          else this.backgroundDrain(this.prepareCommitsInBackground());
+          active();
+        },
         savePlanCells: async (nodeIds, staged) => {
           active();
           const checkpoint = staged ?? controller.captureFieldSave();
@@ -4873,7 +5028,7 @@ export class DataEngine {
               if (this.current(owner, generation)) {
                 try { if (!parent.closed) await parent.controller!.adoptManualCommit(request, selection); }
                 finally {
-                  if (this.current(owner, generation)) { this.prepareCommitsInBackground(); this.backgroundDrain(); }
+                  if (this.current(owner, generation)) this.backgroundDrain(this.prepareCommitsInBackground());
                 }
               }
               return intent(request);
@@ -4889,7 +5044,7 @@ export class DataEngine {
             onCaptured?.();
             if (!parent.closed) await parent.controller!.adoptManualCommit(request, selection);
             this.assertCurrent(owner, generation);
-            this.prepareCommitsInBackground(); this.backgroundDrain();
+            this.backgroundDrain(this.prepareCommitsInBackground());
             return intent(request);
           },
         };
@@ -5342,9 +5497,12 @@ export class DataEngine {
       if (event.result.snapshot.resource.collection === 'studyNoteShareLinks') this.background(
         this.completeServerActionProjection(event.result, event.owner, this.generation), event.owner, this.generation, event.result.snapshot.resource);
       this.background(this.refreshAcknowledged(event.result.operationId, event.result.snapshot, event.owner, this.generation), event.owner, this.generation, event.result.snapshot.resource);
-      if (this.options.collections) this.background(this.refreshAcknowledgedCollections(event.result.operationId,
-        [event.result.snapshot.resource.collection, ...(event.result.affected ?? []).map(effect => effect.resource.collection)],
-        event.owner, this.generation), event.owner, this.generation, { collection: event.result.snapshot.resource.collection });
+      if (this.options.collections) {
+        const { operationId, snapshot, affected } = event.result;
+        this.background(this.refreshAcknowledgedCollections(operationId,
+          [snapshot.resource.collection, ...(affected ?? []).map(effect => effect.resource.collection)],
+          event.owner, this.generation, snapshot), event.owner, this.generation, { collection: snapshot.resource.collection });
+      }
     }
   }
 
@@ -5353,11 +5511,21 @@ export class DataEngine {
     return this.options.collections;
   }
 
-  private async refreshAcknowledgedCollections(operationId: string, collections: string[], owner: string, generation: number): Promise<void> {
+  private async refreshAcknowledgedCollections(operationId: string, collections: string[], owner: string, generation: number,
+    snapshot?: ResourceSnapshot): Promise<void> {
     await Promise.resolve();
     if (!this.current(owner, generation) || !this.canRead() || this.refreshedCollectionOperations.has(operationId)) return;
     this.refreshedCollectionOperations.add(operationId);
     if (this.refreshedCollectionOperations.size > 256) this.refreshedCollectionOperations.delete(this.refreshedCollectionOperations.values().next().value!);
+    // Only a single ordinary update is already projected in the open list.
+    if (collections.length === 1 && snapshot?.resource.collection === 'studyNotes'
+      && !snapshot.metadata?.deleted && isOrdinaryStudyNote(snapshot.value)) {
+      const request = this.commitRecords.get(operationId);
+      const delivery = this.commits.deliveryInProgress;
+      if (delivery && request?.command?.kind === 'update' && !request.atomic) {
+        return this.collectionReader().refreshAfterNoteSave(delivery);
+      }
+    }
     // ResourceObserver refreshes only registered interests; unopened lists cost no read.
     await Promise.all([...new Set(collections)].map(collection => this.options.observer.refresh(collectionHeadRef(owner, collection))));
   }
@@ -5380,24 +5548,31 @@ export class DataEngine {
 
   private editorDelivery(entry: EditorEntry, journal: OpenEditorJournal): JournalEntry[] {
     if (entry.closed || !entry.controller) return [];
-    const checkpoint = entry.controller.getState().checkpoint;
-    const operations = new Set(Object.keys(checkpoint.pending));
+    const { resource, operationIds } = entry.controller.pendingOperations();
+    const operations = new Set(operationIds);
     const atomicOperations = new Set<string>();
-    for (const id of Object.keys(checkpoint.pending)) {
+    for (const id of operationIds) {
       const request = this.commitRecords.get(id);
       if (request?.command) operations.add(request.command.operationId);
       if (request?.atomic) { operations.add(request.atomic.id); atomicOperations.add(request.atomic.id); }
     }
     return journal.forOperations(operations).filter(item =>
-      sameResource(checkpoint.confirmed.resource, item.command.resource) || atomicOperations.has(item.command.operationId));
+      sameResource(resource, item.command.resource) || atomicOperations.has(item.command.operationId));
   }
 
   private async refreshAcknowledged(operationId: string, snapshot: ResourceSnapshot, owner: string, generation: number): Promise<void> {
     // Let every runtime subscriber enqueue its accepted projection before checking it.
     await Promise.resolve();
     if (!this.current(owner, generation) || this.refreshedOperations.has(operationId)) return;
-    const affected = [...this.editors.values()].filter(entry => !entry.closed && entry.controller
-      && sameResource(entry.controller.getState().checkpoint.confirmed.resource, snapshot.resource));
+    const note = snapshot.resource.collection === 'studyNotes' && isOrdinaryStudyNote(snapshot.value);
+    let more = false;
+    const affected = [...this.editors.values()].filter(entry => {
+      if (entry.closed || !entry.controller) return false;
+      const { resource, operationIds } = entry.controller.pendingOperations();
+      if (!sameResource(resource, snapshot.resource)) return false;
+      more ||= note && operationIds.length > 1;
+      return true;
+    });
     if (!affected.length) return;
     await Promise.all(affected.map(entry => entry.controller!.settled()));
     if (!this.current(owner, generation) || !this.canRead() || this.refreshedOperations.has(operationId)
@@ -5405,6 +5580,10 @@ export class DataEngine {
     this.refreshedOperations.add(operationId);
     // The bounded set prevents duplicate receipt replays from adding another read loop.
     if (this.refreshedOperations.size > 256) this.refreshedOperations.delete(this.refreshedOperations.values().next().value!);
+    if (note) {
+      if (!await this.noteReceiptRefresh.afterBurst(snapshot.resource.id, this.commits.deliveryInProgress, more)) return;
+      if (!this.current(owner, generation) || !this.canRead() || !affected.some(entry => !entry.closed && entry.stopObservation)) return;
+    }
     // A live listener that already proved this revision needs no extra billed read.
     if (affected.every(entry => entry.observation.readiness === 'server' && entry.observation.snapshot
       && canReplaceSnapshot(snapshot, entry.observation.snapshot))) return;
@@ -5597,18 +5776,20 @@ export class DataEngine {
     this.publishOpenAnswers();
   }
 
-  private backgroundDrain(): void {
+  private backgroundDrain(preparing?: Promise<void>): void {
     if (this.disposed || !this.owner) return;
-    this.background(this.retry(), this.owner, this.generation);
+    this.background(preparing && !this.online ? this.runRetry(undefined, preparing) : this.retry(), this.owner, this.generation);
   }
 
-  private prepareCommitsInBackground(): void {
+  private prepareCommitsInBackground(): Promise<void> | undefined {
     if (this.disposed || !this.owner) return;
     // Capture is already durable. The shared runner may join or be upgraded to
     // delivery, so completion here must never wait for its network acknowledgement.
     // Preparation failures stay visible and retryable through the existing owner scope.
     const finishCollection = this.options.deferCommitCollection?.(this.owner);
-    this.background(this.commits.drain(false).finally(() => finishCollection?.()), this.owner, this.generation);
+    const preparing = this.commits.drain(false);
+    this.background(preparing.finally(() => finishCollection?.()), this.owner, this.generation);
+    return preparing;
   }
 
   /**

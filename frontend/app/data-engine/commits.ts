@@ -12,6 +12,8 @@ import { sameAnalysisFrame } from './analysisReshapeFields';
 import { advanceAtomicCommit, atomicParticipants, cancellationScope, cancelActionCommits, canCancelSavedIntent, initializeCommit, orderActionProjections, type AtomicCommitIdentity } from './atomicCommits';
 import { isFirstBookMarksDraft } from './bibleMarksCreation';
 import { captureBibleMarkStroke, restoreBibleMarkAncestor, withBibleMarkStroke, type CapturedBibleMarkStroke } from './bibleMarkStroke';
+import { waitingNoteCapture, waitingNoteQueue, type WaitingNoteCapture, type WaitingNoteQueue } from './blockedNoteQueue';
+import { copyCheckpoint } from './checkpointCopy';
 import { prepareCommandActionTimes } from './commandActionTimes';
 import { MAX_COMMAND_BYTES } from './commandSize';
 import { matchesCommentKindRequest, type CommentKindObservation } from './commentKindAction';
@@ -20,7 +22,7 @@ import { pendingCommitRetirement, retireCommitJournal } from './commitJournal';
 import { CommitReceipts } from './commitReceipt';
 import { captureCouncilAssembly, COUNCIL_ASSEMBLY_POLICY, matchingCouncilAssembly, type CouncilAssemblyActions } from './councilAssemblyAction';
 import { captureCouncilTopicKind, COUNCIL_TOPIC_KIND_POLICY, matchingCouncilTopicKind, type CouncilTopicKindActions } from './councilTopicKindAction';
-import { councilTopicPlacementPredecessor, councilTopicWitness, projectCouncilTopicOnDocument } from './councilTopicPlacement';
+import { councilTopicPlacementPredecessor, councilTopicWitness, newCouncilTopicQueueId, projectCouncilTopicOnDocument } from './councilTopicPlacement';
 import { captureCreationFields, continuedQueue, onCreatedDocument, type CreationFieldOpening } from './creationFields';
 import { capturedDateBaseline, captureDatedRowAction, datedRowTarget, existingRowDate, matchesDatedRowChange, MEETING_DATE_TARGET, replaceExistingDate, type DatedRowActionCapture, type DatedRowActionEvidence } from './datedRowAction';
 import { captureDeleteOrder, captureRemovalLineage, deleteOrderReady, replayDeleteOrder, type PendingRemovalOpening } from './deletionOrdering';
@@ -312,8 +314,14 @@ export interface CommitStore {
   /** The native choice transaction can compare its original closed manual form. */
   validatesClosedManualSource?: true;
   list(owner: string): Promise<CommitRequest[]>;
+  /** Only for local preparation. A null result requires the ordinary full read. */
+  readWaitingNoteRoot?(owner: string, candidate: WaitingNoteQueue): Promise<CommitRequest | null>;
+  /** The full current queue, using borrowed history only after a native revision check. */
+  listForNoteCapture?(owner: string, candidate: WaitingNoteCapture): Promise<CommitRequest[]>;
   /** Return no rows only when the store can prove that there is no accepted projection work. */
-  listForAcceptedProjections?(owner: string): Promise<CommitRequest[]>;
+  listForAcceptedProjections?(owner: string, history?: () => WaitingNoteCapture | null): Promise<CommitRequest[]>;
+  /** False only when a fresh read rules out both conflicts and refusals. */
+  mayHaveDocumentAnswers?(owner: string): Promise<boolean>;
   /** Screen editors use fresh IDs. A one-shot tag creation can resume the exact stored draft. */
   activateOrdinaryEditor?(owner: string, editorId: string, shown?: EditorRecord): Promise<void>;
   /** Revoke future captures after the last admitted local write completes. */
@@ -324,7 +332,7 @@ export interface CommitStore {
   /** Read the current rows for a known operation without opening the rest of the queue. */
   readByIds?(owner: string, ids: readonly string[]): Promise<CommitRequest[]>;
   /** Return exact rows only while the snapshot contains every current request identity. */
-  readChainStep?(owner: string, knownIds: ReadonlySet<string>, ids: readonly string[]): Promise<CommitRequest[] | null>;
+  readChainStep?(owner: string, knownIds: ReadonlySet<string>, expected: readonly CommitRequest[]): Promise<CommitRequest[] | null>;
   /** Atomically unique by owner/editor/generation. Repeats return the original request. */
   create(request: CommitRequest): Promise<CommitRequest>;
   /**
@@ -344,7 +352,7 @@ export interface CommitStore {
   /** Atomic participant capture; custom document-only ports may omit this capability. */
   createBatch?(requests: readonly CommitRequest[]): Promise<CommitRequest[]>;
   /** Release a completed participant projection after its confirmed copy is durable elsewhere. */
-  releaseProjection?(owner: string, ids: readonly string[]): Promise<void>;
+  releaseProjection?(owner: string, ids: readonly string[], cachedRevisions?: ReadonlyMap<string, number>): Promise<void>;
   /** Requests still held by their exact durable capture references. */
   listCaptures?(owner: string, scopePrefix: string): Promise<CommitRequest[]>;
   /** Release only this owner/scope/request hold, then use the shared collector. */
@@ -513,6 +521,8 @@ function hasExternalIntent(snapshot: ResourceSnapshot, intended: DocumentData | 
   return Boolean(documentReferenceResources(snapshot.resource, snapshot.value, intended).length
     || requiredDomainTargets(snapshot, intended).length);
 }
+
+type BatchScope = 'offline-head' | 'delivery-step' | 'full';
 
 type DeliveryChains = {
   knownIds: ReadonlySet<string>;
@@ -794,6 +804,8 @@ export class CommitQueue {
   private runningGeneration = 0;
   private requested = false;
   private deliveryRequested = false;
+  private waitingNote: WaitingNoteQueue | null = null;
+  private offlineHistory: { hint: WaitingNoteQueue; noteId: string } | null = null;
 
   constructor(private readonly options: {
     store: CommitStore;
@@ -804,10 +816,17 @@ export class CommitQueue {
     readWriteTarget?: (resource: ResourceRef) => Promise<ResourceSnapshot | null>;
     readCommitted?: (resource: ResourceRef, proof: EngineMetadata) => Promise<ResourceSnapshot>;
     canDeliver?: () => boolean;
+    knownRequests?: ReadonlyMap<string, CommitRequest>;
   }) {}
 
   setOwner(owner: string | null): void {
-    if (owner !== this.owner) { this.receipts.reset(); this.emittedRevisions.clear(); this.owner = owner; this.generation += 1; }
+    if (owner === this.owner) return;
+    this.waitingNote = null;
+    this.offlineHistory = null;
+    this.receipts.reset();
+    this.emittedRevisions.clear();
+    this.owner = owner;
+    this.generation += 1;
   }
 
   subscribe(listener: (event: CommitEvent) => void): () => void {
@@ -818,7 +837,7 @@ export class CommitQueue {
     const owner = this.owner, generation = this.generation;
     if (!owner) return [];
     const records = await (options?.acceptedProjection && this.options.store.listForAcceptedProjections
-      ? this.options.store.listForAcceptedProjections(owner) : this.options.store.list(owner));
+      ? this.options.store.listForAcceptedProjections(owner, () => this.borrowOfflineHistory(owner)) : this.options.store.list(owner));
     if (!this.current(owner, generation)) return [];
     records.forEach(request => this.receipts.observe(request));
     return orderCommitRequests(records);
@@ -944,15 +963,26 @@ export class CommitQueue {
   admitSave(editorId: string, captured: SessionCheckpoint): (options?: CommitSaveOptions) => Promise<CommitRequest | null> {
     const owner = this.owner, generation = this.generation;
     if (!owner) throw new Error(AUTHENTICATION_REQUIRED);
-    const frozen = clone(captured);
+    const frozen = copyCheckpoint(captured);
     return options => this.captureSaved(owner, editorId, frozen, options, () => undefined, saved => {
       if (this.current(owner, generation)) { this.emit(saved); this.requested = true; }
     });
   }
 
+  private captureHistory(owner: string, editorId: string, intent: SessionCheckpoint): Promise<CommitRequest[]> {
+    const { store, knownRequests, canDeliver } = this.options;
+    const { resource } = intent.confirmed;
+    if (resource.collection === 'studyNotes' && knownRequests && store.listForNoteCapture && canDeliver?.() === false) {
+      const history = waitingNoteCapture(owner, editorId, resource.id, Object.keys(intent.pending), knownRequests);
+      if (history) return store.listForNoteCapture(owner, history);
+    }
+    return store.list(owner);
+  }
+
   private async captureSaved(owner: string, editorId: string, captured: SessionCheckpoint, options: CommitSaveOptions | undefined,
     check: (stored?: CommitRequest) => void, publish: (request: CommitRequest) => void): Promise<CommitRequest | null> {
-    let intent = clone(captured);
+    const generation = this.generation;
+    let intent = copyCheckpoint(captured);
     let frozenOptions = freezeSaveOptions(options);
     if (frozenOptions?.transfer && (!this.options.store.createWithTransfer || !frozenOptions.checkpoint)) {
       throw new Error('Atomic capture transfer storage is required');
@@ -967,7 +997,7 @@ export class CommitQueue {
       && frozenOptions.predecessorId === null && !frozenOptions.predecessorIds && !frozenOptions.action
       && !frozenOptions.transfer && !Object.keys(intent.pending).length;
     const records = await (freshResume && this.options.store.listForCollection
-      ? this.options.store.listForCollection(owner, collection) : this.options.store.list(owner));
+      ? this.options.store.listForCollection(owner, collection) : this.captureHistory(owner, editorId, intent));
     check();
     const existing = records.find(record => record.editorId === editorId && record.editGeneration === intent.editGeneration);
     let predecessor = selectSavePredecessor(records, owner, editorId, intent.confirmed.resource, frozenOptions);
@@ -1055,6 +1085,7 @@ export class CommitQueue {
     const result = await capture(record);
     check(result.request);
     result.retired.forEach(publish);
+    this.rememberOfflineChain(owner, generation, records, result.request);
     publish(result.request);
     return clone(result.request);
   }
@@ -1145,7 +1176,7 @@ export class CommitQueue {
     const councilTopicQueue = baseline.resource.collection === 'councils' ? (predecessor && sharesEditorOpening(predecessor.editorId, editorId)
       && (predecessor.baseline.metadata?.generation === baseline.metadata?.generation
         || followsAcknowledgedCreation(predecessor, new Map(records.map(record => [record.id, record])), baseline, knowsRowTextRequest))
-      && predecessor.councilTopicQueue) || newClientId() : undefined;
+      && predecessor.councilTopicQueue) || newCouncilTopicQueueId() : undefined;
     const earlierCouncilMove = councilMove && councilTopicPlacementPredecessor(records, predecessor, councilMove);
     const councilPredecessor = earlierCouncilMove?.councilTopicQueue === councilTopicQueue ? earlierCouncilMove?.id : undefined;
     const planTextEvidence = baseline.resource.collection === 'sermons' ? captureSermonPlan(baseline, intent.draft, predecessor) : undefined;
@@ -1468,6 +1499,37 @@ export class CommitQueue {
     saved.forEach(record => this.emit(record)); this.requested = true; return clone(saved);
   }
 
+  private rememberOfflineChain(owner: string, generation: number, records: CommitRequest[], saved: CommitRequest): void {
+    if (!this.current(owner, generation)) return;
+    const hint = this.options.store.readWaitingNoteRoot && this.options.canDeliver?.() === false
+      ? waitingNoteQueue(records, saved) : null;
+    this.waitingNote = hint && hint.rows.length === records.length + 1 ? hint : null;
+    this.offlineHistory = hint ? { hint, noteId: saved.baseline.resource.id } : null;
+  }
+
+  private borrowOfflineHistory(owner: string) {
+    const { knownRequests, canDeliver } = this.options;
+    if (!this.offlineHistory || !knownRequests || canDeliver?.() !== false) return null;
+    const { hint, noteId } = this.offlineHistory;
+    return waitingNoteCapture(owner, hint.editorId, noteId, hint.rows.map(row => row.id), knownRequests);
+  }
+
+  /** A hint is good for just the next pass. Keep ordinary reads on their original
+   * path: even an extra promise there can reorder recovery against delivery. */
+  private takeWaitingNote(owner: string, chains: DeliveryChains | null): Promise<CommitRequest | null> | null {
+    const hint = this.waitingNote;
+    this.waitingNote = null;
+    if (chains || this.deliveryRequested || !hint) return null;
+    return this.options.store.readWaitingNoteRoot?.(owner, hint) ?? null;
+  }
+
+  private partialBatch(step: CommitRequest[] | null, head: CommitRequest | null) {
+    if (step) return { records: step, scope: 'delivery-step' as const };
+    // A reconnect during the check needs the entire queue for delivery.
+    if (head && !this.deliveryRequested) return { records: [head], scope: 'offline-head' as const };
+    return null;
+  }
+
   /** Local preparation is permitted offline; transport delivery follows engine lifecycle. */
   async drain(deliver: boolean): Promise<void> {
     this.requested = true;
@@ -1487,17 +1549,24 @@ export class CommitQueue {
       let chains: DeliveryChains | null = null;
       do {
         this.requested = false;
+        const checking = this.takeWaitingNote(owner, chains);
         const step: CommitRequest[] | null = chains && await this.readChainStep(owner, chains);
+        const checked = checking && await checking;
         this.assertCurrent(owner, generation);
-        const records: CommitRequest[] = step ?? await this.options.store.list(owner);
+        const partial = this.partialBatch(step, checked);
+        const history = !partial && !this.deliveryRequested && this.borrowOfflineHistory(owner);
+        const records: CommitRequest[] = partial?.records ?? await (history && this.options.store.listForNoteCapture
+          ? this.options.store.listForNoteCapture(owner, history) : this.options.store.list(owner));
+        const scope = partial?.scope ?? 'full';
         this.assertCurrent(owner, generation);
-        if (step && chains) chains.next += 1;
-        else chains = this.deliveryRequested && this.options.store.readChainStep ? ordinaryDeliveryChains(records) : null;
+        const deliveryStep = scope === 'delivery-step';
+        if (deliveryStep && chains) chains.next += 1;
+        else chains = scope === 'full' && this.deliveryRequested && this.options.store.readChainStep ? ordinaryDeliveryChains(records) : null;
         records.forEach(request => this.receipts.observe(request));
-        const batch = await this.advanceBatch(records, owner, generation, failures, races, attempted, step !== null);
+        const batch = await this.advanceBatch(records, owner, generation, failures, races, attempted, scope);
         races = batch.races;
-        // A narrow step never declares the full queue exhausted.
-        this.requested = this.requested || batch.changed || step !== null;
+        // A delivery step never declares the full queue exhausted.
+        this.requested = this.requested || batch.changed || deliveryStep;
       } while (this.requested && this.current(owner, generation));
       // Every request that failed, each about its own document (BUG-20261003-background-failure-without-address).
       if (failures.size) throw new AddressedFailures([...failures.values()]);
@@ -1670,13 +1739,12 @@ export class CommitQueue {
       return null;
     }
     // Include a just-finished chain for its last journal retirement, even without a successor.
-    const previousIds = groups.flatMap(group => group[next - 1]?.id ?? []);
-    const ids = [...previousIds, ...successors.map(expected => expected.id)];
-    const step = await this.options.store.readChainStep?.(owner, knownIds, ids);
-    if (!step || step.slice(0, previousIds.length).some(prior => prior.state !== 'acknowledged'
+    const previous = groups.flatMap(group => group[next - 1] ?? []);
+    const step = await this.options.store.readChainStep?.(owner, knownIds, [...previous, ...successors]);
+    if (!step || step.slice(0, previous.length).some(prior => prior.state !== 'acknowledged'
       || prior.result?.kind !== 'acknowledged')) return null;
     for (const [index, expected] of successors.entries()) {
-      const current = step[previousIds.length + index];
+      const current = step[previous.length + index];
       if (current.revision !== expected.revision) return null;
       assertCommitCapture(current, expected);
     }
@@ -1684,7 +1752,7 @@ export class CommitQueue {
   }
 
   private async advanceBatch(records: CommitRequest[], owner: string, generation: number,
-    failures: Map<string, AddressedFailure>, races: number, attempted: Set<string>, narrow: boolean) {
+    failures: Map<string, AddressedFailure>, races: number, attempted: Set<string>, scope: BatchScope) {
     let changed = false;
     const advancedOperations = new Set<string>();
     const awaiting = new Map<string, { request: CommitRequest; apply: (result: CommandResult) => Promise<boolean> }>();
@@ -1716,7 +1784,7 @@ export class CommitQueue {
         changed = await this.advanceRequest(record, records, owner, generation, ready, trackAnswer, deletion) || changed;
       } catch (error) { onFailure(record, error); }
     }
-    const journal = this.deliveryRequested ? await this.deliverBatch(owner, generation, attempted, ready, narrow, awaiting, records) : [];
+    const journal = this.deliveryRequested ? await this.deliverBatch(owner, generation, attempted, ready, scope, awaiting, records) : [];
     for (const entry of journal) {
       if (!['acknowledged', 'conflict', 'refused'].includes(entry.state)) continue;
       const answer = awaiting.get(entry.command.operationId);
@@ -1731,14 +1799,18 @@ export class CommitQueue {
   }
 
   private async deliverBatch(owner: string, generation: number, attempted: Set<string>,
-    ready: ReturnType<typeof referenceReadiness>, narrow: boolean, submitted: ReadonlyMap<string, unknown>, records: readonly CommitRequest[]) {
+    ready: ReturnType<typeof referenceReadiness>, scope: BatchScope, submitted: ReadonlyMap<string, unknown>, records: readonly CommitRequest[]) {
+    // A reconnect while advancing the head requests another pass. Never send against a partial view.
+    if (scope === 'offline-head') return [];
+    let snapshot: Awaited<ReturnType<DataEngineRuntime['list']>> | undefined;
     await this.options.runtime.drain(attempted, this.options.canDeliver ?? (() => true), command => {
       const references = commandReferenceResources(command);
       if (hasPendingOccasionTopicWrites(command, records)) return false;
-      return (!narrow || (submitted.has(command.operationId) && !references.length)) && ready(references, command.operationId);
-    });
+      return (scope === 'full' || (submitted.has(command.operationId) && !references.length)) && ready(references, command.operationId);
+    }, entries => { snapshot = entries; });
     this.assertCurrent(owner, generation);
-    const journal = await this.options.runtime.list();
+    // Joining a drain already in progress requires our own fresh read.
+    const journal = snapshot ?? await this.options.runtime.list();
     this.assertCurrent(owner, generation);
     return journal;
   }

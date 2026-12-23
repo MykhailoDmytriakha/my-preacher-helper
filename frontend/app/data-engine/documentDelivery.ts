@@ -16,8 +16,10 @@ export function isDirectLegacyDocumentIntent(pendingIds: readonly string[], prep
 /** A field choice must satisfy the same complete-scope proof as the deciding queue. */
 export function canReplaceDocumentIntent(owner: string, editorId: string, pendingIds: readonly string[],
   requests: readonly CommitRequest[], journal: readonly JournalEntry[]): boolean {
+  if (!pendingIds.length) return false;
   const owned = requests.filter(request => request.owner === owner);
-  if (!pendingIds.length || pendingIds.some(id => !owned.some(request => request.id === id))) return false;
+  const known = new Set(owned.map(request => request.id));
+  if (pendingIds.some(id => !known.has(id))) return false;
   // Incomplete atomic ownership cannot prove that a document may decide the whole action.
   let scope: CommitRequest[];
   try { scope = cancellationScope(owned, editorId, pendingIds); } catch { return false; }
@@ -44,21 +46,23 @@ export type DocumentAnswer = 'conflict' | 'refused';
 export function savedDocumentAnswer(owner: string, resource: ResourceRef, pendingIds: readonly string[],
   requests: readonly CommitRequest[], journal: readonly JournalEntry[]): DocumentAnswer | null {
   const sameResource = (candidate: ResourceRef) => candidate.collection === resource.collection && candidate.id === resource.id;
+  const waiting = new Set(pendingIds);
   let conflict = false;
-  for (const id of pendingIds) {
-    const request = requests.find(candidate => candidate.owner === owner && candidate.id === id);
-    // A known modern request owns its answer; a leftover command cannot replace it.
-    if (request) {
-      if (!sameResource(request.baseline.resource)) continue;
-      if (request.state === 'refused') return 'refused';
-      conflict ||= request.state === 'conflict';
-      continue;
-    }
-    // Checkpoints from the direct-command era have no CommitRequest.
-    const entry = journal.find(candidate => candidate.command.owner === owner && candidate.command.operationId === id
-      && sameResource(candidate.command.resource));
-    if (entry?.state === 'refused') return 'refused';
-    conflict ||= entry?.state === 'conflict';
+  for (const request of requests) {
+    if (!waiting.size) break;
+    // The first owned request rules out a legacy answer even if it belongs to a different document.
+    if (request.owner !== owner || !waiting.delete(request.id)) continue;
+    if (!sameResource(request.baseline.resource)) continue;
+    if (request.state === 'refused') return 'refused';
+    conflict ||= request.state === 'conflict';
+  }
+  for (const entry of journal) {
+    if (!waiting.size) break;
+    const { command } = entry;
+    // For direct commands only the first receipt for this document owns the answer.
+    if (command.owner !== owner || !sameResource(command.resource) || !waiting.delete(command.operationId)) continue;
+    if (entry.state === 'refused') return 'refused';
+    conflict ||= entry.state === 'conflict';
   }
   return conflict ? 'conflict' : null;
 }

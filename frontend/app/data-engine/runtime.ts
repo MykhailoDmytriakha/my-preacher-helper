@@ -52,17 +52,23 @@ export class DataEngineRuntime {
     const operation = this.submissions.catch(() => undefined).then(async () => {
       validateCommand(frozen);
       if (!this.current(frozen.owner, generation)) throw new Error('Account changed');
-      const entries = await this.options.journal.list(frozen.owner);
-      const existing = entries.find((entry) => entry.command.operationId === frozen.operationId);
-      if (existing && commandFingerprint(existing.command) !== commandFingerprint(frozen)) {
-        throw new Error('Operation identity cannot be reused for another command');
+      const entry: JournalEntry = { command: frozen, state: 'queued', createdAt: (this.options.now ?? Date.now)(), attempts: 0 };
+      const { journal } = this.options;
+      let entries: JournalEntry[], inserted: boolean;
+      if (journal.enqueue) ({ entries, inserted } = await journal.enqueue(entry));
+      else {
+        entries = await journal.list(frozen.owner);
+        const existing = entries.find(item => item.command.operationId === frozen.operationId);
+        if (existing && commandFingerprint(existing.command) !== commandFingerprint(frozen)) {
+          throw new Error('Operation identity cannot be reused for another command');
+        }
+        inserted = !existing;
+        if (inserted) {
+          await journal.put(entry);
+          entries.push(entry);
+        }
       }
-      if (!existing) {
-        const entry: JournalEntry = { command: frozen, state: 'queued', createdAt: (this.options.now ?? Date.now)(), attempts: 0 };
-        await this.options.journal.put(entry);
-        entries.push(entry);
-        if (this.drains.has(frozen.owner)) this.drainRequested.add(frozen.owner);
-      }
+      if (inserted && this.drains.has(frozen.owner)) this.drainRequested.add(frozen.owner);
       this.emit({ kind: 'journal', owner: frozen.owner, entries }, generation);
       return { kind: 'queued' as const, operationId: frozen.operationId };
     });
@@ -71,29 +77,39 @@ export class DataEngineRuntime {
   }
 
   /** Call only after the acknowledged projection has itself been durably stored. */
-  async finalize(operationId: string): Promise<void> {
-    const owner = this.owner;
-    const generation = this.generation;
-    if (!owner) throw new Error('Authentication required');
-    const entry = (await this.options.journal.list(owner)).find(item => item.command.operationId === operationId);
-    const confirmedDeletion = entry?.state === 'conflict' && entry.result && confirmedExistingDeletion(entry.command, entry.result);
-    if (entry && entry.state !== 'acknowledged' && !confirmedDeletion) throw new Error('Cannot finalize an unacknowledged command');
-    await this.options.journal.remove(owner, operationId);
-    await this.publishJournal(owner, generation);
+  finalize(operationId: string): Promise<void> {
+    return this.retire(operationId, entry => {
+      const confirmedDeletion = entry.state === 'conflict' && entry.result && confirmedExistingDeletion(entry.command, entry.result);
+      if (entry.state !== 'acknowledged' && !confirmedDeletion) throw new Error('Cannot finalize an unacknowledged command');
+    });
   }
 
   /** Explicit recovery may retire a terminal refusal; unknown outcomes stay replayable. */
-  async discard(operationId: string): Promise<void> {
+  discard(operationId: string): Promise<void> {
+    return this.retire(operationId, entry => {
+      if (entry.state !== 'refused' && entry.state !== 'conflict') throw new Error('Cannot discard an unresolved command');
+    });
+  }
+
+  private async retire(operationId: string, check: (entry: JournalEntry) => void): Promise<void> {
     const owner = this.owner;
     const generation = this.generation;
     if (!owner) throw new Error('Authentication required');
+    if (this.options.journal.retire) {
+      await this.options.journal.retire(owner, operationId, check);
+      // Another tab can commit an unknown outcome before the browser fires
+      // our completion event. Publish a fresh list so its retry stays armed.
+      if (this.listeners.size) await this.publishJournal(owner, generation);
+      return;
+    }
     const entry = (await this.options.journal.list(owner)).find(item => item.command.operationId === operationId);
-    if (entry && entry.state !== 'refused' && entry.state !== 'conflict') throw new Error('Cannot discard an unresolved command');
+    if (entry) check(entry);
     await this.options.journal.remove(owner, operationId);
     await this.publishJournal(owner, generation);
   }
 
-  async drain(attempted = new Set<string>(), canDeliver = () => true, isReady: (command: DataCommand) => boolean = () => true): Promise<void> {
+  async drain(attempted = new Set<string>(), canDeliver = () => true, isReady: (command: DataCommand) => boolean = () => true,
+    onSnapshot?: (entries: JournalEntry[]) => void): Promise<void> {
     const owner = this.owner;
     const generation = this.generation;
     if (!owner) return;
@@ -102,7 +118,7 @@ export class DataEngineRuntime {
     const operation = Promise.resolve().then(async () => {
       do {
         this.drainRequested.delete(owner);
-        await this.drainOwner(owner, generation, attempted, canDeliver, isReady);
+        await this.drainOwner(owner, generation, attempted, canDeliver, isReady, onSnapshot);
       } while (this.current(owner, generation) && this.drainRequested.has(owner));
     });
     this.drains.set(owner, operation);
@@ -119,12 +135,17 @@ export class DataEngineRuntime {
     this.listeners.forEach((listener) => { try { listener(event); } catch { /* Isolate subscribers. */ } });
   }
 
-  private async publishJournal(owner: string, generation: number): Promise<void> {
+  private async publishJournal(owner: string, generation: number, onSnapshot?: (entries: JournalEntry[]) => void): Promise<void> {
     const entries = await this.options.journal.list(owner);
-    this.emit({ kind: 'journal', owner, entries }, generation);
+    if (!this.current(owner, generation)) return;
+    // Only the initiator may consume this pass. Subscribers must not be able to change a durable answer.
+    onSnapshot?.(entries);
+    const published = onSnapshot && this.listeners.size ? JSON.parse(JSON.stringify(entries)) as JournalEntry[] : entries;
+    this.emit({ kind: 'journal', owner, entries: published }, generation);
   }
 
-  private async drainOwner(owner: string, generation: number, attempted: Set<string>, canDeliver: () => boolean, isReady: (command: DataCommand) => boolean): Promise<void> {
+  private async drainOwner(owner: string, generation: number, attempted: Set<string>, canDeliver: () => boolean,
+    isReady: (command: DataCommand) => boolean, onSnapshot?: (entries: JournalEntry[]) => void): Promise<void> {
     const entries = await this.options.journal.list(owner);
     const resources = new Map<string, JournalEntry[]>();
     entries.forEach((entry) => {
@@ -147,7 +168,8 @@ export class DataEngineRuntime {
           if (entry.result) this.emit({ kind: 'result', owner, result: entry.result }, generation);
           continue;
         }
-        const remaining = await this.options.journal.list(owner);
+        // A prerequisite may have changed since the pass began, even in another tab.
+        const remaining = entry.command.dependsOn.length ? await this.options.journal.list(owner) : [];
         const dependencies = entry.command.dependsOn.filter((id) => remaining.some((item) => item.command.operationId === id && item.state !== 'acknowledged'));
         if (dependencies.length) {
           await this.options.journal.put({ ...entry, state: 'blocked', result: { kind: 'blocked', operationId: entry.command.operationId, dependencies } });
@@ -156,7 +178,7 @@ export class DataEngineRuntime {
         await this.deliver(entry, owner, generation);
       }
     }));
-    await this.publishJournal(owner, generation);
+    await this.publishJournal(owner, generation, onSnapshot);
     // Each document's queue fails about that document (BUG-20261003-background-failure-without-address).
     const queues = [...resources.values()];
     const failures = outcomes.flatMap((outcome, index) => (outcome.status === 'rejected'

@@ -233,6 +233,10 @@ it('checks each held Save by key without reading its body when the checkpoint on
       if (keyOnly) keys.add(JSON.stringify(key));
       else read++;
     };
+    storage.onKeyBatch = batch => {
+      for (const key of batch) if (Array.isArray(key) && key[0] === 'request') keys.add(JSON.stringify(key));
+    };
+    storage.onFullRead = (kind, _mode, count) => { if (kind === 'request') read += count; };
     await checkpoints.put(copy);
     return { bodies: read, keys: keys.size };
   };

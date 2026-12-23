@@ -102,6 +102,45 @@ async function reshapeGenerations(owner = 'owner') {
 }
 
 describe('DataEngine analysis reshape capture and recovery', () => {
+  it.each(['apply', 'refuse'] as const)('shows a reshape result (%s) while the next note delivery is still pending', async mode => {
+    const s = setup(), engine = s.createEngine();
+    await engine.reshapeStudyAnalysis(s.edits());
+    const other = { ...note('separate', 4), value: { userId: 'owner', title: 'Apart', content: 'Opening', tags: [], scriptureRefs: [] } };
+    s.rows.set(key(other.resource), other);
+    s.cached.set(key(other.resource), other);
+    const editor = await engine.openEditor(other.resource, 'separate-editor');
+    for (const content of ['First', 'Second']) {
+      await editor.edit({ ...other.value, content });
+      await editor.save();
+    }
+    const send = s.transport.send;
+    const stopped = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let notes = 0;
+    s.transport.send = async command => {
+      if (command.resource.id === 'separate' && ++notes === 2) {
+        stopped.resolve();
+        await release.promise;
+      }
+      if (command.kind === 'relation' && command.relation === 'analysis-reshape') s.setMode(mode);
+      try { return send(command); } finally { s.setMode('apply'); }
+    };
+    const states: string[] = [];
+    const stop = engine.subscribeSavedWork(() => {
+      void engine.listAnalysisReshapes().then(items => states.push(items[0]?.delivery.phase ?? 'gone'));
+    }, { actionRecovery: true });
+    engine.setOnline(true);
+    const delivery = engine.retry();
+    try {
+      await Promise.race([stopped.promise, delivery]);
+      expect(notes).toBe(2);
+      await waitFor(() => expect(states.at(-1)).toBe(mode === 'apply' ? 'gone' : 'refused'));
+    } finally {
+      release.resolve();
+      await delivery;
+      stop(); engine.dispose();
+    }
+  });
+
   it.each(['existing', 'new'] as const)('retires the generation guards after one %s recipient reshape ends', async target => {
     const s = setup({ target, leases: createTestEditorLeases() }), engine = s.createEngine();
     try {

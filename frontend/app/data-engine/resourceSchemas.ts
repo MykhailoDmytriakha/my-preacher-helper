@@ -7,6 +7,7 @@ import { groupMeetingDay } from '@/utils/groupMeeting';
 import { SERVICE_ORDER_CATALOG } from '@/utils/serviceOrderCatalog';
 import { preservesStudyAnalysisSource } from '@/utils/studyAnalysisSource';
 
+import { boundedActionTime } from './actionClock';
 import { equalValues } from './fieldValues';
 import { keepsBasisScripture } from './hardQuestionThemeLists';
 import { childIdentityIssue, childIdentityIssues, keepsExistingChildIdentities } from './legacyChildIdentity';
@@ -143,7 +144,11 @@ const shapes: Record<string, z.ZodRawShape> = {
   occasionPlaces: { ...owner, ...timestamps, occasionId: id, ref: placeRef.optional(), refs: z.array(placeRef).min(2).max(50).optional() },
   occasionWords: { ...owner, ...timestamps, words: z.array(id).max(24), topics: z.array(id).max(24), source: z.enum(['meaning', 'choice', 'not']), asked: id.max(40).optional(), askedAt: text.optional(), target: id.max(200).optional(), replaces: z.array(id.max(200)).max(500).optional(), clears: z.array(id.max(200)).max(500).optional() },
   occasionTopics: { ...owner, ...timestamps, name: id.max(120) },
-  bibleOwnWords: { ...owner, ...timestamps, bible: id.max(20), verse: id.max(60), term: id.max(40), word: id.max(40) },
+  bibleOwnWords: {
+    ...owner, ...timestamps, bible: id.max(20), verse: id.max(60), term: id.max(40),
+    word: id.max(40).optional(), removedKey: id.uuid().optional(), afterRemovals: z.array(id.max(200)).max(500).optional(),
+    actedAt: z.object({ earliestMs: number, latestMs: number }).strict().refine(time => Boolean(boundedActionTime(time))).optional(),
+  },
   hardQuestionThemes: { ...owner, ...timestamps, title: id, intro: text.optional(), rank: number, groups: children(hardQuestionGroup).optional(), bases: children(hardQuestionBasis).optional() },
   hardQuestions: { ...owner, ...timestamps, title: id, themeId: text.optional(), groupId: text.optional(), rank: number, alternates: strings.optional(), short: text.optional(), detail: text.optional(), differ: text.optional(), scriptureRefs: strings.optional(), basisIds: strings.optional() },
   users: { lastSeenAt: text.optional(), language: text.optional(), email: text.optional(), displayName: text.optional(), firstDayOfWeek: z.enum(['sunday', 'monday']).optional(), enablePrepMode: boolean.optional(), enableAudioGeneration: boolean.optional(), enableStructurePreview: boolean.optional(), enableGroups: boolean.optional(), showAppVersion: boolean.optional(), reading: reading.optional(), preferredProviderId: z.enum(providerIds).optional(), preferredModelId: id.optional(), preferredTranscription: preference.optional(), preferredText: preference.optional(), preferredTts: preference.optional(), createdAt: text.optional(), updatedAt: text.optional() },
@@ -213,6 +218,10 @@ export function validateResourceDocument(collection: string, value: DocumentData
         options.derivedSectionNoteIds && collection === 'studyMaterials' && key === 'sections' ? ['noteIds'] : []))) {
       invalid(`Invalid ${collection}.${key}: ${result.error.issues.map(issue => issue.message).join('; ')}`);
     }
+  }
+  if (collection === 'bibleOwnWords' && ((value.word === undefined) === (value.removedKey === undefined)
+    || (value.removedKey !== undefined && value.afterRemovals !== undefined))) {
+    invalid('An own word records either an addition or a removal');
   }
   if (collection === 'studyNotes' && !preservesStudyAnalysisSource(options.previous, value)) invalid('An analysis must keep its original word source');
   validateGroupMeetingDays(collection, value, options, fields);

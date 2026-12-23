@@ -12,16 +12,102 @@ const snapshot: ResourceSnapshot = {
     createdAt: '2026-10-21', updatedAt: '2026-10-21' },
   metadata: { protocol: 1, generation: 'original', revision: 1, deleted: false },
 };
-async function fixture() {
-  const h = documentEngineHarness(snapshot), browser = h.createBrowser();
+async function fixture(onError?: (error: unknown) => void) {
+  const h = documentEngineHarness(snapshot), browser = h.createBrowser({ onError });
   browser.engine.setOnline(false); browser.engine.setOwner('owner');
   const editor = await browser.engine.openEditor(resource, browser.editorId(resource));
   return { ...h, get server() { return h.server; }, browser, engine: browser.engine, editor };
 }
 
+// The initial read captures the Save. Hold only the first read of the already durable request.
+function interceptPreparation({ commits }: Awaited<ReturnType<typeof fixture>>, beforeReturn: () => Promise<void>) {
+  const list = commits.list.bind(commits);
+  const reading = jest.spyOn(commits, 'list').mockImplementation(async owner => {
+    const requests = await list(owner);
+    if (requests.length) {
+      reading.mockRestore();
+      await beforeReturn();
+    }
+    return requests;
+  });
+}
+
 describe('Retry after an explicit Save capture fails (BUG-20261020-retry-hides-failed-save)', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
+
+  it('reports a failed offline preparation once and keeps the saved words available for Retry', async () => {
+    const onError = jest.fn(), h = await fixture(onError);
+    try {
+      await h.editor.edit({ ...h.editor.getState().checkpoint.draft, content: 'Saved before the read failed' });
+      await settleEngine();
+      const failure = new Error('queue read failed');
+      interceptPreparation(h, async () => { throw failure; });
+      await h.editor.save();
+      await settleEngine();
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(failure);
+      expect(await h.commits.list('owner')).toHaveLength(1);
+      await h.engine.retry();
+      expect(h.transport.send).not.toHaveBeenCalled();
+      h.engine.setOnline(true);
+      await settleEngine();
+      expect(h.server.value?.content).toBe('Saved before the read failed');
+      expect(h.transport.send).toHaveBeenCalledTimes(1);
+    } finally { h.browser.dispose(); }
+  });
+
+  it('delivers once when the network returns during the offline queue read', async () => {
+    const h = await fixture();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+      await h.editor.edit({ ...h.editor.getState().checkpoint.draft, content: 'Saved while offline' });
+      await settleEngine();
+      const preparing = jest.fn(() => gate);
+      interceptPreparation(h, preparing);
+      await h.editor.save();
+      await settleEngine();
+      expect(preparing).toHaveBeenCalledTimes(1);
+      h.engine.setOnline(true);
+      await settleEngine();
+      expect(h.transport.send).not.toHaveBeenCalled();
+      release();
+      await settleEngine();
+      expect(h.server.value?.content).toBe('Saved while offline');
+      expect(h.transport.send).toHaveBeenCalledTimes(1);
+    } finally { release(); h.browser.dispose(); }
+  });
+
+  it('prepares a second note recovered after the first note started its offline pass', async () => {
+    const second = { ...resource, id: 'another-note' };
+    const h = documentEngineHarness(snapshot, { readInitial: ref => ({ ...snapshot, resource: ref }) });
+    const browser = h.createBrowser(), { engine } = browser;
+    try {
+      engine.setOwner('owner');
+      const first = await engine.openEditor(resource, browser.editorId(resource));
+      const other = await engine.openEditor(second, browser.editorId(second));
+      await settleEngine();
+      engine.setOnline(false);
+      await other.edit({ ...other.getState().checkpoint.draft, content: 'Recovered later' });
+      h.storage.writeFailure = true;
+      await expect(other.save()).rejects.toThrow('disk full');
+      h.storage.writeFailure = false;
+      await first.edit({ ...first.getState().checkpoint.draft, content: 'First pass' });
+      await first.save();
+      await settleEngine();
+      const requests = await h.commits.list('owner');
+      expect(requests).toHaveLength(2);
+      expect(requests.every(request => request.state === 'prepared')).toBe(true);
+      expect(h.transport.send).not.toHaveBeenCalled();
+      engine.setOnline(true);
+      await engine.retry();
+      await settleEngine();
+      expect(h.transport.send).toHaveBeenCalledTimes(2);
+      expect(h.server.value?.content).toBe('First pass');
+      expect((await h.transport.read('owner', second)).value?.content).toBe('Recovered later');
+    } finally { h.storage.writeFailure = false; browser.dispose(); }
+  });
 
   it.each(['document Save', 'document commit', 'manual Save'] as const)('continues %s or keeps its unfinished failure visible', async mode => {
     const h = await fixture(), { engine, editor } = h;

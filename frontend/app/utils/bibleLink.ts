@@ -396,11 +396,15 @@ function unmarkedReferencesInText(text: string, locale: AppLocale, written?: App
 function applyCitationMarks(text: string, inferred: ReferenceInText[]): ReferenceInText[] {
   const marked: { start: number; end: number; references: ReferenceInText[] }[] = [];
   let previousMarkEnd = 0;
-  for (const match of text.matchAll(/\(([^()\r\n]{1,32})\)/gu)) {
-    const bible = bibleForCitationMark(match[1]);
+  for (const match of text.matchAll(/\(([^()\r\n]+)\)/gu)) {
+    // «Пс. 22:1 (KJV)» or «(Пс. 22:1, 3, KJV)». Earlier commas still belong to the list.
+    const comma = match[1].lastIndexOf(',');
+    const title = match[1].slice(comma + 1).trim();
+    const bible = title.length <= 32 && bibleForCitationMark(title);
     if (!bible) continue;
-    const from = Math.max(previousMarkEnd, text.lastIndexOf('\n', match.index - 1) + 1, text.lastIndexOf('\r', match.index - 1) + 1);
-    const prefix = text.slice(from, match.index).trimEnd();
+    const from = comma >= 0 ? match.index + 1
+      : Math.max(previousMarkEnd, text.lastIndexOf('\n', match.index - 1) + 1, text.lastIndexOf('\r', match.index - 1) + 1);
+    const prefix = text.slice(from, comma >= 0 ? from + comma : match.index).trimEnd();
     if (!/\d$/u.test(prefix)) continue;
     const end = from + prefix.length;
     const language = BIBLES[bible].language;

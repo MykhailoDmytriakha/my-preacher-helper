@@ -14,7 +14,7 @@ import { readCommentPlaceComparison } from './commentPlaceChoice';
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, withCouncilLifecycle } from './councilFieldAction';
 import { projectCouncilTopicOnDocument } from './councilTopicPlacement';
 import { councilTopicConflictCode, rejectCouncilTopicChoice } from './councilTopicTransition';
-import { adoptAcknowledgedStudyNoteFields, registerCreationAutosaveFields, autosaveAcknowledgementAncestor, autosaveFieldTargets, beforeSavedFields, cancelledAutosaveProjection, carryAutosaveFieldDrafts, GROUP_TIMED_FIELDS, hasHeldAutosaveFields, hasUncapturedAutosaveField, matchingHeldAutosaveFields, retireObservedAutosaveFields, stageAutosaveField, submittedCoversAutosaveDraft } from './documentFieldAction';
+import { adoptAcknowledgedStudyNoteFields, continueStudyNoteTyping, registerCreationAutosaveFields, autosaveAcknowledgementAncestor, autosaveFieldTargets, beforeSavedFields, cancelledAutosaveProjection, carryAutosaveFieldDrafts, GROUP_TIMED_FIELDS, hasHeldAutosaveFields, hasUncapturedAutosaveField, matchingHeldAutosaveFields, retireObservedAutosaveFields, stageAutosaveField, submittedCoversAutosaveDraft } from './documentFieldAction';
 import { keepExactLocalDocumentTags } from './documentTagChoice';
 import { rebaseOptionalPrayerTags } from './documentTagMembership';
 import { prepareDomainCommand } from './domainPolicy';
@@ -162,7 +162,12 @@ function returnedPlacementAncestor(request: CommitRequest, base: DocumentData, p
  */
 function returnedEditsAncestor(collection: string, ancestor: DocumentData | null, draft: DocumentData | null, accepted: DocumentData | null,
   later: readonly { value: DocumentData | null }[], sameSermon: boolean): DocumentData | null {
-  if (!ancestor || !draft || !accepted) return ancestor;
+  if (!later.length || !ancestor || !draft || !accepted) return ancestor;
+  // A returned edit can only affect fields that differ in the answer. An ordinary
+  // receipt changes rev and updatedAt, so don't diff every later note body for it.
+  const fields = [...new Set([...Object.keys(ancestor), ...Object.keys(accepted)])]
+    .filter(key => ancestor[key] !== accepted[key] && !equalValues(ancestor[key], accepted[key]));
+  if (!fields.length) return ancestor;
   // The references of a service step and the passages of an own place are replaced as a whole, like words.
   const whole = (path: ManualPath) => (collection === 'serviceOrders' && path.at(-1) === 'scriptureRefs')
     || (collection === 'occasionPlaces' && path.length === 1 && (path[0] === 'ref' || path[0] === 'refs'))
@@ -172,7 +177,11 @@ function returnedEditsAncestor(collection: string, ancestor: DocumentData | null
   const relocked = (path: ManualPath) => sameSermon && path.length === 3 && path[0] === 'thoughts' && typeof path[1] !== 'string' && path[2] === 'isLocked'
     && hasManualScalar(ancestor, path) && readThoughtLockConflict(path[1].id, ancestor, draft, accepted)?.mine === true;
   // A removed point leaves a blank plan cell nobody typed. Those cells carry their own record of what was edited.
-  const returned = later.flatMap(({ value }) => changedManualPaths(ancestor, value)).filter(path => path[0] !== 'planText'
+  const changes = later.flatMap(({ value }) => {
+    if (!value) return [];
+    return fields.flatMap(key => ancestor[key] === value[key] ? [] : changedManualPaths(ancestor[key], value[key], [key]));
+  });
+  const returned = changes.filter(path => path[0] !== 'planText'
     && sameManualSelection(ancestor, draft, path) && (whole(path) || relocked(path)));
   return returned.length ? projectManualSelection(ancestor, accepted, returned) : ancestor;
 }
@@ -425,6 +434,12 @@ export class DataSession {
 
   checkpoint(): SessionCheckpoint { keepPending(this.state.pending); return copyCheckpoint(this.state); }
   getState(): SessionCheckpoint { return this.checkpoint(); }
+  hasPending(id: string): boolean { return Object.hasOwn(this.state.pending, id); }
+
+  /** Delivery filters need only these detached identities, even when every Save holds a long draft. */
+  pendingOperations() {
+    return { resource: { ...this.state.confirmed.resource }, operationIds: Object.keys(this.state.pending) };
+  }
 
   /** Reserve a distinct Save identity while a removal is being written. */
   reserveEditGeneration(): number {
@@ -444,11 +459,13 @@ export class DataSession {
    * deletion arrived, and waits the way such typing does (`observe`): over the copy it was typed on,
    * with the deletion as the newer version the person decides on.
    */
-  edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp, generation = this.reserveEditGeneration()): void {
-    this.applyEdit(value, generation, shown, autosaveStamp);
+  edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp, generation = this.reserveEditGeneration(),
+    submitting?: SessionCheckpoint): void {
+    this.applyEdit(value, generation, shown, autosaveStamp, submitting);
   }
 
-  private applyEdit(value: DocumentData | null, generation: number, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp): void {
+  private applyEdit(value: DocumentData | null, generation: number, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp,
+    submitting?: SessionCheckpoint): void {
     if (hasSermonOutlineReview(this.state) && !equalValues(value?.outline, this.state.draft?.outline)) {
       throw Object.assign(new Error('Finish comparing the structure before editing it'), { code: 'other-changes-first' });
     }
@@ -487,7 +504,7 @@ export class DataSession {
     for (const target of autosaveFieldTargets(this.state.confirmed.resource.collection)) {
       if (canceledBody !== undefined && target.field === 'content') continue;
       const previous = this.state[target.draft];
-      const draft = stageAutosaveField(this.state, value, shown, target, autosaveStamp);
+      const draft = stageAutosaveField(this.state, value, shown, target, autosaveStamp, submitting);
       if (draft) this.state[target.draft] = draft === previous ? draft : { ...draft, editGeneration: generation,
         ...(target.action === 'studyNoteContentAction' && noteDeletion && { noteDeletion }) };
       else delete this.state[target.draft];
@@ -673,6 +690,10 @@ export class DataSession {
       this.state.remoteCandidate = copy(stored);
       this.state.dirty = true;
     }
+  }
+
+  continueTypingAfterCapture(request: CommitRequest, editorId: string): void {
+    continueStudyNoteTyping(this.state, request, editorId);
   }
 
   /** A durable save request owns its captured value, independently of later typing. */

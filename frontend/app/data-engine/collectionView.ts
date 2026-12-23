@@ -1,3 +1,4 @@
+import { collectionDraft, type StudyNoteListReplay } from './collectionDraft';
 import { submittedCommentKind, type CommentKindSeen } from './commentKindAction';
 import { submittedCommentPlace, type CommentPlaceSeen } from './commentPlaceAction';
 import { onCreatedDocument } from './creationFields';
@@ -12,9 +13,7 @@ import { projectManualSelection } from './manualScope';
 import { isSeriesMembershipRequest, SERIES_MEMBERSHIP_FIELDS } from './membershipIntent';
 import { isOccasionTopicDeletion, occasionDeletionSnapshots, occasionDeletionState } from './occasionTopicDeletion';
 import { replaySavedChoiceDelta } from './savedDelta';
-import { DataSession } from './session';
 import { canReplaceSnapshot } from './snapshotFreshness';
-import { submittedWorkCheckpoint } from './submittedWork';
 
 import type { CommitRequest } from './commits';
 import type { DocumentTitleSeen, StudyNoteTypeSeen, TagColorSeen } from './documentFieldAction';
@@ -82,7 +81,8 @@ function refusedSeriesView(requests: readonly CommitRequest[], confirmed: Resour
   return projectManualSelection(draft, stored.value, SERIES_MEMBERSHIP_FIELDS.map(field => [field]));
 }
 
-export function collectionDocumentViews(owner: string, collection: string, snapshots: readonly ResourceSnapshot[], requests: readonly CommitRequest[], journal: readonly JournalEntry[] = []): CollectionDocumentView[] {
+export function collectionDocumentViews(owner: string, collection: string, snapshots: readonly ResourceSnapshot[],
+  requests: readonly CommitRequest[], journal: readonly JournalEntry[] = [], noteReplay?: StudyNoteListReplay): CollectionDocumentView[] {
   const listed = new Map(snapshots.map(snapshot => [snapshot.resource.id, snapshot]));
   const confirmed = new Map(listed);
   const acknowledged = new Map<string, ResourceSnapshot>();
@@ -112,20 +112,12 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
     ...(collection === 'hardQuestionThemes' && { groupTitleOpenings: hardQuestionGroupTitleOpenings(snapshot.value, snapshot) }),
   }]));
   const ids = new Set(related.filter(request => !['acknowledged', 'cancelled'].includes(request.state)).map(request => request.baseline.resource.id));
+  if (collection === 'studyNotes' && !ids.size) noteReplay?.clear();
   for (const id of ids) {
     const resource = { collection, id };
-    let checkpoint = submittedWorkCheckpoint(owner, resource, related);
-    if (checkpoint) {
-      const session = DataSession.restore(checkpoint);
-      // Use the editor's acceptance rule for already-acknowledged ancestors too:
-      // their independently merged fields belong in every presentation of the chain.
-      for (const requestId of Object.keys(checkpoint.pending)) {
-        const request = related.find(item => item.id === requestId)!;
-        session.applyCommit(request);
-      }
-      checkpoint = session.checkpoint();
-    }
     const documentRequests = related.filter(request => request.baseline.resource.id === id);
+    const checkpoint = collection === 'studyNotes' && noteReplay
+      ? noteReplay.read(owner, resource, documentRequests) : collectionDraft(owner, resource, documentRequests);
     const unsettled = documentRequests.filter(request => !['acknowledged', 'cancelled'].includes(request.state));
     const needsAttention = !checkpoint || checkpoint.conflicts.length > 0 || unsettled.some(request => ['conflict', 'refused'].includes(request.state));
     // A field changed in the list before the creation is answered is an edit of the document that creation will make.

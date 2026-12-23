@@ -1,3 +1,4 @@
+import { verbForms } from './englishVerbs';
 import { shortNounFormsOf } from './shortNounForms';
 import { isLexicalWord, lexicalFormsOf } from './wordFormLexicon';
 
@@ -136,6 +137,17 @@ export function matcherOf(term: string, language: SearchLanguage): WordMatcher {
     };
   }
   if (term.length < 3) return { term, pattern: false, tooShort: false, key: `w:${term}`, test: (word) => word === term };
+  if (language === 'en') {
+    const parts = verbForms(term);
+    if (parts) {
+      const lemma = parts[0];
+      const base = withoutEnding(lemma, language);
+      return {
+        term, lemma, pattern: false, tooShort: false, key: 'verb:en:' + lemma,
+        test: word => parts.includes(word) || isFormOnBase(word, base, 'en'),
+      };
+    }
+  }
   const lexical = language === 'en' ? null : lexicalFormsOf(term, language);
   const bases = language === 'en' || lexical ? basesOf(term, language) : [withoutEnding(term, language)];
   return {

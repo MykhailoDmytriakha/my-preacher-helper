@@ -33,7 +33,8 @@ describe('words taken from a verse', () => {
   it('finds the whole root, whichever of its words the verse has', () => {
     const { hits } = ask({ words: [{ term: 'ревностен' }] });
     expect(places(hits)).toEqual(expect.arrayContaining(['1 Kings 19:10', 'Exodus 20:5', 'Galatians 4:18', '1 Peter 3:13', '1 Corinthians 12:31', 'Zechariah 1:14']));
-    expect(hits).toHaveLength(79);
+    expect(places(hits)).toEqual(expect.arrayContaining([15, 18, 25, 29].map(verse => 'Numbers 5:' + verse)));
+    expect(hits).toHaveLength(83);
     expect(inBibleOrder(hits)).toBe(true);
     // Taken from another verse of the root it finds the same verses.
     expect(places(ask({ words: [{ term: 'возревновал' }] }).hits)).toEqual(places(hits));
@@ -64,7 +65,7 @@ describe('words taken from a verse', () => {
     const quiet = ask({ words });
     // Not one this Bible lacks, nor one the word's own root covers, nor the same word twice.
     expect(quiet.close).toEqual([{ of: 'ревностен', word: 'усердие', count: 34 }]);
-    expect(quiet.hits).toHaveLength(79);
+    expect(quiet.hits).toHaveLength(83);
     const asked = ask({ words, closeTaken: new Set(['усердие']) });
     expect(asked.close).toEqual(quiet.close);
     expect(places(asked.hits)).toEqual(expect.arrayContaining([...places(quiet.hits), 'Romans 12:11']));
@@ -155,6 +156,6 @@ describe('a word a person writes beside a word of a verse', () => {
 
   it('is found as a close word is, whether a model named it or not', () => {
     const { close, hits } = ask({ words: [{ term: 'ревностен', close: ['старание'] }], closeTaken: new Set(['старание']) });
-    expect(close).toEqual([{ of: 'ревностен', word: 'старание', count: hits.length - 79 }]);
+    expect(close).toEqual([{ of: 'ревностен', word: 'старание', count: hits.length - 83 }]);
   });
 });
