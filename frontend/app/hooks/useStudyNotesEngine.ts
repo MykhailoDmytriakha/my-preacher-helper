@@ -241,7 +241,7 @@ export function useStudyNotesEngine(enabled: boolean) {
     observeTagBasis,
     captureActionTime: actions.captureActionTime,
     notePresence: collection.presence,
-    commentCollectionReady: collection.state?.complete === true && !collection.error && !collection.readOnly,
+    commentCollectionReady: collection.state?.complete === true && !collection.readOnly,
     confirmedDictationSources,
     confirmedCreationIds,
     listStudyNoteCreations: actions.ready ? actions.listStudyNoteCreations : undefined,

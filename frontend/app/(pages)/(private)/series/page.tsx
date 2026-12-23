@@ -22,6 +22,7 @@ import Select from '@/components/ui/Select';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { useDataEngine, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { useRefusedRefresh } from '@/hooks/useRefusedRefresh';
 import { useSeriesDataCollection } from '@/hooks/useSeriesDataCollection';
 import { useAuth } from '@/providers/AuthProvider';
 import { newClientId } from '@/utils/clientId';
@@ -74,7 +75,7 @@ function SeriesView({ source, onCreate, feedback }: {
   onCreate: () => void; feedback?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { series, loading, error, refreshSeries } = source;
+  const { series, loading, refreshSeries } = source;
   const readState = listReadState(source);
   const canDescribeSeries = readState === 'ready';
 
@@ -119,12 +120,14 @@ function SeriesView({ source, onCreate, feedback }: {
     return { total: series.length, active, completed, drafts };
   }, [series]);
 
+  const sayRefused = useRefusedRefresh(readState);
+  const refresh = async () => { try { await refreshSeries(); } catch (reason) { sayRefused(reason); } };
 
   return (
     <div className="space-y-6">
       {feedback}
       {!loading && readState === 'loading' && <ListReadFeedback state={readState} />}
-      {Boolean(error) && <p role="alert" className="text-rose-700 dark:text-rose-300">{t('dataSync.readFailed')}</p>}
+      {readState === 'failed' && <p role="alert" className="text-rose-700 dark:text-rose-300">{t('dataSync.readFailed')}</p>}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="space-y-2 max-w-3xl">
           <span className={`${SERIES_BADGE} inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide`}>
@@ -140,7 +143,7 @@ function SeriesView({ source, onCreate, feedback }: {
         </div>
         <div className="flex items-center gap-2 self-end sm:self-auto">
           <button
-            onClick={() => { void Promise.resolve(refreshSeries()).catch(() => undefined); }}
+            onClick={() => { void refresh(); }}
             className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
           >
             <ArrowPathIcon className="h-5 w-5" />

@@ -547,6 +547,25 @@ describe('CalendarPage', () => {
     expect(screen.queryByText('Please try again later.')).not.toBeInTheDocument();
   });
 
+  // BUG-20261223-failed-recheck-hides-known-totals
+  it('keeps the counts of kinds known whole, and says nothing, when their recheck fails', () => {
+    const known = { isLoading: false, complete: true, checking: false, error: null as string | null };
+    const show = (error: string | null) => {
+      mockUseSeries.mockReturnValue({ series: [], loading: false, complete: true, checking: false, error: null, refreshSeries: jest.fn() });
+      mockUseCalendarSermons.mockReturnValue({ ...known, error, sermons: [], sermonsByDate: {}, pendingSermons: [], refetch: jest.fn() });
+      mockUseCalendarGroups.mockReturnValue({ ...known, error, groups: [], refetch: jest.fn() } as any);
+      mockUseCalendarCouncils.mockReturnValue({ ...known, error, entries: [] });
+      mockUseCalendarNotes.mockReturnValue({ ...known, error: error && new Error(error), entries: [] } as any);
+      mockUseCalendarPrayers.mockReturnValue({ ...known, error: error && new Error(error), entries: [] } as any);
+      return <CalendarPage />;
+    };
+    const { container, rerender } = render(show(null));
+    const before = container.innerHTML;
+    rerender(show('Store unavailable'));
+    expect(screen.queryByText('dataSync.backgroundFailure')).not.toBeInTheDocument();
+    expect(container.innerHTML).toBe(before);
+  });
+
   it('renders agenda view infrastructure', () => {
     // This test verifies that the view switching infrastructure exists
     // In a real scenario, we would test the actual view change with proper state mocking

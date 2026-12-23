@@ -12,15 +12,15 @@ export const STATUS_SETTLE_MS = 10_000;
  * owner, only reading, saw the page jump. A routine check is not news; a copy that stays unconfirmed
  * or a check that keeps failing is, so those are said once they have lasted.
  */
-export function useLasting(active: boolean, atOnce = false): boolean {
+export function useLasting(active: boolean, atOnce = false, after = STATUS_SETTLE_MS): boolean {
   const [lasted, setLasted] = useState(false);
   useEffect(() => {
     if (!active) { setLasted(false); return; }
     // Something certain says it now (the phone itself: no network); said once, it stays said while
     // the state lasts — it does not go quiet and come back when the certainty is gone.
     if (atOnce) { setLasted(true); return; }
-    const timer = setTimeout(() => setLasted(true), STATUS_SETTLE_MS);
+    const timer = setTimeout(() => setLasted(true), after);
     return () => clearTimeout(timer);
-  }, [active, atOnce]);
+  }, [active, atOnce, after]);
   return active && (lasted || atOnce);
 }

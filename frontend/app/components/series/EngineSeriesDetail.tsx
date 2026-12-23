@@ -13,6 +13,7 @@ import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { DataDocumentProvider, knownCollectionRemovals, readDocumentTextComparison, submittedRecoveryRequestIds, useDataDocument, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useDashboardSermons } from '@/hooks/useDashboardSermons';
 import { useGroupsRead } from '@/hooks/useGroupsRead';
+import { useRefusedRefresh } from '@/hooks/useRefusedRefresh';
 import { useSeriesDataCollection } from '@/hooks/useSeriesDataCollection';
 import { useAuth } from '@/providers/AuthProvider';
 import { listReadState } from '@/utils/listReadState';
@@ -85,6 +86,8 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
       requestIds: submittedRecoveryRequestIds(source.record),
       discard: () => document.discardRecovery(source) })),
     recover: document.recover });
+  const listRead = listReadState(collection);
+  const sayRefused = useRefusedRefresh(listRead);
   const checkpoint = document.state?.checkpoint;
   const reviewed = checkpoint && readDocumentTextComparison(checkpoint);
   const shown = reviewed?.complete ? reviewed.checkpoint : undefined;
@@ -122,11 +125,15 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
     .map(item => ({ item,
       sermon: item.type === 'sermon' ? sermons.sermons.find(sermon => sermon.id === item.refId) : undefined,
       group: item.type === 'group' ? groups.groups.find(group => group.id === item.refId) : undefined }));
-  const refresh = async () => { await Promise.all([document.retry(), collection.refreshSeries()]); };
+  const refresh = async () => {
+    const [asked, listed] = await Promise.allSettled([document.retry(), collection.refreshSeries()]);
+    // The series says its own refusal in its status line.
+    if (asked.status === 'fulfilled' && listed.status === 'rejected') sayRefused(listed.reason);
+  };
   return <SeriesDetailView readOnly={readOnly} series={series} items={items}
     sermonsRead={listReadState(sermons)} groupsRead={listReadState(groups)} onBack={() => router.push('/series')}
     onAddSermons={() => setMembership({ mode: 'sermon' })} onAddGroups={() => setMembership({ mode: 'group' })}
-    onEdit={() => setEditing(true)} onDelete={() => setDeleting(true)} onRefresh={() => { void refresh().catch(() => undefined); }}
+    onEdit={() => setEditing(true)} onDelete={() => setDeleting(true)} onRefresh={() => { void refresh(); }}
     feedback={<>{unavailable && <RecordUnavailable presence={document.presence}
       onBack={() => router.push('/series')} onRetry={document.retry} />}{sync}{retainedMetadata}
       {!readOnly && !editing && (metadata.dirty || metadataRecovery.choices.length > 0 || metadataRecovery.error) && <section className="space-y-2 rounded-lg border p-3">
@@ -137,7 +144,7 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
         {metadata.dirty && <button type="button" className="underline" onClick={() => setEditing(true)}>{t('workspaces.series.editSeries')}</button>}
       </section>}
       <DataCollectionStatus state={collection.state} coveredRequests={coveredRequests} />
-      {collection.error && <p role="alert">{t('dataSync.readFailed')}</p>}
+      {listRead === 'failed' && <p role="alert">{t('dataSync.readFailed')}</p>}
     </>}
     reorderHint={<button type="button" className="underline" onClick={() => setMembership({ mode: 'reorder' })}>
       {t('workspaces.series.actions.reorder')}</button>}

@@ -16,9 +16,10 @@ jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'o
 jest.mock('@/services/ownerHttpTransport.client', () => ({ requestOwnerJson: jest.fn() }));
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
-jest.mock('@/hooks/useGroupsRead', () => ({ useGroupsRead: () => ({ groups: [{ id: 'g', title: 'Meeting' }], loading: false, error: null }) }));
+let mockRead: { complete: boolean; error: Error | null } = { complete: true, error: null };
+jest.mock('@/hooks/useGroupsRead', () => ({ useGroupsRead: () => ({ groups: [{ id: 'g', title: 'Meeting' }], loading: false, checking: false, ...mockRead }) }));
 const mockSermons = jest.fn((): unknown[] => []);
-jest.mock('@/hooks/useDashboardSermons', () => ({ useDashboardSermons: () => ({ sermons: mockSermons(), loading: false, error: null }) }));
+jest.mock('@/hooks/useDashboardSermons', () => ({ useDashboardSermons: () => ({ sermons: mockSermons(), loading: false, checking: false, ...mockRead }) }));
 const member = { id: 'group-g', type: 'group', refId: 'g', position: 1 };
 const series = (id: string, occupied = false): ResourceSnapshot => ({ resource: { collection: 'series', id },
   metadata: { protocol: 1, generation: `g-${id}`, revision: 1, deleted: false },
@@ -33,7 +34,7 @@ function setup() {
   }
   return { harness, Workspace, onClose, view: render(<Workspace />) };
 }
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => { jest.clearAllMocks(); mockRead = { complete: true, error: null }; });
 it('recovers an unsent selection after restart and atomically submits it only on Save', async () => {
   const { harness, Workspace, view, onClose } = setup();
   const choice = await screen.findByRole('checkbox', { name: 'Meeting' }); fireEvent.click(choice);
@@ -361,4 +362,13 @@ it.each([
   expect(screen.queryByRole('button', { name: 'dataSync.retry' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'dataSync.discardAction' })).toBeEnabled();
   recovered.unmount();
+});
+
+// BUG-20261223-failed-recheck-hides-known-totals: a list known whole offers every choice; only a partial one may lack some.
+it.each([[true, 0], [false, 1]] as const)('tells a refused read of the choices only when the list is not known whole (complete %s)', async (complete, alerts) => {
+  mockRead = { complete, error: new Error('Store unavailable') };
+  const { view } = setup();
+  await screen.findByRole('checkbox', { name: 'Meeting' });
+  expect(screen.queryAllByText('dataSync.readFailed')).toHaveLength(alerts);
+  view.unmount();
 });

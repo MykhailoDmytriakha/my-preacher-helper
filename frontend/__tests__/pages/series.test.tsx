@@ -1,5 +1,6 @@
 import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
 import React from 'react';
+import { toast } from 'sonner';
 
 import SeriesPage from '@/(pages)/(private)/series/page';
 import { useDataEngine } from '@/data-engine/react.client';
@@ -46,6 +47,8 @@ jest.mock('@/hooks/useSeriesDataCollection', () => ({
 jest.mock('next/navigation', () => ({
     useRouter: () => ({ push: mockPush, replace: jest.fn() }),
 }));
+
+jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
 
 jest.mock('@/utils/clientId', () => ({
     newClientId: jest.fn(() => 'fresh-series-id'),
@@ -392,6 +395,7 @@ describe('Series Page', () => {
             withCollection({
                 series: [],
                 loading: false,
+                complete: false,
                 error: new Error('Failed to load'),
                     refreshSeries: jest.fn(),
             });
@@ -404,7 +408,7 @@ describe('Series Page', () => {
 
     describe('failed read presentation', () => {
         it('keeps its failure and ordinary creation without a first-series invitation', () => {
-            withCollection({ series: [], error: new Error('Read refused') });
+            withCollection({ series: [], complete: false, error: new Error('Read refused') });
             render(<SeriesPage />);
             expect(screen.getByRole('alert')).toHaveTextContent('dataSync.readFailed');
             screen.getAllByRole('button', { name: 'New Series' }).forEach(button => expect(button).toBeEnabled());
@@ -413,14 +417,14 @@ describe('Series Page', () => {
         });
 
         it('does not describe a failed read with zero-valued statistics', () => {
-            withCollection({ series: [], error: new Error('Read refused') });
+            withCollection({ series: [], complete: false, error: new Error('Read refused') });
             render(<SeriesPage />);
             expect(screen.queryByText('workspaces.series.stats.total')).not.toBeInTheDocument();
             expect(screen.queryByText('workspaces.series.stats.active')).not.toBeInTheDocument();
         });
 
         it('does not claim a filtered failed read has no series', () => {
-            withCollection({ series: mockSeries, error: new Error('Read refused') });
+            withCollection({ series: mockSeries, complete: false, error: new Error('Read refused') });
             render(<SeriesPage />);
             fireEvent.change(screen.getByPlaceholderText('Search by title, book, theme...'), { target: { value: 'no-match-at-all' } });
             expect(screen.getByRole('alert')).toBeInTheDocument();
@@ -428,10 +432,18 @@ describe('Series Page', () => {
         });
 
         it('keeps actual local series cards visible after a read fails', () => {
-            withCollection({ series: mockSeries, error: new Error('Read refused') });
+            withCollection({ series: mockSeries, complete: false, error: new Error('Read refused') });
             render(<SeriesPage />);
             expect(screen.getByTestId('series-card-series-1')).toBeInTheDocument();
             expect(screen.getByRole('alert')).toBeInTheDocument();
+        });
+
+        // BUG-20261223-failed-recheck-hides-known-totals: the list is whole and the engine asks again by itself.
+        it('keeps the statistics of a list known whole, and says nothing, when its recheck fails', () => {
+            withCollection({ series: mockSeries, error: new Error('Read refused') });
+            render(<SeriesPage />);
+            expect(screen.getByText('workspaces.series.stats.total').parentElement).toHaveTextContent(String(mockSeries.length));
+            expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         });
     });
 
@@ -495,6 +507,69 @@ describe('Series Page', () => {
             fireEvent.click(refreshButton);
 
             expect(mockRefreshSeries).toHaveBeenCalled();
+            expect(toast.error).not.toHaveBeenCalled();
+        });
+
+        it('answers a pressed Refresh that failed: a list known whole is silent only about rechecks nobody asked for', async () => {
+            withCollection({ series: mockSeries, refreshSeries: jest.fn().mockRejectedValue(new Error('Store unavailable')) });
+            render(<SeriesPage />);
+            await act(async () => { fireEvent.click(screen.getByText('Refresh')); });
+            expect(toast.error).toHaveBeenCalledTimes(1);
+            expect(toast.error).toHaveBeenCalledWith('dataSync.readFailed');
+        });
+
+        it('leaves the failed press to the line the page already shows for a list not known whole', async () => {
+            withCollection({ series: [], complete: false, error: new Error('Store unavailable'),
+                refreshSeries: jest.fn().mockRejectedValue(new Error('Store unavailable')) });
+            render(<SeriesPage />);
+            await act(async () => { fireEvent.click(screen.getByText('Refresh')); });
+            expect(screen.getByRole('alert')).toHaveTextContent('dataSync.readFailed');
+            expect(toast.error).not.toHaveBeenCalled();
+        });
+
+        const pressed = () => {
+            let refuse!: (error: Error) => void;
+            return { refreshSeries: jest.fn(() => new Promise<void>((_, reject) => { refuse = reject; })), refuse: () => refuse(new Error('Store unavailable')) };
+        };
+
+        it.each([
+            ['became known whole', { series: [], complete: false, checking: true }, { series: mockSeries, complete: true }, 1, 0],
+            ['stopped being known whole', { series: mockSeries, complete: true }, { series: mockSeries, complete: false }, 0, 1],
+        ])('says the failed press once when the list %s while the server was asked', async (_, before, after, toasts, lines) => {
+            const { refreshSeries, refuse } = pressed();
+            withCollection({ ...before, refreshSeries });
+            const view = render(<SeriesPage />);
+            fireEvent.click(screen.getByText('Refresh'));
+            withCollection({ ...after, error: new Error('Store unavailable'), refreshSeries });
+            await act(async () => { view.rerender(<SeriesPage />); refuse(); });
+            expect(toast.error).toHaveBeenCalledTimes(toasts);
+            expect(screen.queryAllByRole('alert')).toHaveLength(lines);
+        });
+
+        it('does not take a request the engine dropped for a newer one for a refusal', async () => {
+            withCollection({ series: mockSeries, refreshSeries: jest.fn().mockRejectedValue(Object.assign(new Error('changed'), { name: 'AbortError' })) });
+            render(<SeriesPage />);
+            await act(async () => { fireEvent.click(screen.getByText('Refresh')); });
+            expect(toast.error).not.toHaveBeenCalled();
+        });
+
+        it("answers when the browser's own storage failed under the same name", async () => {
+            const storageFailure = new DOMException('The transaction was aborted', 'AbortError');
+            expect(storageFailure).toBeInstanceOf(Error);
+            withCollection({ series: mockSeries, refreshSeries: jest.fn().mockRejectedValue(storageFailure) });
+            render(<SeriesPage />);
+            await act(async () => { fireEvent.click(screen.getByText('Refresh')); });
+            expect(toast.error).toHaveBeenCalledTimes(1);
+        });
+
+        it('says nothing on the page the person has gone to', async () => {
+            const { refreshSeries, refuse } = pressed();
+            withCollection({ series: mockSeries, refreshSeries });
+            const view = render(<SeriesPage />);
+            fireEvent.click(screen.getByText('Refresh'));
+            view.unmount();
+            await act(async () => { refuse(); });
+            expect(toast.error).not.toHaveBeenCalled();
         });
     });
 });

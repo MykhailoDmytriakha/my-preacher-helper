@@ -70,7 +70,7 @@ jest.mock('@/hooks/useStudyNotesEngine', () => ({
   useStudyNotesEngine: () => ({
     uid: 'owner',
     notes: (mockRows.studyNotes ?? []).map((stored) => ({ id: stored.resource.id, tags: [], scriptureRefs: [], createdAt: '', updatedAt: '', isDraft: false, ...stored.value })),
-    commentCollectionReady: mockComplete && !mockCollectionError && !mockCollectionReadOnly,
+    commentCollectionReady: mockComplete && !mockCollectionReadOnly,
     createNote: jest.fn(() => ({ acceptance: new Promise(() => undefined) })),
     updateNote: jest.fn(() => ({ acceptance: new Promise(() => undefined) })), deleteNote: jest.fn(),
     recoverAnalysisCreation: jest.fn().mockResolvedValue(null),
@@ -457,13 +457,24 @@ describe('cached paragraphs in a comment destination', () => {
     expect(target?.laid[0]).toMatchObject({ owner: 'kept', first: '14:24', last: '14:26' });
   });
 
-  it.each(['incomplete', 'read-error', 'read-only'] as const)('does not prove an empty destination when notes are %s', reason => {
-    mockComplete = reason !== 'incomplete';
-    mockCollectionError = reason === 'read-error' ? new Error('read refused') : null;
+  it.each(['incomplete', 'incomplete after a refused read', 'read-only'] as const)('does not prove an empty destination when notes are %s', reason => {
+    mockComplete = reason === 'read-only';
+    mockCollectionError = reason === 'incomplete after a refused read' ? new Error('read refused') : null;
     mockCollectionReadOnly = reason === 'read-only';
     const { result } = renderHook(() => useBookUsage('Ruth', 'rst', 'en', true));
     expect(result.current.paragraphsForBook('Romans')).toBeNull();
     expect(result.current.paragraphsForBook('Ruth')).toBeNull();
+  });
+
+  // BUG-20261223-failed-recheck-hides-known-totals: on a weak signal «Комментарий» and «Абзац» left the verse's menu, though
+  // the list was known whole and offline they stay.
+  it('knows the paragraphs, the totals and the doors of a list read whole, though its recheck was refused', () => {
+    mockRows = { studyNotes: [note('one', 'Руфь 1:16'), note('two', 'Руфь 1:16')] };
+    mockCollectionError = new Error('read refused');
+    const { result } = renderHook(() => useBookUsage('Ruth', 'rst', 'en', true));
+    expect(result.current.commentsReady).toBe(true);
+    expect(result.current.paragraphsForBook('Ruth')).not.toBeNull();
+    expect(result.current.ribbon?.at.get('1:16')?.[0]?.count).toBe(2);
   });
 });
 

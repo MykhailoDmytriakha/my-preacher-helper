@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { isLiveCollectionDocument, useDataCollection } from '@/data-engine/react.client';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useResolvedUid } from '@/hooks/useResolvedUid';
+import { listReadState } from '@/utils/listReadState';
 import { findScriptureUsage } from '@/utils/scriptureUsage';
 
 import type { StudyNote } from '@/models/models';
@@ -24,13 +25,13 @@ export function useScriptureUsage(reference: ScriptureRefShape, currentNoteId: s
     return findScriptureUsage(reference, { currentNoteId, locale,
       notes: ownedRows(notes.state, uid) as unknown as StudyNote[], sermons: [], groups: [] });
   }, [reference, currentNoteId, locale, uid, notes.state]);
-  const collections = [notes];
+  const read = listReadState({ loading: isAuthLoading || notes.loading, error: notes.error, complete: notes.state?.complete === true });
   return {
     results,
-    loading: isAuthLoading || collections.some(collection => collection.loading),
-    // A complete saved list stays complete during rechecks; freshness describes the latest answer.
-    complete: online && collections.every(collection => collection.state?.complete && !collection.error),
-    error: collections.some(collection => Boolean(collection.error)),
-    retry: () => Promise.allSettled(collections.map(collection => collection.refresh())),
+    loading: read === 'loading',
+    // A complete saved list stays complete whatever becomes of its recheck; without a network the panel says what it shows.
+    complete: online && read === 'ready',
+    error: read === 'failed',
+    retry: () => Promise.allSettled([notes.refresh()]),
   };
 }

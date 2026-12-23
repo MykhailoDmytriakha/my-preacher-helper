@@ -121,7 +121,7 @@ describe('GroupsPage', () => {
   });
 
   it('does not describe a refused groups read as an empty list', () => {
-    withCollection({ groups: [], error: new Error('Read refused') });
+    withCollection({ groups: [], complete: false, error: new Error('Read refused') });
     render(<GroupsPage />);
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to load groups');
     expect(screen.queryByText('No groups yet. Create your first group.')).not.toBeInTheDocument();
@@ -129,10 +129,23 @@ describe('GroupsPage', () => {
   });
 
   it('retains local group cards when a later read fails', () => {
-    withCollection({ error: new Error('Read refused') });
+    withCollection({ complete: false, error: new Error('Read refused') });
     render(<GroupsPage />);
     expect(screen.getByTestId('group-card-g1')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  // BUG-20261223-failed-recheck-hides-known-totals: the list is whole and the engine asks again by itself.
+  it('says nothing about a failed recheck of a list known whole: its groups and its emptiness stay as they were', () => {
+    withCollection({ error: new Error('Read refused') });
+    const { rerender } = render(<GroupsPage />);
+    expect(screen.getByTestId('group-card-g1')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    withCollection({ groups: [], error: new Error('Read refused') });
+    rerender(<GroupsPage />);
+    expect(screen.getByText('No groups yet. Create your first group.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   // The owner, 2026-12-18: the groups page as the sermons page — a section per status, its count in its heading.
@@ -227,7 +240,7 @@ describe('GroupsPage', () => {
   });
 
   it('renders error state', () => {
-    withCollection({ groups: [], error: new Error('boom') });
+    withCollection({ groups: [], complete: false, error: new Error('boom') });
 
     render(<GroupsPage />);
 
@@ -235,7 +248,7 @@ describe('GroupsPage', () => {
   });
 
   it('keeps creation reachable when loading the list fails and opens the engine create modal with a fresh id', () => {
-    withCollection({ groups: [], error: new Error('offline') });
+    withCollection({ groups: [], complete: false, error: new Error('offline') });
     render(<GroupsPage />);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'New group' })[0]);

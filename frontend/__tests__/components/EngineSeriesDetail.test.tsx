@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+import { toast } from 'sonner';
+
 import { SeriesMembershipRecovery } from '@/components/series/SeriesMembershipRecovery';
 import { SeriesMembershipCoverage } from '@/components/series/SeriesMembershipCoverage';
 import { EngineSeriesDetail } from '@/components/series/EngineSeriesDetail';
@@ -20,6 +22,7 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), repla
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' } }) }));
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
+jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock('@/hooks/useGroupsRead', () => ({ useGroupsRead: () => ({ groups: [{ id: 'g', title: 'Meeting' }], loading: false, error: mockRelatedGroupError }) }));
 jest.mock('@/hooks/useDashboardSermons', () => ({ useDashboardSermons: jest.fn() }));
 jest.mock('@/components/church/ChurchField', () => ({ __esModule: true, default: () => null }));
@@ -634,4 +637,47 @@ it('declares the unresolved series page and releases it when its document arrive
   await screen.findByRole('heading', { name: 'b', level: 1 });
   expect(view.container.querySelector('[data-page-loading]')).toBeNull();
   view.unmount();
+});
+
+// BUG-20261223-failed-recheck-hides-known-totals: the engine asks again by itself, so only a pressed Refresh is answered.
+describe('a refused recheck of a list known whole', () => {
+  const setupClosed = async () => {
+    const opened = setup();
+    const { list, changes } = opened.harness.collectionTransport;
+    const closed = <T extends object>(page: T) => ({ ...page, legacyOpen: false });
+    const [readList, readChanges] = [list.getMockImplementation()!, changes.getMockImplementation()!];
+    list.mockImplementation(async (owner, collection) => closed(await readList(owner, collection)) as never);
+    changes.mockImplementation(async () => closed(await readChanges()) as never);
+    await screen.findByRole('heading', { name: 'b', level: 1 });
+    await act(async () => { await opened.harness.engine.refreshCollection('series'); await settleEngine(); });
+    changes.mockRejectedValue(new Error('Store unavailable'));
+    return opened;
+  };
+
+  it('is not said over the series', async () => {
+    const { harness, view } = await setupClosed();
+    await act(async () => { await harness.engine.refreshCollection('series').catch(() => undefined); await settleEngine(); });
+    expect(screen.getByRole('heading', { name: 'b', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText('dataSync.readFailed')).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('answers the person who pressed Refresh, once', async () => {
+    const { view } = await setupClosed();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /common.refresh|Refresh/ })); await settleEngine(); });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('dataSync.readFailed'));
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('dataSync.readFailed')).not.toBeInTheDocument();
+    view.unmount();
+  });
+
+  it('leaves a refusal of the series itself to the line under it', async () => {
+    const { harness, view } = await setupClosed();
+    jest.spyOn(harness.engine, 'retry').mockRejectedValue(new Error('This series could not be sent again'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /common.refresh|Refresh/ })); await settleEngine(); });
+    expect(await screen.findByText('This series could not be sent again')).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    view.unmount();
+  });
 });

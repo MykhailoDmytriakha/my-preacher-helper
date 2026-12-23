@@ -67,12 +67,13 @@ export default function CalendarPage() {
 
     const readSource = (kind: CalendarKind): ListReadSource => {
         const { isLoading, complete, checking, error } = sources[kind];
-        return { loading: isLoading || (!complete && checking), error };
+        return { loading: isLoading, complete, checking, error };
     };
     const calendarRead = listReadState(...CALENDAR_KINDS.map(readSource));
     const visibleKinds = CALENDAR_KINDS.filter(kind => shown[kind]);
-    const waitingForVisibleSource = visibleKinds.some(kind => readSource(kind).loading);
-    const readyKinds = CALENDAR_KINDS.filter(kind => sources[kind].complete && listReadState(readSource(kind)) === 'ready');
+    const kindRead = (kind: CalendarKind) => listReadState(readSource(kind));
+    const waitingForVisibleSource = visibleKinds.some(kind => kindRead(kind) === 'loading');
+    const readyKinds = CALENDAR_KINDS.filter(kind => kindRead(kind) === 'ready');
     const canDescribeVisible = visibleKinds.every(kind => readyKinds.includes(kind));
     const sermonsReady = readyKinds.includes('sermon');
 

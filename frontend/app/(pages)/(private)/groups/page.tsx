@@ -74,7 +74,7 @@ function GroupsView({ source, onCreate, onDelete, feedback }: {
   const { t } = useTranslation();
   const { user } = useAuth();
   const groupsUserId = user?.uid ?? null;
-  const { groups, loading, error } = source;
+  const { groups, loading } = source;
   const readState = listReadState(source);
   const canDescribeGroups = readState === 'ready';
   const { series } = useSeries(groupsUserId);
@@ -122,7 +122,7 @@ function GroupsView({ source, onCreate, onDelete, feedback }: {
     <section className="space-y-6">
       {feedback}
       {!loading && readState === 'loading' && <ListReadFeedback state={readState} />}
-      {Boolean(error) && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+      {readState === 'failed' && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
         {t('workspaces.groups.errors.loadFailed', { defaultValue: 'Failed to load groups' })}
         <div className="mt-3"><TechnicalDetailsButton /></div>
       </div>}

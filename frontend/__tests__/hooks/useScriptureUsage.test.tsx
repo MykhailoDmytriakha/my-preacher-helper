@@ -50,8 +50,18 @@ describe('personal-note list completeness', () => {
     expect(result.current.results).toHaveLength(1);
   });
 
-  it('keeps available matches and the failure when the next read actually fails', () => {
+  // BUG-20261223-failed-recheck-hides-known-totals: «some notes could not be loaded» stood over a list with every note in it.
+  it('keeps a complete list complete, with no failure to tell, when its recheck fails', () => {
     mockState = { ...mockState, freshness: 'cache', error: 'unavailable' };
+    mockError = 'Notes could not be loaded';
+    const { result } = renderHook(useUsage);
+    expect(result.current.complete).toBe(true);
+    expect(result.current.error).toBe(false);
+    expect(result.current.results).toHaveLength(1);
+  });
+
+  it('keeps available matches and the failure when the read of a partial list fails', () => {
+    mockState = { ...mockState, complete: false, freshness: 'cache', error: 'unavailable' };
     mockError = 'Notes could not be loaded';
     const { result } = renderHook(useUsage);
     expect(result.current.complete).toBe(false);

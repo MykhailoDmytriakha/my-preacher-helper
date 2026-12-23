@@ -294,11 +294,12 @@ export function useBookUsage(bookId: string, bible: BibleId, locale: AppLocale, 
     ? wholeChapterOf(entry, chapter)
     : entry.passage.chapter === chapter && entry.passage.fromVerse === verse
       && (kind === undefined || isParagraphComment(entry.passage, entry.paragraph) === (kind === 'paragraph'))))?.id, [entries]);
-  // A door may open only once ALL the comments are known — the whole list read, no failure, not a copy for reading: on a
-  // part of it, a comment missing there would be taken for none and a second written (Codex review, 2026-10-28; the same
-  // rule as a mark's creation, `marks/markStore.ts`). Meanwhile a written comment still opens from its own words.
+  // A door may open only once ALL the comments are known — the whole list read, not a copy for reading: on a part of it,
+  // a comment missing there would be taken for none and a second written (Codex review, 2026-10-28; the same rule as a
+  // mark's creation, `marks/markStore.ts`). A recheck that failed takes nothing from a list read whole (`listReadState`).
+  // Meanwhile a written comment still opens from its own words.
   // Switched off, the material and its doors are gone — «only the text remains».
-  const commentsReady = show && armed && notes.state?.complete === true && !notes.error && !notes.readOnly;
+  const commentsReady = show && armed && notes.state?.complete === true && !notes.readOnly;
   /** Reuse cached owned material in the destination; an unknown collection cannot prove a free paragraph. */
   const paragraphsForBook = useCallback((targetBook: string): BookCommentLayout | null => {
     if (!commentsReady) return null;

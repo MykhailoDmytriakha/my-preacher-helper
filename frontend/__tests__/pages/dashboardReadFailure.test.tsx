@@ -67,13 +67,32 @@ it('does not show an empty section or a permanent loader from an incomplete cach
 });
 
 it('does not turn six failed reads into six zero metrics and empty panels', () => {
-  Object.values(mockReads).forEach(read => { read.error = new Error('Store unavailable'); });
+  Object.values(mockReads).forEach(read => { read.error = new Error('Store unavailable'); read.complete = false; });
   render(<DashboardPage />);
   expect(within(screen.getByRole('region', { name: 'dashboardHome.metrics.label' })).queryAllByText('0')).toHaveLength(0);
   for (const section of ['sermons', 'studies', 'week', 'series', 'groups', 'prayer']) {
     expect(screen.queryByText(`dashboardHome.sections.${section}.empty`)).not.toBeInTheDocument();
   }
   expect(screen.getAllByText('dataSync.backgroundFailure').length).toBeGreaterThan(0);
+});
+
+// BUG-20261223-failed-recheck-hides-known-totals: on a weak signal every list was rechecked and refused, and the
+// numbers the person had just seen turned into dashes — though the same lists offline kept them.
+it('keeps the totals of lists known whole, and says nothing, when their recheck fails', () => {
+  const day = '2026-10-01', dated = { userId: 'owner', createdAt: day, updatedAt: day };
+  mockReads.notes.notes = [{ ...dated, id: 'n', title: 'Known note', content: 'Known words', tags: [], scriptureRefs: [], isDraft: true }];
+  mockReads.sermons.sermons = [{ ...dated, id: 's', title: 'Known sermon', verse: 'John 1', date: day, thoughts: [], isPreached: false }];
+  const totals = () => within(screen.getByRole('region', { name: 'dashboardHome.metrics.label' })).getAllByText(/^(\d+|—)$/).map(node => node.textContent);
+  const { rerender } = render(<DashboardPage />);
+  const known = totals();
+  expect(known.filter(total => total === '1').length).toBeGreaterThanOrEqual(2);
+  expect(known).not.toContain('—');
+
+  Object.keys(mockReads).forEach(name => { mockReads[name] = { ...mockReads[name], error: new Error('Store unavailable') }; });
+  rerender(<DashboardPage />);
+  expect(totals()).toEqual(known);
+  expect(screen.queryByText('dataSync.backgroundFailure')).not.toBeInTheDocument();
+  expect(screen.getByText('dashboardHome.sections.groups.empty')).toBeInTheDocument();
 });
 
 it('retains a known note while withholding only its failed aggregate', () => {
@@ -88,7 +107,7 @@ it('retains a known note while withholding only its failed aggregate', () => {
 
 it('requires all agenda sources before certifying its aggregate', () => {
   const date = new Date().toISOString().slice(0, 10);
-  mockReads.groups.error = new Error('Store unavailable');
+  mockReads.groups = { ...mockReads.groups, error: new Error('Store unavailable'), complete: false };
   mockReads.sermons.sermons = [{ id: 's', userId: 'owner', title: 'Known sermon', verse: 'John 1', date, thoughts: [], isPreached: false, preachDates: [{ id: 'pd', date, status: 'planned', createdAt: date }] }];
   render(<DashboardPage />);
   const metric = screen.getByText('dashboardHome.metrics.upcomingDates.label').closest('a')!;
@@ -97,7 +116,7 @@ it('requires all agenda sources before certifying its aggregate', () => {
 });
 
 it('does not describe still-loading sources as empty', () => {
-  Object.values(mockReads).forEach(read => { read.loading = true; });
+  Object.values(mockReads).forEach(read => { read.loading = true; read.complete = false; });
   render(<DashboardPage />);
   expect(screen.queryByText('dashboardHome.sections.sermons.empty')).not.toBeInTheDocument();
   expect(within(screen.getByRole('region', { name: 'dashboardHome.metrics.label' })).queryAllByText('0')).toHaveLength(0);
@@ -105,7 +124,7 @@ it('does not describe still-loading sources as empty', () => {
 
 
 it('keeps a series title without claiming completion or no next sermon from a failed sermon source', () => {
-  mockReads.sermons.error = new Error('Store unavailable');
+  mockReads.sermons = { ...mockReads.sermons, error: new Error('Store unavailable'), complete: false };
   mockReads.series.series = [{ id: 'series', title: 'Known series', theme: 'Known series', bookOrTopic: 'John', status: 'active', items: [{ id: 'member', type: 'sermon', refId: 's', position: 1 }], sermonIds: ['s'], createdAt: '2026-10-01', updatedAt: '2026-10-01' }];
   render(<DashboardPage />);
   expect(screen.getByText('Known series')).toBeInTheDocument();
@@ -115,7 +134,7 @@ it('keeps a series title without claiming completion or no next sermon from a fa
 
 
 it('does not blame an empty healthy series list for an unrelated sermon failure', () => {
-  mockReads.sermons.error = new Error('Store unavailable');
+  mockReads.sermons = { ...mockReads.sermons, error: new Error('Store unavailable'), complete: false };
   render(<DashboardPage />);
   const panel = within(screen.getByRole('region', { name: 'dashboardHome.sections.series.title' }));
   expect(panel.getByText('dashboardHome.sections.series.empty')).toBeInTheDocument();
@@ -123,7 +142,7 @@ it('does not blame an empty healthy series list for an unrelated sermon failure'
 });
 
 it('can describe a series with no sermon members from its own metadata', () => {
-  mockReads.sermons.error = new Error('Store unavailable');
+  mockReads.sermons = { ...mockReads.sermons, error: new Error('Store unavailable'), complete: false };
   mockReads.series.series = [{ id: 'empty-series', title: 'Prepared empty series', theme: 'Prepared empty series', bookOrTopic: 'John', status: 'draft', items: [], sermonIds: [], createdAt: '2026-10-01', updatedAt: '2026-10-01' }];
   render(<DashboardPage />);
   expect(screen.getByText('Prepared empty series')).toBeInTheDocument();

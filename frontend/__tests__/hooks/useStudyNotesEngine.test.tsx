@@ -44,12 +44,12 @@ const actions = {
   }),
 };
 
-function render(checking = false) {
+function render(checking = false, read: { complete?: boolean; error?: string | null; readOnly?: boolean } = {}) {
   jest.mocked(useDocumentActions).mockReturnValue(actions as never);
   jest.mocked(useDataCollection).mockImplementation(() => ({
     state: { snapshots: [], documents: [...store].map(([id, value]) => ({ resource: { collection: 'studyNotes', id }, value, deleting: false, ...(deliveryState.get(id) ?? { pending: false, needsAttention: false }) })),
-      complete: true, freshness: 'server', checking, version: 1, error: null },
-    loading: false, error: null, refresh: jest.fn(),
+      complete: read.complete ?? true, freshness: 'server', checking, version: 1, error: read.error ?? null },
+    loading: false, error: read.error ?? null, readOnly: read.readOnly ?? false, refresh: jest.fn(),
   }) as never);
   return renderHook(() => useStudyNotesEngine(true));
 }
@@ -58,6 +58,18 @@ const opened = { title: 'Grace', content: 'Laptop paragraph', tags: [], scriptur
 
 describe('study notes on the engine', () => {
   beforeEach(() => { jest.clearAllMocks(); store = new Map([['n1', note()]]); deliveryState = new Map(); });
+
+  // BUG-20261223-failed-recheck-hides-known-totals: a paragraph could not be saved on a weak signal («the paragraphs are
+  // not loaded yet»), though every comment was known and offline it saves.
+  it.each([
+    ['known whole', {}, true],
+    ['known whole, its recheck refused', { error: 'Store unavailable' }, true],
+    ['not known whole', { complete: false }, false],
+    ['not known whole, its read refused', { complete: false, error: 'Store unavailable' }, false],
+    ['a copy for reading', { readOnly: true }, false],
+  ] as const)('judges comments by a list %s', (_name, read, ready) => {
+    expect(render(false, read).result.current.commentCollectionReady).toBe(ready);
+  });
 
   it('keeps delivery evidence scoped to each displayed note without treating a missing row as accepted', () => {
     store.set('n2', note({ title: 'Other note' }));

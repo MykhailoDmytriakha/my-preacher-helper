@@ -65,7 +65,7 @@ export default function StudiesPage() {
   const { t, language: interfaceLanguage } = useTranslation();
   const router = useRouter();
   const noteSource = useStudyNotes();
-  const { uid, notes, confirmedCreationIds, loading: notesLoading, error: notesError } = noteSource;
+  const { uid, notes, confirmedCreationIds, loading: notesLoading } = noteSource;
   const notesRead = listReadState(noteSource);
   const canDescribeNotes = notesRead === 'ready';
   const {
@@ -560,7 +560,7 @@ export default function StudiesPage() {
 
       {/* Notes list */}
       {!notesLoading && notesRead === 'loading' && <ListReadFeedback state={notesRead} />}
-      {notesError && (
+      {notesRead === 'failed' && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-100">
           {t(isKnownOffline() ? 'studiesWorkspace.loadOffline' : 'studiesWorkspace.loadError')}
         </div>

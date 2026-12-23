@@ -298,7 +298,7 @@ describe('StudiesPage', () => {
     beforeEach(() => {
       __resetConnectivityForTests();
       setPhoneFlag(false);
-      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), error: new Error('load failed') });
+      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), complete: false, error: new Error('load failed') });
     });
     afterEach(() => {
       setPhoneFlag(true);
@@ -320,7 +320,7 @@ describe('StudiesPage', () => {
 
   describe('failed read presentation', () => {
     it('keeps the failure and ordinary creation without a first-note invitation', () => {
-      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), error: new Error('Read refused') });
+      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), complete: false, error: new Error('Read refused') });
       render(<StudiesPage />);
       expect(screen.getByText('studiesWorkspace.loadError')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'studiesWorkspace.newNote' })).toBeEnabled();
@@ -329,7 +329,7 @@ describe('StudiesPage', () => {
     });
 
     it('does not report failed notes as zero in the summary, tabs or result count', () => {
-      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), error: new Error('Read refused') });
+      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), complete: false, error: new Error('Read refused') });
       render(<StudiesPage />);
       expect(screen.queryByText('0 studiesWorkspace.stats.notesLabel')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /^studiesWorkspace.tabs.all/ })).not.toHaveTextContent('(0)');
@@ -338,17 +338,27 @@ describe('StudiesPage', () => {
 
     it('does not call an unknown filtered list a no-match result', () => {
       mockQueryState.search = 'missing';
-      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), error: new Error('Read refused') });
+      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), complete: false, error: new Error('Read refused') });
       render(<StudiesPage />);
       expect(screen.getByText('studiesWorkspace.loadError')).toBeInTheDocument();
       expect(screen.queryByText('studiesWorkspace.noMatchingNotes')).not.toBeInTheDocument();
     });
 
     it('keeps available local notes visible after a read fails', () => {
-      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), error: new Error('Read refused'), notes: [createMockNote({ id: 'kept', title: 'Kept local note' })] });
+      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), complete: false, error: new Error('Read refused'), notes: [createMockNote({ id: 'kept', title: 'Kept local note' })] });
       render(<StudiesPage />);
       expect(screen.getByText('Kept local note')).toBeInTheDocument();
       expect(screen.getByText('studiesWorkspace.loadError')).toBeInTheDocument();
+    });
+
+    // BUG-20261223-failed-recheck-hides-known-totals: the list is whole and the engine asks again by itself.
+    it('keeps the totals of a list known whole, and says nothing, when its recheck fails', () => {
+      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), error: new Error('Read refused'), notes: [createMockNote({ id: 'kept', title: 'Kept local note' })] });
+      render(<StudiesPage />);
+      expect(screen.getByText('Kept local note')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^studiesWorkspace.tabs.all/ })).toHaveTextContent('1');
+      expect(screen.queryByText('studiesWorkspace.loadError')).not.toBeInTheDocument();
+      expect(screen.queryByText('studiesWorkspace.loadOffline')).not.toBeInTheDocument();
     });
 
     it('keeps the first-note invitation for a successfully read empty list', () => {
@@ -1173,7 +1183,7 @@ describe('StudiesPage', () => {
 
   it('opens an available note share window without claiming access is off after the link read fails', () => {
     mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), notes: [createMockNote({ id: 'known-note', title: 'Known note' })] });
-    mockUseStudyNoteShareLinks.mockReturnValue({ ...baseUseStudyNoteShareLinksValue(), error: new Error('Store unavailable') });
+    mockUseStudyNoteShareLinks.mockReturnValue({ ...baseUseStudyNoteShareLinksValue(), complete: false, error: new Error('Store unavailable') });
     render(<StudiesPage />);
     fireEvent.click(screen.getByRole('button', { name: 'studiesWorkspace.shareLinks.shareButton' }));
     const dialog = within(screen.getByRole('dialog'));

@@ -1,10 +1,12 @@
 import { act, render, screen } from '@testing-library/react';
-import { DataCollectionStatus } from '../DataCollectionStatus';
+import { DataCollectionStatus, RECHECK_TROUBLE_MS } from '../DataCollectionStatus';
 import { ServerUnavailableNoticeContext } from '@/hooks/useServerUnavailableNotice';
 import { STATUS_SETTLE_MS } from '@/hooks/useLasting';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { __resetServerAvailabilityForTests, reportServerUnavailable } from '@/utils/serverAvailability';
 import type { CollectionState } from '../collections';
 
+jest.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: jest.fn(() => true) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const state: CollectionState = { snapshots: [], complete: true, freshness: 'server', checking: false, version: 1, error: null };
 it('stays quiet for a confirmed complete list and explains an incomplete cache once it lasts', () => {
@@ -54,4 +56,67 @@ it('leaves an incomplete list to the app-wide line while the server cannot give 
     expect(screen.getByRole('status')).toHaveTextContent('dataSync.collectionAttention');
     expect(screen.queryByText('dataSync.collectionIncomplete')).toBeNull();
   } finally { jest.useRealTimers(); __resetServerAvailabilityForTests(); }
+});
+
+// BUG-20261223-failed-recheck-hides-known-totals: the totals stay, so a check that never succeeds has to be said by somebody.
+describe('a list known whole whose rechecks fail', () => {
+  const failed = { ...state, freshness: 'cache' as const, error: 'refused' }, asking = { ...state, freshness: 'cache' as const, checking: true };
+  const pass = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('is silent while the engine is still trying, and says it once when the failure has lasted through its retries', () => {
+    const { rerender } = render(<DataCollectionStatus state={failed} />);
+    pass(RECHECK_TROUBLE_MS / 2);
+    rerender(<DataCollectionStatus state={asking} />);
+    pass(9_000);
+    rerender(<DataCollectionStatus state={failed} />);
+    pass(RECHECK_TROUBLE_MS / 2 - 9_001);
+    expect(screen.queryByRole('status')).toBeNull();
+    pass(1);
+    expect(screen.getAllByText('dataSync.readFailed')).toHaveLength(1);
+    // The next try does not make the line blink; the first answer takes it away.
+    rerender(<DataCollectionStatus state={asking} />);
+    expect(screen.getByRole('status')).toHaveTextContent('dataSync.readFailed');
+    rerender(<DataCollectionStatus state={state} />);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('does not take a check dropped by hiding the page for an answer', () => {
+    const { rerender } = render(<DataCollectionStatus state={failed} />);
+    pass(RECHECK_TROUBLE_MS / 2);
+    rerender(<DataCollectionStatus state={asking} />);
+    rerender(<DataCollectionStatus state={{ ...asking, checking: false }} />);
+    pass(RECHECK_TROUBLE_MS / 2);
+    expect(screen.getByRole('status')).toHaveTextContent('dataSync.readFailed');
+  });
+
+  it('starts counting again after an answer', () => {
+    const { rerender } = render(<DataCollectionStatus state={failed} />);
+    pass(RECHECK_TROUBLE_MS - 1);
+    rerender(<DataCollectionStatus state={state} />);
+    rerender(<DataCollectionStatus state={failed} />);
+    pass(RECHECK_TROUBLE_MS - 1);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('leaves it to the app-wide lines while there is no connection or the server cannot give data', () => {
+    jest.mocked(useOnlineStatus).mockReturnValue(false);
+    const { container, unmount } = render(<DataCollectionStatus state={failed} />);
+    pass(RECHECK_TROUBLE_MS);
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+    jest.mocked(useOnlineStatus).mockReturnValue(true);
+    const unavailable = render(<DataCollectionStatus state={failed} />, {
+      wrapper: ({ children }) => <ServerUnavailableNoticeContext.Provider value={true}>{children}</ServerUnavailableNoticeContext.Provider>,
+    });
+    pass(RECHECK_TROUBLE_MS);
+    expect(unavailable.container).toBeEmptyDOMElement();
+  });
+
+  it('is not said of a list not known whole: its screen says that itself', () => {
+    render(<DataCollectionStatus state={{ ...failed, complete: false }} />);
+    pass(RECHECK_TROUBLE_MS);
+    expect(screen.queryByText('dataSync.readFailed')).toBeNull();
+  });
 });

@@ -1,15 +1,37 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+
 import { useLasting } from '@/hooks/useLasting';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useServerUnavailableNotice } from '@/hooks/useServerUnavailableNotice';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { CollectionState } from './collections';
 
+/** The engine asks again by itself, waiting two minutes at most; what it could not check for that long it has not solved. */
+export const RECHECK_TROUBLE_MS = 120_000;
+
+/**
+ * The rechecks fail one after another. Each new one clears the error while it runs, and a page hidden meanwhile drops it
+ * without a word, so only the server's answer ends the trouble.
+ */
+function useFailingRecheck(state: CollectionState | null | undefined): boolean {
+  const [failing, setFailing] = useState(false);
+  const failed = Boolean(state?.error), answered = !state?.complete || state.freshness === 'server';
+  useEffect(() => {
+    if (failed) setFailing(true);
+    else if (answered) setFailing(false);
+  }, [failed, answered]);
+  return failing;
+}
+
 /**
  * The collection's local overlay never implies server confirmation or completeness. "May be
  * incomplete" is said once it lasts: every scheduled re-read of a list passes through incomplete
  * for a moment, and a notice that comes and goes with it moves the whole list under the reader.
+ * A list known whole keeps its totals when a recheck fails (`listReadState`), so a failure that lasts is said here: without it
+ * a person whose reads are refused would trust an old list for ever (BUG-20261223-failed-recheck-hides-known-totals).
  */
 export function DataCollectionStatus({ state, coveredRequests }: { state: CollectionState | null | undefined; coveredRequests?: ReadonlySet<string> }) {
   const { t } = useTranslation();
@@ -21,9 +43,13 @@ export function DataCollectionStatus({ state, coveredRequests }: { state: Collec
   // this device; "connect to check" told a connected person the wrong thing (BUG-20261019-outage-said-as-two-check-lines).
   const serverNoticeShown = useServerUnavailableNotice();
   const incomplete = useLasting(!state?.complete) && !serverNoticeShown;
-  if (!attention && !incomplete) return null;
+  const online = useOnlineStatus();
+  const failing = useFailingRecheck(state);
+  const unchecked = useLasting(Boolean(state?.complete) && failing && online && !serverNoticeShown, false, RECHECK_TROUBLE_MS);
+  if (!attention && !incomplete && !unchecked) return null;
   return <div role="status" className="mb-3 rounded-lg border border-amber-200 p-3 text-sm dark:border-amber-700">
     {attention && <p>{t('dataSync.collectionAttention')}</p>}
     {incomplete && <p>{t('dataSync.collectionIncomplete')}</p>}
+    {unchecked && <p>{t('dataSync.readFailed')}</p>}
   </div>;
 }

@@ -14,6 +14,7 @@ import { useDashboardSermons } from '@/hooks/useDashboardSermons';
 import { useDndKitAccessibility } from '@/hooks/useDragAnnouncements';
 import { useGroupsRead } from '@/hooks/useGroupsRead';
 import { useAuth } from '@/providers/AuthProvider';
+import { listReadState, type ListReadSource } from '@/utils/listReadState';
 import { hydrateSeries } from '@/utils/seriesDocument';
 import { matchesSermonQuery, tokenizeQuery } from '@/utils/sermonSearch';
 import { useTranslation } from '@locales/useTranslation';
@@ -110,16 +111,17 @@ function SermonChoices(props: ChoicesProps) {
   // The sermon list's own search: title, verse, thought text and tags.
   return <MemberChoices {...props} type="sermon" rows={source.sermons.map(sermon => ({ id: sermon.id, title: sermon.title,
     matches: (tokens: string[]) => matchesSermonQuery(sermon, tokens, { searchInTitleVerse: true, searchInThoughts: true, searchInTags: true }, t) }))}
-    loading={source.loading} error={source.error} />;
+    source={source} />;
 }
 function GroupChoices(props: ChoicesProps) {
   const { user } = useAuth(), source = useGroupsRead(user?.uid ?? null);
   return <MemberChoices {...props} type="group" rows={source.groups.map(group => ({ id: group.id, title: group.title }))}
-    loading={source.loading} error={source.error} />;
+    source={source} />;
 }
-function MemberChoices({ type, rows, loading, error, current, selected, onChange }: ChoicesProps & {
-  type: Member['type']; rows: MemberChoice[]; loading: boolean; error: unknown;
+function MemberChoices({ type, rows, source, current, selected, onChange }: ChoicesProps & {
+  type: Member['type']; rows: MemberChoice[]; source: ListReadSource;
 }) {
+  const readState = listReadState(source);
   const { t } = useTranslation(), [query, setQuery] = useState('');
   const selectedOfType = selected.filter(ref => ref.type === type);
   const unknown: MemberChoice[] = selectedOfType.filter(ref => !rows.some(row => row.id === ref.refId)).map(ref => ({ id: ref.refId, title: t(UNKNOWN_LABEL) }));
@@ -134,8 +136,8 @@ function MemberChoices({ type, rows, loading, error, current, selected, onChange
       <input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={preventSearchSubmit}
         placeholder={t('common.search')} className={FORM_INPUT_CLASS} />
     </label>
-    {loading && <p>{t('common.loading')}</p>}
-    {Boolean(error) && <p role="alert">{t('dataSync.readFailed')}</p>}
+    {readState === 'loading' && <p>{t('common.loading')}</p>}
+    {readState === 'failed' && <p role="alert">{t('dataSync.readFailed')}</p>}
     {choices.length > 0 && <ChoiceList scrollable>{choices.map(row => {
       const ref = { type, refId: row.id }, checked = selected.some(item => same(item, ref));
       return <ChoiceRow key={row.id} type="checkbox" checked={checked} onChange={() => {

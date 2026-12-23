@@ -37,10 +37,10 @@ jest.mock('@/(pages)/(private)/care/council/EngineCouncilCreator', () => ({
   },
 }));
 
-const engineState: { councils: Council[]; loading: boolean; error: string | null } = { councils: [], loading: false, error: null };
+const engineState: { councils: Council[]; loading: boolean; complete: boolean; error: string | null } = { councils: [], loading: false, complete: true, error: null };
 const mockEngineRefresh = jest.fn();
 jest.mock('@/hooks/useCouncilsDataCollection', () => ({
-  useCouncilsDataCollection: () => ({ ...engineState, complete: true, freshness: 'server', serverAnswered: true,
+  useCouncilsDataCollection: () => ({ ...engineState, freshness: 'server', serverAnswered: true,
     knownIds: new Set(engineState.councils.map(council => council.id)), refresh: mockEngineRefresh }),
 }));
 
@@ -59,6 +59,15 @@ describe('Brothers\' council list', () => {
     engineState.councils = [];
     engineState.loading = false;
     engineState.error = null;
+    engineState.complete = true;
+  });
+
+  // BUG-20261223-failed-recheck-hides-known-totals: read whole and empty, the list is empty, not unread.
+  it('keeps the invitation of a list known whole when its recheck fails', () => {
+    engineState.error = 'engine offline';
+    render(<CouncilListPage />);
+    expect(screen.getByText('council.emptyTitle')).toBeInTheDocument();
+    expect(screen.queryByText('council.readFailed')).not.toBeInTheDocument();
   });
 
   // The page counts days from the real clock, and the seeded council is dated 2026-09-18:
@@ -80,6 +89,7 @@ describe('Brothers\' council list', () => {
 
   it('reports an engine read failure and retries the engine read', () => {
     engineState.error = 'engine offline';
+    engineState.complete = false;
     render(<CouncilListPage />);
     expect(screen.getByText('council.readFailed')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('council-retry'));
@@ -94,6 +104,7 @@ describe('Brothers\' council list', () => {
 
   it('says a failed read out loud instead of calling it an empty list', () => {
     engineState.error = 'permission-denied';
+    engineState.complete = false;
     render(<CouncilListPage />);
     expect(screen.getByText('council.readFailed')).toBeInTheDocument();
     expect(screen.queryByText('council.emptyTitle')).not.toBeInTheDocument();

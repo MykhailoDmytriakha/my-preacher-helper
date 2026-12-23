@@ -24,6 +24,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 
 - данные, запись, сохранить, черновик — how a screen reads and writes a document → `data-engine/react.client.tsx` · use-data-engine-in-a-screen, write-a-document-field, read-owner-documents
 - коллекция, движок — which collections are always on the engine → `data-engine/engineOwnedCollections.ts`; what an environment adds → `data-engine/clientPolicy.ts`, `data-engine/activation.ts` · migrate-domain-to-data-engine
+- итог, число, пусто, не удалось прочитать — whether a screen may state a list's total or its emptiness → `utils/listReadState.ts` · read-owner-documents
 - синхронизация, статус, не отправлено — when a sync line is shown at all → `data-engine/status.ts` (`isSyncTrouble`) · keep-a-screen-quiet
 - свежесть, какая копия новее — comparing a server copy with a local one of a legacy collection → `utils/readFreshness.ts` · compare-local-and-server-copies
 - нет сети, офлайн — whether the browser is offline → `utils/connectivity.ts` · keep-a-write-across-offline
