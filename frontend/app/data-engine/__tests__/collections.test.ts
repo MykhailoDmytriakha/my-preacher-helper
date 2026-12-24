@@ -471,6 +471,23 @@ describe('CollectionReader durable read lifecycle', () => {
     s.reader.dispose();
   });
 
+  it('keeps an empty list that was read whole known while it is rechecked, and only a list never read unknown', async () => {
+    const s = setup();
+    const states: CollectionState[] = [];
+    const stop = s.reader.watch(collection, state => { states.push(state); });
+    try {
+      await settle();
+      // Never read: the screens must show their placeholder until the first answer.
+      expect(states.find(state => state.checking)).toMatchObject({ snapshots: [], complete: false, freshness: 'unknown' });
+      expect(states.at(-1)).toMatchObject({ snapshots: [], complete: true, freshness: 'server', checking: false });
+      states.length = 0;
+      await s.reader.refresh(collection);
+      expect(states.some(state => state.checking)).toBe(true);
+      expect(states.filter(state => state.freshness === 'unknown')).toEqual([]);
+      expect(states.at(-1)).toMatchObject({ snapshots: [], complete: true, freshness: 'server', checking: false });
+    } finally { stop(); s.reader.dispose(); }
+  });
+
   it('returns known offline rows as incomplete without pretending hydration happened', async () => {
     const s = setup({ online: false }); s.seed(legacy('cached'), true);
     const state = await s.reader.read(collection);
