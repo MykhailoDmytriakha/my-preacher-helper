@@ -4,10 +4,12 @@ import { X, Plus, Trash2, Lightbulb } from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 
+import MarkdownDisplay from '@/components/MarkdownDisplay';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { SermonPoint, Thought } from "@/models/models";
+import { markdownPreviewText } from '@/utils/markdownPlainText';
 import { INNER_FRAME_SIDE, OUTER_FRAME_SIDE, WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { announceIfPersisted, awaitAcceptance, type WriteSubmission } from '@/utils/recoverableWrite';
 import { writeFailureTranslationKey } from '@/utils/writeRecovery';
@@ -93,7 +95,8 @@ const KeyFragmentsModal: React.FC<KeyFragmentsModalProps> = ({
     }
 
     const range = selection.getRangeAt(0);
-    const selectedText = range.toString().trim();
+    // The selection, not the range: it keeps the line breaks between paragraphs and list items.
+    const selectedText = selection.toString().trim();
 
     if (selectedText.length === 0) {
       return;
@@ -296,13 +299,13 @@ const KeyFragmentsModal: React.FC<KeyFragmentsModalProps> = ({
                   
                   {/* Thought Text - Selectable */}
                   <div
-                    className={`mb-4 py-3 ${INNER_FRAME_SIDE[3]} bg-gray-50 dark:bg-gray-900 rounded text-gray-800 dark:text-gray-200 user-select-text whitespace-pre-wrap cursor-text hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors duration-200 border-2 border-transparent hover:border-blue-200 dark:hover:border-blue-700`}
+                    className={`mb-4 py-3 ${INNER_FRAME_SIDE[3]} bg-gray-50 dark:bg-gray-900 rounded text-gray-800 dark:text-gray-200 user-select-text cursor-text hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors duration-200 border-2 border-transparent hover:border-blue-200 dark:hover:border-blue-700`}
                     data-thought-id={thought.id}
                     data-testid={`thought-text-${thought.id}`}
                     style={{ userSelect: "text" }}
                     title={t("plan.clickAndDragToSelect")}
                   >
-                    {thought.text}
+                    <MarkdownDisplay content={thought.text} />
                   </div>
 
                   {/* Key Fragments List */}
@@ -334,7 +337,7 @@ const KeyFragmentsModal: React.FC<KeyFragmentsModalProps> = ({
                             key={index}
                             className={`flex items-center p-2 bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-200 rounded ${hoverActions.row}`}
                           >
-                            <span className="flex-grow">{fragment}</span>
+                            <span className="flex-grow">{markdownPreviewText(fragment)}</span>
                             <button
                               onClick={() => handleRemoveFragment(thought.id, index)}
                               className={`ml-2 text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 ${hoverActions.actions}`}

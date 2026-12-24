@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 
+import { markdownPreviewText } from '@/utils/markdownPlainText';
 import { findNewNoteDrafts, newNoteDraftHref, newNoteDraftId, type NewNoteDraft } from '@/utils/newNoteDrafts';
 import { isRecordingOnlyNoteDraft } from '@/utils/studyNoteAudioRecovery';
 import { useTranslation } from '@locales/useTranslation';
@@ -15,6 +16,12 @@ import type { StudyNote } from '@/models/models';
 
 type NoteCreation = Pick<StudyNote, 'id' | 'title' | 'content' | 'recordingSourceIds' | 'dictationSourceIds'>;
 const NO_CONFIRMED_CREATIONS: ReadonlySet<string> = new Set();
+
+// Reading Markdown costs a parse, and this list redraws on every letter typed in the notes search.
+const DraftWords = memo(function DraftWords({ content }: { content: string }) {
+  const words = markdownPreviewText(content).slice(0, 180);
+  return words ? <span className="mt-1 block break-words text-gray-600 dark:text-gray-300">{words}</span> : null;
+});
 
 export default function UnfinishedNoteDrafts({ uid, notes, confirmedCreationIds = NO_CONFIRMED_CREATIONS, confirmedDictationSources, listCreations, canClassifyRecordings = true, beforeNavigate }: {
   uid: string | undefined;
@@ -71,7 +78,7 @@ export default function UnfinishedNoteDrafts({ uid, notes, confirmedCreationIds 
           return <li key={note.id}>
             <Link href={href} onNavigate={navigate(href)} className="block min-w-0 rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm hover:bg-amber-100 dark:border-amber-500/30 dark:bg-gray-900 dark:hover:bg-amber-500/10">
               <span className="block break-words font-medium text-gray-900 dark:text-gray-100">{note.title?.trim() || t('studiesWorkspace.untitled')}</span>
-              {note.content.trim() && <span className="mt-1 block break-words text-gray-600 dark:text-gray-300">{note.content.replace(/\s+/g, ' ').trim().slice(0, 180)}</span>}
+              <DraftWords content={note.content} />
               <span className="mt-1 block font-medium text-amber-800 dark:text-amber-200">{t('studiesWorkspace.unfinished.continue')}</span>
             </Link>
           </li>;
@@ -83,7 +90,7 @@ export default function UnfinishedNoteDrafts({ uid, notes, confirmedCreationIds 
               <Link href={href} onNavigate={navigate(href)} className="block min-w-0 rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm hover:bg-amber-100 dark:border-amber-500/30 dark:bg-gray-900 dark:hover:bg-amber-500/10">
                 <span className="block break-words font-medium text-gray-900 dark:text-gray-100">{draft.value.title.trim() || t('studiesWorkspace.untitled')}</span>
                 {isRecordingOnlyNoteDraft(draft.value) && <span className="mt-1 block text-gray-600 dark:text-gray-300">{t('studiesWorkspace.unfinished.recording')}</span>}
-                {draft.value.content.trim() && <span className="mt-1 block break-words text-gray-600 dark:text-gray-300">{draft.value.content.replace(/\s+/g, ' ').trim().slice(0, 180)}</span>}
+                <DraftWords content={draft.value.content} />
                 <span className="mt-1 block font-medium text-amber-800 dark:text-amber-200">{t(draft.created ? 'recordAvailability.keptCopy' : 'studiesWorkspace.unfinished.continue')}</span>
               </Link>
             </li>

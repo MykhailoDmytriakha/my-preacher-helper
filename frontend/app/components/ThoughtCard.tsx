@@ -7,6 +7,7 @@ import "@locales/i18n";
 
 // Utils imports
 import hoverActions from '@/components/ui/HoverActions.module.css';
+import { thoughtShortWords } from '@/utils/markdownPlainText';
 import { thoughtTagIssue } from '@/utils/thoughtStructureConsistency';
 import MarkdownDisplay from '@components/MarkdownDisplay';
 import { useTranslation } from '@locales/useTranslation';
@@ -185,7 +186,7 @@ const ThoughtCard = ({
         }}
         title={t('common.delete', 'Delete')}
         description={t('sermon.deleteThoughtConfirm', {
-          text: thought.text.length > 100 ? thought.text.slice(0, 100) + '…' : thought.text,
+          text: thoughtShortWords(thought.text),
         })}
         confirmText={t('common.delete', 'Delete')}
       />

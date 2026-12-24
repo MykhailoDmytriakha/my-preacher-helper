@@ -34,7 +34,7 @@ import {
   type SermonHeadlineDay,
 } from "@/utils/preachDateStatus";
 import { getSeriesForRef } from "@/utils/seriesMembership";
-import { ThoughtSnippet } from "@/utils/sermonSearch";
+import { ThoughtSnippet, thoughtSnippetWords } from "@/utils/sermonSearch";
 import { sermonVersePlaces } from "@/utils/sermonVersePlaces";
 import { getTagStyle, getStructureIcon } from "@/utils/tagUtils";
 import { useTranslation } from "@locales/useTranslation";
@@ -123,6 +123,10 @@ const CARD_SNIPPET_LIMIT = 2;
 
 function SermonCardSnippets({ sermonId, searchQuery, searchSnippets }: { sermonId: string; searchQuery: string; searchSnippets: ThoughtSnippet[] }) {
   const { t } = useTranslation();
+  const words = useMemo(
+    () => searchSnippets.slice(0, CARD_SNIPPET_LIMIT).map((snippet) => thoughtSnippetWords(snippet, searchQuery)),
+    [searchSnippets, searchQuery],
+  );
   if (searchSnippets.length === 0) return null;
   const hidden = searchSnippets.length - CARD_SNIPPET_LIMIT;
 
@@ -133,9 +137,9 @@ function SermonCardSnippets({ sermonId, searchQuery, searchSnippets }: { sermonI
           key={`${sermonId}-snippet-${idx}`}
           className="text-sm text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-gray-800/60 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 flex flex-col gap-2"
         >
-          {snippet.text && (
+          {words[idx] && (
             <span className="line-clamp-3" style={{ wordBreak: 'keep-all' }}>
-              <HighlightedText text={snippet.text} searchQuery={searchQuery} />
+              <HighlightedText text={words[idx]} searchQuery={searchQuery} />
             </span>
           )}
           {snippet.tags.length > 0 && (

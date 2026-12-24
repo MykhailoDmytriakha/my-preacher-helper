@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 
 import Select from '@/components/ui/Select';
+import { markdownPreviewText } from '@/utils/markdownPlainText';
 import { useTranslation } from '@locales/useTranslation';
 
 import { RetainedNoteDraft } from './RetainedNoteDraft';
@@ -36,7 +37,7 @@ export function NoteDraftRecovery({ draft, copies, selectedKey, onSelect, onRest
     {copies.length > 1 && <label htmlFor={selectId} className="block space-y-1 text-amber-900 dark:text-amber-200">
       <span>{t('unsavedDraft.chooseCopy')}</span>
       <Select id={selectId} value={selectedKey} onChange={event => onSelect(event.target.value)} accent="amber" wrapperClassName="w-full min-w-0">
-        {copies.map(copy => <option key={copy.key} value={copy.key}>{copy.value.title.trim() || copy.value.content.replace(/\s+/g, ' ').trim().slice(0, 100) || t('studiesWorkspace.untitled')}</option>)}
+        {copies.map(copy => <option key={copy.key} value={copy.key}>{copy.value.title.trim() || markdownPreviewText(copy.value.content).slice(0, 100) || t('studiesWorkspace.untitled')}</option>)}
       </Select>
     </label>}
     {readOnly ? <RetainedNoteDraft draft={draft} /> : <DraftPreview key={selectedKey} draft={draft} />}

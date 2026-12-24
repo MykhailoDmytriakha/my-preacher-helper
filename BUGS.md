@@ -54,6 +54,25 @@
 **Как должно работать.** Время берётся по часам устройства, встреча начинается с кнопки; останавливают её только «Пауза» и последний блок, «Обзор» — нет.
 **Класс.** `usePreachingTimer.ts` (таймер проповеди) уже считает по часам устройства (`Date.now()`, строки 251, 347, 414) — не поражён тем же механизмом, на экране не проверялся.
 **Фикс.** Одни часы на встречу: `utils/meetingClock.ts` (правило), `hooks/useMeetingClock.ts` (ход), `components/groups/conduct/MeetingTime.tsx` (вид); `useConductTimer` убран. Тесты: `__tests__/pages/group-conduct-meeting-clock.test.tsx`, `__tests__/utils/meetingClock.test.ts`.
+### BUG-20261224-markdown-source-on-screens · Вместо оформления на экране решётки и звёздочки: поиск проповедей, ключевые фрагменты и ещё восемь мест
+
+**Severity.** P2 — текст цел, но читать его среди `**`, `###` и `>` трудно; в поиске проповедей это видно при каждом запросе.
+**Найден.** 2026-12-24 · прочёс класса по просьбе владельца (снимки группы от 2 октября; сама группа починена `db2bf1aa` и `85ad87c8`, проверено сегодня на 368, 707 и 1200).
+**Ожидалось.** Текст из большого редактора оформлен (`MarkdownDisplay`) или прочитан словами (`markdownPreviewText`). **Получилось.** Показан исходник.
+
+**Класс (механизмом).** Поле, которое пишется в `RichMarkdownEditor`, выводится в JSX как простая строка.
+| место (`frontend/app/`) | вердикт |
+|---|---|
+| `components/dashboard/SermonCard.tsx` — найденные мысли | поражено → починено |
+| `components/plan/KeyFragmentsModal.tsx`, `sermons/[id]/plan/PlanMainLayout.tsx` — мысль и её фрагменты | поражено → починено |
+| `components/ThoughtCard.tsx`, `sermons/[id]/structure/page.tsx` — вопрос об удалении мысли | поражено → починено |
+| `components/thought/EngineThoughtModal.tsx` — мысль, пока редактор не открыт | поражено → починено |
+| `sermons/[id]/plan/OrphanedPlanText.tsx` — текст плана без своей карточки | поражено → починено |
+| `studies/components/UnfinishedNoteDrafts.tsx`, `studies/[id]/NoteDraftRecovery.tsx` — незаконченные заметки | поражено → починено |
+| `sermons/[id]/structure/ThoughtLockHistory.tsx`, `structure/page.tsx`, `components/thought/useThoughtTagComparison.ts`, `series/page.tsx` — подписи истории и восстановления | поражено → починено |
+| `data-engine/DataSyncStatus.tsx`, `EngineConflictBanner.tsx`, `OutboxConflictBanner.tsx`, `UnreadableDraft*.tsx` — сравнение и спасение копий | не поражено: разница версий бывает в самой разметке, показан точный исходник |
+| заметки ведущего, описание группы, молитвы, порядок служения | не поражено: простое поле ввода, показано как напечатано |
+
 **Стадия.** починено локально.
 
 ## 🔵 P3 — открыто

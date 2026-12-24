@@ -27,6 +27,7 @@ import { useSeriesDataCollection } from '@/hooks/useSeriesDataCollection';
 import { useAuth } from '@/providers/AuthProvider';
 import { newClientId } from '@/utils/clientId';
 import { listReadState, type ListReadSource } from '@/utils/listReadState';
+import { markdownPreviewText } from '@/utils/markdownPlainText';
 import { SERIES_ACTION, SERIES_BADGE } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 import '@locales/i18n';
@@ -48,7 +49,7 @@ function EngineSeriesPage() {
     list: async () => (await browser!.engine.listRecoveryChoices()).filter(entry =>
       entry.record.checkpoint.confirmed.resource.collection === 'series' && entry.record.checkpoint.confirmed.value === null && entry.record.checkpoint.draft !== null)
       .map(source => ({ id: source.id, title: String(source.record.checkpoint.draft?.title || source.record.checkpoint.confirmed.resource.id),
-        preview: String(source.record.checkpoint.draft?.description ?? ''),
+        preview: markdownPreviewText(String(source.record.checkpoint.draft?.description ?? '')),
         discard: () => browser!.engine.discardRecovery(source) })),
     recover: async id => {
       const records = await browser!.engine.listRecoveryChoices();

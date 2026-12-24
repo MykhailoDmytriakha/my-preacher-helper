@@ -1,4 +1,4 @@
-import { matchesSermonQuery, tokenizeQuery, getThoughtSnippets } from '../../app/utils/sermonSearch';
+import { matchesSermonQuery, tokenizeQuery, getThoughtSnippets, thoughtSnippetWords } from '../../app/utils/sermonSearch';
 import { Sermon } from '../../app/models/models';
 
 describe('sermonSearch', () => {
@@ -113,6 +113,34 @@ describe('sermonSearch', () => {
             expect(snippets).toHaveLength(1);
             expect(snippets[0].tags).toEqual(['intro']);
             expect(snippets[0].text).toBe('First thou…');
+        });
+
+        it('gives a card the words of a found thought without the marks of its Markdown', () => {
+            const source = '### Questions\n\n**Pay** the debts, see [the passage](https://example.com/a-long-address)\n\n> What is in the house?';
+            const sermon = { ...mockSermon, thoughts: [{ id: 'm', text: source, tags: [], date: '' }] };
+            const [found] = getThoughtSnippets(sermon, 'debts');
+            expect(thoughtSnippetWords(found, 'debts')).toBe('Questions · Pay the debts, see the passage · What is in the house?');
+        });
+
+        it('shows the opening of a thought found only by the address inside its link', () => {
+            const sermon = { ...mockSermon, thoughts: [{ id: 'm', text: 'See [the passage](https://example.com/john)', tags: [], date: '' }] };
+            const [found] = getThoughtSnippets(sermon, 'example.com');
+            expect(thoughtSnippetWords(found, 'example.com')).toBe('See the passage');
+        });
+
+        it('keeps a word found inside a code block and the space between two lines', () => {
+            const words = (text: string, query: string) =>
+                thoughtSnippetWords(getThoughtSnippets({ ...mockSermon, thoughts: [{ id: 'm', text, tags: [], date: '' }] }, query)[0], query);
+            expect(words('```js\nforbiddenword\n```', 'forbiddenword')).toContain('forbiddenword');
+            expect(words('Good news\ntravels fast', 'news')).toBe('Good news · travels fast');
+            expect(words('[](https://example.com/grace)', 'grace')).not.toBe('');
+        });
+
+        it('puts thoughts found by their words before those found only by a link address', () => {
+            const thoughts = ['See [notes](https://example.com/grace)', 'Open [reference](https://example.org/grace)', 'Grace changes us']
+                .map((text, index) => ({ id: `g${index}`, text, tags: [], date: '' }));
+            const found = getThoughtSnippets({ ...mockSermon, thoughts }, 'grace');
+            expect(found.map(snippet => thoughtSnippetWords(snippet, 'grace'))).toEqual(['Grace changes us', 'See notes', 'Open reference']);
         });
 
         it('limits number of snippets based on maxSnippets', () => {

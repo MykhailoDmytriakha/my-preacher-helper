@@ -184,6 +184,12 @@ export function markdownPreviewText(content: string): string {
   return typeof content === 'string' && content ? previewDocument(content).text : '';
 }
 
+/** A thought named in a question or a label: its opening words, without the marks of its Markdown. */
+export function thoughtShortWords(source: string): string {
+  const text = markdownPreviewText(source);
+  return text.length > 100 ? `${text.slice(0, 100)}…` : text;
+}
+
 /** Crop visible words, never raw source: a crop must not sever an HTML tag or a code container. */
 export function markdownPreviewExcerpt(content: string, sourceAt = 0, mention?: string): string {
   if (!content) return '';

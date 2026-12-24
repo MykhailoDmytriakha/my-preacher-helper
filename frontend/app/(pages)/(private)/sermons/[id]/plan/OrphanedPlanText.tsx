@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
+import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { useClipboard } from "@/hooks/useClipboard";
 import { useDiscardQuestion } from "@/hooks/useConfirm";
 import { BOX_IN_CARD } from '@/utils/phoneWidth';
@@ -107,7 +108,7 @@ export function OrphanedPlanText({
       <ul className="mt-3 space-y-3">
         {shown.map((cell) => (
           <li key={planOrphanIdentity(cell)} className="space-y-2">
-            <p className={`max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-white/70 ${BOX_IN_CARD[3]} py-2 text-gray-900 dark:bg-black/20 dark:text-gray-100`}>{cell.text}</p>
+            <div className={`max-h-48 overflow-auto break-words rounded-lg bg-white/70 ${BOX_IN_CARD[3]} py-2 text-gray-900 dark:bg-black/20 dark:text-gray-100`}><MarkdownDisplay content={cell.text} compact /></div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"

@@ -34,6 +34,7 @@ import "@locales/i18n";
 import { newClientId } from "@/utils/clientId";
 import { sermonLanguage } from '@/utils/documentLanguage';
 import { getExportContent } from "@/utils/exportContent";
+import { markdownPreviewText, thoughtShortWords } from '@/utils/markdownPlainText';
 import { findPointSection, outlinePointText } from '@/utils/outlineDnd';
 import { canMoveOutlinePoint, canMoveOutlineSketch, lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
@@ -171,7 +172,7 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
       const locks = value?.thoughts?.flatMap(thought => {
         const before = original.get(thought.id);
         return before && before.date === thought.date && Boolean(before.isLocked) !== Boolean(thought.isLocked)
-          ? [thought.text + ' · ' + lockText(Boolean(thought.isLocked))] : [];
+          ? [markdownPreviewText(thought.text) + ' · ' + lockText(Boolean(thought.isLocked))] : [];
       });
       const preview = locks?.length ? [t('structure.thoughtLockState'), ...locks].join('\n') : undefined;
       return { id: source.id, title: value?.title ?? base?.title ?? sermonId, preview,
@@ -575,7 +576,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       return;
     }
 
-    const question = { key: 'sermon.deleteThoughtConfirm', values: { text: thoughtToDelete.text } };
+    const question = { key: 'sermon.deleteThoughtConfirm', values: { text: thoughtShortWords(thoughtToDelete.text) } };
     if (!(await confirm({ title: question, confirmText: { key: 'common.delete' } }))) {
       return;
     }

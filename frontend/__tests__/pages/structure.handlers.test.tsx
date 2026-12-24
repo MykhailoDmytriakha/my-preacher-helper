@@ -332,7 +332,7 @@ describe('StructurePage handlers', () => {
       id: 'sermon-1',
       thoughts: [
         createMockThought({ id: 't1', text: 'Intro', tags: ['Introduction'], outlinePointId: 'op-1' }),
-        createMockThought({ id: 'amb-1', text: 'Ambiguous', tags: [] }),
+        createMockThought({ id: 'amb-1', text: '**Ambiguous**', tags: [] }),
       ],
       structure: {
         introduction: ['t1'],
@@ -387,7 +387,7 @@ describe('StructurePage handlers', () => {
 
     await waitFor(() => {
       expect(pushSpy).toHaveBeenCalled();
-      expect(deleteThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'amb-1', text: 'Ambiguous' }));
+      expect(deleteThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'amb-1', text: '**Ambiguous**' }));
       expect(setThoughtLocks).toHaveBeenCalled();
       expect(updateSermonOutline).toHaveBeenCalled();
       expect(updateStructure).toHaveBeenCalled();

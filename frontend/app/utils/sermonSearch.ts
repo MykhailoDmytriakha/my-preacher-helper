@@ -1,5 +1,6 @@
 import { Sermon } from '@/models/models';
 
+import { markdownPreviewText } from './markdownPlainText';
 import { extractSearchSnippets } from './searchUtils';
 import { getTranslationKeyForTag } from './tagUtils';
 
@@ -17,6 +18,10 @@ const DEFAULT_OPTIONS: Required<SermonSearchOptions> = {
 
 export type ThoughtSnippet = {
   text?: string;
+  /** The whole Markdown of the thought: a card reads its words from here (`thoughtSnippetWords`). */
+  source?: string;
+  /** The query stands only inside a link's address, which the card does not print. */
+  onlyInAddress?: true;
   tags: string[];
 };
 
@@ -85,6 +90,22 @@ export function matchesSermonQuery(
   return titleVerseMatches || thoughtsMatch || tagsMatch;
 }
 
+/**
+ * The words a card shows for a found thought, without the marks of its Markdown. The whole thought is
+ * read first and cropped after: a crop of the source keeps its `###` and halves of links. Reading costs
+ * a parse, so the card asks only for the few snippets it draws, not the search for every match.
+ * A thought with no readable words (a link without a label) keeps the found piece of its source.
+ */
+export function thoughtSnippetWords(snippet: ThoughtSnippet, query: string, contextChars: number = 90): string {
+  if (!snippet.source) return snippet.text ?? '';
+  const words = markdownPreviewText(snippet.source);
+  if (!words) return snippet.text ?? '';
+  const found = extractSearchSnippets(words, query, contextChars)[0];
+  return found ?? (words.length > contextChars * 2 ? `${words.slice(0, contextChars * 2)}…` : words);
+}
+
+const LINK_ADDRESS = /\]\([^)\n]*\)/g;
+
 export function getThoughtSnippets(
   sermon: Sermon,
   query: string,
@@ -127,9 +148,15 @@ export function getThoughtSnippets(
     }
 
     if (matchedText || matchedTags.length > 0) {
-      collected.push({ text: matchedText, tags: matchedTags });
+      const onlyInAddress = snippets.length > 0 && matchedTags.length === 0
+        && extractSearchSnippets(thought.text.replace(LINK_ADDRESS, ']'), query, contextChars).length === 0;
+      collected.push({
+        text: matchedText, tags: matchedTags,
+        ...(thought.text ? { source: thought.text } : {}), ...(onlyInAddress ? { onlyInAddress } : {}),
+      });
     }
   }
 
-  return collected;
+  // A card draws only the first few: a thought found by its words goes before one found by a link's address.
+  return [...collected.filter(snippet => !snippet.onlyInAddress), ...collected.filter(snippet => snippet.onlyInAddress)];
 }

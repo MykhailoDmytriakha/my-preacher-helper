@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import { readThoughtPlacementComparison, useOpenDocumentAnswerScopes } from '@/data-engine/react.client';
 import { useOwnerHistory } from '@/hooks/useOwnerHistory';
 import { editHistoryShown } from '@/utils/editHistory';
+import { markdownPreviewText } from '@/utils/markdownPlainText';
 import { resolveThoughtOutlineLocation } from '@/utils/subPoints';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -64,7 +65,7 @@ function ThoughtActionHistory<Value>({ owner, sermonId, generation, thoughts, di
       {entries.length > 0 && <ul className="space-y-2">{entries.map(({ id: entryId, thought, field }) => {
         const alreadyShown = isCurrent(thought, field.value);
         return <li key={JSON.stringify([entryId, thought.id])} className="rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-700">
-          <p className="line-clamp-2 break-words font-medium">{thought.text}</p>
+          <p className="line-clamp-2 break-words font-medium">{markdownPreviewText(thought.text)}</p>
           <p>{state(field.value)}</p>
           <p>{message('Kept', state(field.winnerValue))}</p>
           <button type="button" className={control} disabled={disabled || restoring || alreadyShown || canRestore?.(field.value) === false}

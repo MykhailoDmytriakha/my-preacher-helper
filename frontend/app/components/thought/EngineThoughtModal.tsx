@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { BufferedTextScope } from '@/components/ui/useBufferedText';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { readThoughtBirth, restoreThoughtTag, useDataForm, useRecoveryDiscovery } from '@/data-engine/react.client';
@@ -216,7 +217,7 @@ export function EngineThoughtModal({ sermonId, thoughtId, boardSection, initialO
         disabled={readOnly || isBusy || !form.durable || form.dirty || form.status?.phase === 'conflict'} onRestore={restoreTag} />}
       <div className="space-y-3">
         <ThoughtTextHeader dictation={dictation} saving={form.busy} readOnly={readOnly} />
-        {!hasEditor ? <pre className="whitespace-pre-wrap font-sans">{shown.text}</pre>
+        {!hasEditor ? <MarkdownDisplay content={shown.text} />
           : <BufferedTextScope.Provider value={form.recoveryIdentity}>
             <RichMarkdownEditor editable={!readOnly} valueIsUserAction={form.active && !form.showsObservedOpening} value={shown.text} observedAppend={observedAppend} onChange={text => change({ text })} placeholder={t('manualThought.placeholder')} />
           </BufferedTextScope.Provider>}

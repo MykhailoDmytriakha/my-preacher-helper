@@ -12,6 +12,7 @@ import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Plan, Sermon, SermonPoint, Thought } from "@/models/models";
+import { markdownPreviewText } from '@/utils/markdownPlainText';
 import { BOARD_EDGE, INNER_FRAME_SIDE, LEVEL_INDENT, OUTER_FRAME_SIDE, WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { formatLegacyPlanHeadings } from "@/utils/planHierarchy";
 import { legacyPlanCellFormatter, legacySectionText, readPlanText } from "@/utils/planText";
@@ -273,7 +274,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
                         size="sm"
                         style={{ backgroundColor: sectionColors.light, color: sectionColors.dark }}
                       >
-                        &quot;{fragment}&quot;
+                        &quot;{markdownPreviewText(fragment)}&quot;
                       </Chip>
                     ))}
                   </div>
