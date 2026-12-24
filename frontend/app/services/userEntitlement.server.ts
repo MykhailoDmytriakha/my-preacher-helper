@@ -1,3 +1,4 @@
+import { withCurrentModelName } from '@/api/clients/ai/functionCatalog';
 import { providerIds } from '@/api/clients/ai/providerId';
 import { adminDb } from '@/config/firebaseAdminConfig';
 import { TIER_VALUES } from '@/models/models';
@@ -63,12 +64,12 @@ export type UserEntitlementWithModelPreferences = UserEntitlement & Pick<
 >;
 
 function getTextPreference(data: Record<string, unknown> | undefined) {
+  const providerId = isProviderId(data?.preferredProviderId) ? data.preferredProviderId : undefined;
+  const modelId = typeof data?.preferredModelId === 'string' ? data.preferredModelId : undefined;
   return {
-    ...(isProviderId(data?.preferredProviderId)
-      ? { preferredProviderId: data.preferredProviderId }
-      : {}),
-    ...(typeof data?.preferredModelId === 'string'
-      ? { preferredModelId: data.preferredModelId }
+    ...(providerId ? { preferredProviderId: providerId } : {}),
+    ...(modelId !== undefined
+      ? { preferredModelId: providerId ? withCurrentModelName({ providerId, modelId }).modelId : modelId }
       : {}),
   };
 }
@@ -78,7 +79,7 @@ function getFunctionPreference(value: unknown): { providerId: ProviderId; modelI
     return undefined;
   }
 
-  return { providerId: value.providerId, modelId: value.modelId };
+  return withCurrentModelName({ providerId: value.providerId, modelId: value.modelId });
 }
 
 function getModelPreferences(data: Record<string, unknown> | undefined) {

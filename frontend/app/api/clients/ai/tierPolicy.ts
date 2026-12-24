@@ -1,7 +1,7 @@
 import { getAiModelDefaults } from '@/services/aiModelDefaults.server';
 import { resolveEffectiveTier } from '@/services/userEntitlement.server';
 
-import { getFunctionCatalog, getFunctionDefault, withStandIns } from './functionCatalog';
+import { getFunctionCatalog, getFunctionDefault, orderTextChain, textStandIn } from './functionCatalog';
 
 import type { AiFunctionId } from './functionCatalog';
 import type { ModelTarget } from './routing';
@@ -19,7 +19,7 @@ export type TierModelPolicy = Record<Tier, { default: ModelTarget; allowed: Mode
 
 /**
  * Curated per-function model configuration. Every paid tier exposes that
- * function's full catalog; free is restricted to the configured default only.
+ * function's full catalog to choose from; free is given the configured default.
  */
 export const createTierModelPolicy = (
   configuredDefault: ModelTarget,
@@ -150,10 +150,11 @@ export async function resolveUserTextTargets(
   // Escalation guard: a stored preference is only a preference, never a privilege grant.
   const primary = allowedPreference ?? policy.default;
 
-  // The chain is strictly the tier's allowed set (primary first). No out-of-allowance
-  // fallback tail: a free user's chain stays a singleton — consistent with the
-  // transcription resolver — so the failure path can never run a non-allowed model.
-  if (effectiveTier === 'free') return [primary];
-  const [first, ...rest] = withStandIns([primary, ...policy.allowed.filter((target) => !isSameTarget(target, primary))]);
-  return [first, ...rest];
+  // A free person cannot choose, and no paid model answers on the failure path: behind the default there is only
+  // its own stand-in, and none when the administrator's default is outside that pair.
+  if (effectiveTier === 'free') {
+    const standIn = textStandIn(primary);
+    return standIn ? [primary, standIn] : [primary];
+  }
+  return orderTextChain(primary, policy.allowed);
 }

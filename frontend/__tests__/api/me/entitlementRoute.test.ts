@@ -104,7 +104,7 @@ describe('GET /api/me/entitlement', () => {
     usageService.resolveUsageRemaining.mockReturnValue(usage);
     defaultsService.normalizeAiModelDefaults.mockReturnValue({ effective: {
       transcription: { providerId: 'openai', modelId: 'gpt-4o-transcribe' },
-      text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+      text: { providerId: 'gemini', modelId: 'gemini-3.5-flash-lite' },
       tts: { providerId: 'gemini', modelId: 'gemini-3.1-flash-tts' },
     } });
   });
@@ -149,7 +149,7 @@ describe('GET /api/me/entitlement', () => {
   it('exposes only defaults to free users and never elevates a stored paid preference', async () => {
     defaultsService.normalizeAiModelDefaults.mockReturnValue({ effective: {
       transcription: { providerId: 'openai', modelId: 'gpt-4o-mini-transcribe' },
-      text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+      text: { providerId: 'gemini', modelId: 'gemini-3.5-flash-lite' },
       tts: { providerId: 'gemini', modelId: 'gemini-3.1-flash-tts' },
     } });
     entitlementService.normalizeEntitlementWithModelPreferences.mockReturnValue({
@@ -164,7 +164,7 @@ describe('GET /api/me/entitlement', () => {
 
     expect(body.functions.text).toEqual({
       available: [getFunctionDefault('text')],
-      current: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+      current: { providerId: 'gemini', modelId: 'gemini-3.5-flash-lite' },
     });
     expect(body.functions.transcription.available).toEqual([
       expect.objectContaining({ providerId: 'openai', modelId: 'gpt-4o-mini-transcribe' }),

@@ -1,3 +1,4 @@
+import { withCurrentModelName } from '@/api/clients/ai/functionCatalog';
 import { providerIds, type ProviderId } from '@/api/clients/ai/providerId';
 
 import type { AiFunctionId } from '@/api/clients/ai/functionCatalog';
@@ -22,5 +23,6 @@ export function isModelPreference(value: unknown): value is ModelPreference {
 }
 
 export function sameModelPreference(left: ModelPreference | null | undefined, right: ModelPreference): boolean {
-  return left?.providerId === right.providerId && left.modelId === right.modelId;
+  // A choice saved under a model's old name is the same choice.
+  return left?.providerId === right.providerId && withCurrentModelName(left).modelId === withCurrentModelName(right).modelId;
 }

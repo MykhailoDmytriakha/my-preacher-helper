@@ -3,7 +3,7 @@
 import { MicrophoneIcon, PencilSquareIcon, SpeakerWaveIcon } from '@heroicons/react/24/outline';
 import React, { useState } from 'react';
 
-import { aiFunctionIds, getFunctionCatalog } from '@/api/clients/ai/functionCatalog';
+import { aiFunctionIds, getFunctionCatalog, textStandIn } from '@/api/clients/ai/functionCatalog';
 import { AccountPreferenceHistory } from '@/components/settings/AccountPreferenceHistory';
 import { isCollectionOnEngine } from '@/data-engine/clientPolicy';
 import { useUserEntitlement } from '@/hooks/useUserEntitlement';
@@ -89,6 +89,12 @@ export default function ModelSelector({ user }: ModelSelectorProps) {
     const draft = isCollectionOnEngine('users') ? settings?.[modelPreferenceField[fn]] : undefined;
     return !isFree && draft && entry?.available.some(model => sameModelPreference(draft, model)) ? draft : entry?.current;
   };
+  // Text has a stand-in on every plan, transcription on a paid one, voice on none. A free default outside the pair has
+  // no stand-in either, and then the line says nothing.
+  const freeText = entitlement.functions.text?.current;
+  const standInHint = !isFree
+    ? t('settings.modelSelector.standInPaid')
+    : freeText && textStandIn(freeText) ? t('settings.modelSelector.standInFree') : null;
   const handleSelect = async (fn: AiFunctionId, model: FunctionCatalogEntry) => {
     const functionEntitlement = entitlement.functions[fn];
     if (!functionEntitlement) return;
@@ -119,6 +125,7 @@ export default function ModelSelector({ user }: ModelSelectorProps) {
         <div>
           <h2 id="model-selector-title" className="text-lg font-semibold text-slate-900 dark:text-white">{t('settings.modelSelector.title')}</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{t('settings.modelSelector.description')}</p>
+          {standInHint && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{standInHint}</p>}
         </div>
       </div>
 

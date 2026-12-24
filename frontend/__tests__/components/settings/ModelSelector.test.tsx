@@ -52,6 +52,26 @@ describe('ModelSelector', () => {
     } as unknown as ReturnType<typeof useUserSettings>);
   });
 
+  it('marks the model chosen under its old name, and does not save the same choice again', () => {
+    process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS = 'users';
+    const functions = functionsForTier(false);
+    // The configured default is another model: an unknown name would fall back to it.
+    functions.text.current = { providerId: 'openrouter', modelId: 'qwen/qwen3.7-plus' };
+    mockUseUserEntitlement.mockReturnValue({
+      data: { effectiveTier: 'tier2', functions, usage, paidTier: 'tier2' }, isLoading: false, isError: false,
+    } as unknown as ReturnType<typeof useUserEntitlement>);
+    mockUseUserSettings.mockReturnValue({
+      settings: { preferredText: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' } },
+      updateFunctionModelPreference, updatingFunctionModelPreference: false,
+    } as unknown as ReturnType<typeof useUserSettings>);
+    render(<ModelSelector user={user} />);
+
+    const renamed = screen.getByRole('radio', { name: name => name.includes('gemini-3.1-flash-lite') });
+    expect(renamed).toBeChecked();
+    fireEvent.click(renamed);
+    expect(updateFunctionModelPreference).not.toHaveBeenCalled();
+  });
+
   it('shows the durable pending model and permits undo before the server accepts it', async () => {
     process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS = 'users';
     const functions = functionsForTier(false);
@@ -111,8 +131,8 @@ describe('ModelSelector', () => {
       'settings.modelSelector.functions.tts.title',
     ]);
     expect(screen.getAllByText('settings.modelSelector.providers.openrouter').length).toBeGreaterThan(0);
-    expect(screen.getAllByTestId('quality-bar')).toHaveLength(9);
-    expect(screen.getAllByTestId('cost-bar')).toHaveLength(9);
+    expect(screen.getAllByTestId('quality-bar')).toHaveLength(10);
+    expect(screen.getAllByTestId('cost-bar')).toHaveLength(10);
     expect(screen.getAllByTestId('quality-bar')[0].querySelectorAll('i')).toHaveLength(5);
     expect(screen.queryByLabelText('settings.modelSelector.tierToggleLabel')).not.toBeInTheDocument();
     for (const priceLabel of new Set(aiFunctionIds.flatMap((fn) =>
@@ -163,12 +183,31 @@ describe('ModelSelector', () => {
 
     render(<ModelSelector user={user} />);
 
-    expect(screen.getAllByRole('radio')).toHaveLength(9);
+    expect(screen.getAllByRole('radio')).toHaveLength(10);
     expect(screen.getAllByRole('radio', { checked: true })).toHaveLength(3);
     expect(screen.getAllByTestId('selected-radio-indicator')).toHaveLength(3);
     expect(screen.getAllByTestId('selected-radio-indicator')[0].firstElementChild).toHaveClass('bg-blue-600');
-    expect(screen.getAllByText('settings.modelSelector.paidLocked')).toHaveLength(6);
+    expect(screen.getAllByText('settings.modelSelector.paidLocked')).toHaveLength(7);
     expect(screen.getByText('settings.modelSelector.freeHint')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['tier2', getFunctionDefault('text').modelId, 'settings.modelSelector.standInPaid'],
+    ['free', getFunctionDefault('text').modelId, 'settings.modelSelector.standInFree'],
+    ['free', 'gemini-3.1-flash-lite-preview', 'settings.modelSelector.standInFree'],
+    ['free', 'qwen/qwen3.7-plus', null],
+  ])('says who answers instead for %s with %s as the text model: %s', (tier, modelId, line) => {
+    const functions = functionsForTier(tier === 'free');
+    // An answer kept on the device may still carry the old name.
+    const model = { ...getFunctionCatalog('text').find(entry => modelId.startsWith(entry.modelId))!, modelId };
+    functions.text = { available: [model], current: { providerId: model.providerId, modelId } };
+    mockUseUserEntitlement.mockReturnValue({
+      data: { effectiveTier: tier, functions, usage, paidTier: tier }, isLoading: false, isError: false,
+    } as unknown as ReturnType<typeof useUserEntitlement>);
+
+    render(<ModelSelector user={user} />);
+
+    expect(screen.queryAllByText(/modelSelector\.standIn/).map(element => element.textContent)).toEqual(line ? [line] : []);
   });
 
   it('does not crash when a cached entitlement misses one function child', () => {
