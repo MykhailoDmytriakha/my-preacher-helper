@@ -5001,13 +5001,15 @@
       "resume": "Продолжить",
       "elapsed": "Прошло",
       "remaining": "Осталось",
-      "overtime": "Превышение"
+      "overtime": "Превышение",
+      "thisBlock": "Блок",
+      "wholeMeeting": "Вся встреча",
+      "ofPlanned": "из {{minutes}} мин"
     },
     "overview": {
       "title": "Ход встречи",
       "end": "Завершить встречу",
-      "completed": "Все блоки пройдены",
-      "totalTime": "Итого"
+      "completed": "Все блоки пройдены"
     }
   },
   "prayer": {

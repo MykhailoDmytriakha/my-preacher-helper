@@ -11,9 +11,9 @@ import { RecordUnavailable } from '@/components/RecordUnavailable';
 import { GroupDetailSkeletonCards } from '@/components/skeletons/GroupDetailSkeleton';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { DataDocumentProvider } from '@/data-engine/react.client';
-import { useConductTimer } from '@/hooks/useConductTimer';
 import { useGroupConductForm } from '@/hooks/useGroupConductForm';
 import { useGroupDataDocument } from '@/hooks/useGroupDataDocument';
+import { useMeetingClock } from '@/hooks/useMeetingClock';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { useRouteId } from '@/hooks/useRouteId';
 import { useWayInOnce } from '@/hooks/useWayInOnce';
@@ -91,17 +91,12 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
   const [localFlow, setLocalFlow] = useState<GroupFlowItem[] | null>(null);
   const [localTemplates, setLocalTemplates] = useState<GroupBlockTemplate[] | null>(null);
   const [totalMeetingMin, setTotalMeetingMin] = useState<number | null>(null);
-  const [isPaused, setIsPaused] = useState(false);
 
-  // Accumulated elapsed seconds per block (flowItem.id → seconds).
-  // Persists across overview peeks — restored as initialElapsed when returning to a block.
-  const [blockTimes, setBlockTimes] = useState<Record<string, number>>({});
-
-  // Global timer lives here so it persists across block changes
-  const { timeLeft: globalTimeLeft, isOvertime: globalIsOvertime } = useConductTimer(
-    totalMeetingMin,
-    isPaused
-  );
+  /*
+   * THE BLOCK'S TIME AND THE WHOLE MEETING'S ARE ONE CLOCK (the owner, 2026-12-24). It starts with the meeting, not
+   * with the setup, and stands only on Pause and after the last block: looking at the overview is not a pause.
+   */
+  const { blockTimes, elapsed: meetingElapsed, isPaused, start: startClock, moveTo: moveClockTo, setPaused } = useMeetingClock();
 
   const activeFlow = useMemo(() => {
     if (localFlow) return localFlow;
@@ -111,22 +106,17 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
 
   const templates = localTemplates ?? group?.templates ?? [];
 
-  // Called by ConductBlock before any navigation — saves elapsed for this block
-  const handleTimeRecorded = useCallback((flowItemId: string, elapsed: number) => {
-    setBlockTimes((prev) => ({ ...prev, [flowItemId]: elapsed }));
-  }, []);
-
   const runMeeting = useCallback((updatedFlow: GroupFlowItem[], blocks: GroupBlockTemplate[], meetingMin: number | null, fromStep?: string) => {
     // Only the meeting goes past a step without a block: the group keeps it.
     const steps = stepsWithBlocks(updatedFlow, blocks).map(({ step }) => step);
     setLocalFlow(steps);
     setLocalTemplates(blocks);
     setTotalMeetingMin(meetingMin);
-    setIsPaused(false);
-    setBlockTimes({});
-    setCurrentIndex(Math.max(0, steps.findIndex((step) => step.id === fromStep)));
+    const first = Math.max(0, steps.findIndex((step) => step.id === fromStep));
+    setCurrentIndex(first);
+    if (steps[first]) startClock(steps[first].id);
     setPhase('conducting');
-  }, []);
+  }, [startClock]);
 
   const handleStart = async (updatedFlow: GroupFlowItem[], meetingMin: number | null) => {
     try { await saveFlow(updatedFlow); } catch { return; }
@@ -136,8 +126,8 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
   /*
    * «START FROM…» NAMES A STEP IN THE ADDRESS, AND THE MEETING STARTS THERE AT ONCE (the owner, 2026-12-18). Decided
    * once, on arrival: the group changing afterwards neither restarts the meeting nor pulls a person out of the setup.
-   * Before paint, so the setup does not flash by. Nothing is saved — nobody has changed a duration — and there is no
-   * meeting clock, as in a setup left as it opens. A step that is gone, or a group that cannot start now, leaves the
+   * Before paint, so the setup does not flash by. Nothing is saved — nobody has changed a duration — and the meeting
+   * has no planned time, as in a setup left as it opens. A step that is gone, or a group that cannot start now, leaves the
    * ordinary setup on the screen.
    */
   const wayIn = useWayInOnce();
@@ -150,32 +140,22 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
     if (shown && !startDisabled) runMeeting(activeFlow, group.templates, null, startFrom);
   }, [wayIn, startFrom, groupId, loading, group, activeFlow, startDisabled, runMeeting]);
 
-  const handleNext = () => {
-    setCurrentIndex((i) => i + 1);
+  const goTo = (index: number) => {
+    if (!activeFlow[index]) return;
+    setCurrentIndex(index);
+    moveClockTo(activeFlow[index].id);
+    setPhase('conducting');
   };
 
-  const handlePrev = () => {
-    if (currentIndex > 0) setCurrentIndex((i) => i - 1);
-  };
-
-  // "≡" hamburger — mid-meeting peek: pause timer, keep currentIndex (block still in-progress)
-  const handlePeek = useCallback(() => {
-    setIsPaused(true);
-    setPhase('overview');
-  }, []);
+  // "≡" hamburger — mid-meeting peek: the block is still in progress and its time goes on
+  const handlePeek = useCallback(() => setPhase('overview'), []);
 
   // "Overview →" on last block — block is done, all blocks completed
   const handleCompleteAll = useCallback(() => {
     setCurrentIndex(activeFlow.length); // sentinel: all done
+    moveClockTo(null);
     setPhase('overview');
-  }, [activeFlow.length]);
-
-  // Return from overview to a specific block — resume timer
-  const handleSelectFromOverview = (index: number) => {
-    setCurrentIndex(index);
-    setIsPaused(false); // resume (was paused during peek)
-    setPhase('conducting');
-  };
+  }, [activeFlow.length, moveClockTo]);
 
   const handleEnd = () => router.push(`/groups/${groupId}`);
   const handleBack = () => router.push(`/groups/${groupId}`);
@@ -243,14 +223,13 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
           index={currentIndex}
           total={activeFlow.length}
           isPaused={isPaused}
-          onPause={() => setIsPaused(true)}
-          onResume={() => setIsPaused(false)}
-          globalTimeLeft={totalMeetingMin !== null ? globalTimeLeft : null}
-          globalIsOvertime={globalIsOvertime}
-          initialElapsed={blockTimes[currentFlowItem.id] ?? 0}
-          onTimeRecorded={handleTimeRecorded}
-          onPrev={handlePrev}
-          onNext={handleNext}
+          onPause={() => setPaused(true)}
+          onResume={() => setPaused(false)}
+          elapsed={blockTimes[currentFlowItem.id] ?? 0}
+          meetingElapsed={meetingElapsed}
+          meetingMin={totalMeetingMin}
+          onPrev={() => goTo(currentIndex - 1)}
+          onNext={() => goTo(currentIndex + 1)}
           onPeek={handlePeek}
           onCompleteAll={handleCompleteAll}
           groupWrittenIn={groupLanguage(group)}
@@ -263,7 +242,9 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
           templates={templates}
           currentIndex={currentIndex}
           blockTimes={blockTimes}
-          onSelect={handleSelectFromOverview}
+          meetingElapsed={meetingElapsed}
+          meetingMin={totalMeetingMin}
+          onSelect={goTo}
           onEnd={handleEnd}
         />
       )}

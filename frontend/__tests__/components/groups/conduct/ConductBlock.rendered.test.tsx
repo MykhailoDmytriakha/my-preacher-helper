@@ -18,10 +18,6 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('@/utils/bibleText', () => ({ ...jest.requireActual('@/utils/bibleText'), fetchBookText: jest.fn(() => new Promise(() => undefined)) }));
 
-jest.mock('@/hooks/useConductTimer', () => ({
-  useConductTimer: () => ({ elapsed: 0, timeLeft: null, isOvertime: false, isWarning: false }),
-  formatTime: () => '00:00',
-}));
 
 const template: GroupBlockTemplate = {
   id: 't1', type: 'topic', title: 'Main Topic', status: 'filled', createdAt: '', updatedAt: '',
@@ -33,8 +29,8 @@ it('shows the block content as formatted text: heading, bold and list', () => {
   render(
     <ConductBlock
       flowItem={flowItem} template={template} index={0} total={1} isPaused={false}
-      onPause={jest.fn()} onResume={jest.fn()} globalTimeLeft={null} globalIsOvertime={false}
-      initialElapsed={0} onTimeRecorded={jest.fn()} onPrev={jest.fn()} onNext={jest.fn()}
+      onPause={jest.fn()} onResume={jest.fn()} elapsed={0} meetingElapsed={0} meetingMin={null}
+      onPrev={jest.fn()} onNext={jest.fn()}
       onPeek={jest.fn()} onCompleteAll={jest.fn()}
     />
   );
@@ -54,8 +50,8 @@ it('makes every reference in the block\'s Markdown a link in place that opens ov
       flowItem={flowItem}
       template={{ ...template, content: 'Прочитайте **Рим 12:1–2** и Рим 13. Даниил 3 года молился.\n\n- Бытие 13:1–12.\n\n`Рим 8:28`' }}
       index={0} total={1} isPaused={false}
-      onPause={jest.fn()} onResume={jest.fn()} globalTimeLeft={null} globalIsOvertime={false}
-      initialElapsed={0} onTimeRecorded={jest.fn()} onPrev={jest.fn()} onNext={jest.fn()}
+      onPause={jest.fn()} onResume={jest.fn()} elapsed={0} meetingElapsed={0} meetingMin={null}
+      onPrev={jest.fn()} onNext={jest.fn()}
       onPeek={jest.fn()} onCompleteAll={jest.fn()}
     />
   );
@@ -78,8 +74,8 @@ it('makes every reference in the block\'s Markdown a link in place that opens ov
 it('reads a kept reference in the group\'s language when the block\'s words do not say it, and marks it', () => {
   const kept = { ...template, title: 'Соломон', content: 'Сон', scriptureRefs: ['1Цар 3:5'] };
   const props = {
-    flowItem, index: 0, total: 1, isPaused: false, onPause: jest.fn(), onResume: jest.fn(), globalTimeLeft: null, globalIsOvertime: false,
-    initialElapsed: 0, onTimeRecorded: jest.fn(), onPrev: jest.fn(), onNext: jest.fn(), onPeek: jest.fn(), onCompleteAll: jest.fn(),
+    flowItem, index: 0, total: 1, isPaused: false, onPause: jest.fn(), onResume: jest.fn(), elapsed: 0, meetingElapsed: 0, meetingMin: null,
+    onPrev: jest.fn(), onNext: jest.fn(), onPeek: jest.fn(), onCompleteAll: jest.fn(),
   };
   const { unmount } = render(<ConductBlock {...props} template={kept} groupWrittenIn="uk" />);
   expect(screen.getByText('bible.translations.ubio.short')).toBeInTheDocument();
@@ -94,7 +90,7 @@ it('opens a book kept whole over the meeting, and leaves a place its Bible lacks
   render(
     <ConductBlock
       flowItem={flowItem} template={kept} index={0} total={1} isPaused={false} onPause={jest.fn()} onResume={jest.fn()}
-      globalTimeLeft={null} globalIsOvertime={false} initialElapsed={0} onTimeRecorded={jest.fn()} onPrev={jest.fn()}
+      elapsed={0} meetingElapsed={0} meetingMin={null} onPrev={jest.fn()}
       onNext={jest.fn()} onPeek={jest.fn()} onCompleteAll={jest.fn()}
     />
   );

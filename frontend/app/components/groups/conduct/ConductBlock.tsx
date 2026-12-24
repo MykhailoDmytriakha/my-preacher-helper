@@ -7,12 +7,13 @@ import { useMemo, useRef, useState } from 'react';
 import { ScriptureLinks, ScriptureText, WrittenInMark } from '@/components/bible/ScriptureLinks';
 import { VerseSheet, type SheetReference } from '@/components/bible/VerseSheet';
 import FloatingTextScaleControls from '@/components/FloatingTextScaleControls';
+import MeetingTime from '@/components/groups/conduct/MeetingTime';
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { Chip } from '@/components/ui/Chip';
-import { formatTime, useConductTimer } from '@/hooks/useConductTimer';
 import { GroupBlockTemplate, GroupFlowItem } from '@/models/models';
 import { resolveAppLocale, textLanguage, type AppLocale } from '@/utils/appLocale';
 import { namesAPlace, referenceFromTyped, writtenInFor } from '@/utils/bibleLink';
+import { formatClock } from '@/utils/meetingClock';
 import { sameScriptureReference } from '@/utils/scriptureReferenceNumbering';
 import { EMERALD_ACTION, NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
@@ -52,15 +53,14 @@ interface ConductBlockProps {
   isPaused: boolean;
   onPause: () => void;
   onResume: () => void;
-  globalTimeLeft: number | null;
-  globalIsOvertime: boolean;
-  // Restored elapsed seconds when returning to this block after a peek
-  initialElapsed: number;
-  // Called with actual elapsed before any navigation
-  onTimeRecorded: (flowItemId: string, elapsed: number) => void;
+  /** Seconds this block has taken, and the whole meeting (`useMeetingClock`). */
+  elapsed: number;
+  meetingElapsed: number;
+  /** The planned length of the whole meeting, if one was set. */
+  meetingMin: number | null;
   onPrev: () => void;
   onNext: () => void;
-  // "≡" hamburger: mid-meeting peek — timer pauses, block stays in-progress
+  // "≡" hamburger: mid-meeting peek — the block stays in progress and its time goes on
   onPeek: () => void;
   // "Overview →" on last block: this block is done, all blocks completed
   onCompleteAll: () => void;
@@ -76,10 +76,9 @@ export default function ConductBlock({
   isPaused,
   onPause,
   onResume,
-  globalTimeLeft,
-  globalIsOvertime,
-  initialElapsed,
-  onTimeRecorded,
+  elapsed,
+  meetingElapsed,
+  meetingMin,
   onPrev,
   onNext,
   onPeek,
@@ -108,23 +107,12 @@ export default function ConductBlock({
 
   const hasDuration = !!(flowItem.durationMin && flowItem.durationMin > 0);
 
-  // Starts from initialElapsed so timer accumulates correctly across overview peeks
-  const { elapsed, timeLeft, isOvertime, isWarning } = useConductTimer(
-    flowItem.durationMin,
-    isPaused,
-    initialElapsed
-  );
+  const timeLeft = hasDuration ? (flowItem.durationMin ?? 0) * 60 - elapsed : null;
+  const isOvertime = timeLeft !== null && timeLeft < 0;
+  const isWarning = timeLeft !== null && timeLeft >= 0 && timeLeft <= 60;
 
   const isLastBlock = index === total - 1;
   const hasNotes = !!(flowItem.instanceNotes && flowItem.instanceNotes.trim());
-
-  // Record elapsed then perform navigation action
-  const go = (action: () => void) => {
-    onTimeRecorded(flowItem.id, elapsed);
-    action();
-  };
-
-  const blockDisplayTime = hasDuration ? formatTime(timeLeft ?? 0) : formatTime(elapsed);
 
   const blockTimerColor = hasDuration
     ? isOvertime
@@ -134,34 +122,24 @@ export default function ConductBlock({
         : 'text-gray-800 dark:text-gray-200'
     : 'text-gray-500 dark:text-gray-400';
 
-  const globalDisplay = globalTimeLeft !== null ? formatTime(globalTimeLeft) : null;
-  const globalColor = globalIsOvertime ? 'text-red-500 dark:text-red-400' : 'text-gray-500 dark:text-gray-400';
-
   // A reference anywhere in the block — its text, a question, a note — opens over the meeting.
   return (
     <ScriptureLinks onOpen={setVerse} writtenIn={written}>
     <div className="flex h-full flex-col">
       {/* Header */}
       <div ref={headerRef} className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-700">
-        {/* "≡" peek — records time and pauses */}
+        {/* "≡" peek */}
         <button
-          onClick={() => go(onPeek)}
+          onClick={onPeek}
           className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
         >
           <Bars3Icon className="h-4 w-4" />
           {t('conduct.block.overview', { defaultValue: 'Overview' })}
         </button>
 
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-medium text-gray-500 dark:text-gray-400">
-            {index + 1} / {total}
-          </span>
-          {globalDisplay && (
-            <span className={`font-mono text-sm font-semibold tabular-nums ${globalColor}`}>
-              ⏱ {globalDisplay}
-            </span>
-          )}
-        </div>
+        <span className="text-sm font-medium text-gray-500 dark:text-gray-400">
+          {index + 1} / {total}
+        </span>
 
         <button
           onClick={isPaused ? onResume : onPause}
@@ -247,24 +225,28 @@ export default function ConductBlock({
         </div>
       )}
 
-      {/* Block timer — always visible */}
-      <div ref={timerRef} className="border-t border-gray-200 px-5 py-3 text-center dark:border-gray-700">
-        <span className={`font-mono text-3xl font-bold tabular-nums transition-colors ${blockTimerColor}`}>
-          {blockDisplayTime}
-        </span>
-        <p className={`mt-0.5 text-xs ${NEUTRAL_CAPTION}`}>
-          {hasDuration
-            ? isOvertime
-              ? t('conduct.block.overtime', { defaultValue: 'Overtime' })
-              : t('conduct.block.remaining', { defaultValue: 'Remaining' })
-            : t('conduct.block.elapsed', { defaultValue: 'Elapsed' })}
-        </p>
+      {/* Both clocks — always visible, side by side: this block's and the whole meeting's */}
+      <div ref={timerRef} className="grid grid-cols-2 divide-x divide-gray-200 border-t border-gray-200 py-2 text-center dark:divide-gray-700 dark:border-gray-700">
+        <div className="min-w-0 px-2">
+          <p className={`text-xs ${NEUTRAL_CAPTION}`}>{t('conduct.block.thisBlock', { defaultValue: 'Block' })}</p>
+          <span data-testid="block-clock" className={`font-mono text-3xl font-bold tabular-nums transition-colors ${blockTimerColor}`}>
+            {formatClock(timeLeft ?? elapsed)}
+          </span>
+          <p className={`text-xs ${NEUTRAL_CAPTION}`}>
+            {hasDuration
+              ? isOvertime
+                ? t('conduct.block.overtime', { defaultValue: 'Overtime' })
+                : t('conduct.block.remaining', { defaultValue: 'Remaining' })
+              : t('conduct.block.elapsed', { defaultValue: 'Elapsed' })}
+          </p>
+        </div>
+        <MeetingTime elapsed={meetingElapsed} plannedMin={meetingMin} />
       </div>
 
       {/* Navigation */}
       <div className="flex items-center justify-between border-t border-gray-200 px-4 py-4 dark:border-gray-700">
         <button
-          onClick={() => go(onPrev)}
+          onClick={onPrev}
           disabled={index === 0}
           className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-5 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:pointer-events-none disabled:opacity-40 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
         >
@@ -274,14 +256,14 @@ export default function ConductBlock({
         {isLastBlock ? (
           // "Overview →": this block is done, marks all as completed
           <button
-            onClick={() => go(onCompleteAll)}
+            onClick={onCompleteAll}
             className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.98]"
           >
             {t('conduct.block.overview', { defaultValue: 'Overview' })} →
           </button>
         ) : (
           <button
-            onClick={() => go(onNext)}
+            onClick={onNext}
             className={`${EMERALD_ACTION} inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm transition active:scale-[0.98]`}
           >
             {t('conduct.block.next', { defaultValue: 'Next' })} →

@@ -4905,13 +4905,15 @@
       "resume": "Resume",
       "elapsed": "Elapsed",
       "remaining": "Remaining",
-      "overtime": "Overtime"
+      "overtime": "Overtime",
+      "thisBlock": "Block",
+      "wholeMeeting": "Whole meeting",
+      "ofPlanned": "of {{minutes}} min"
     },
     "overview": {
       "title": "Meeting Flow",
       "end": "End Meeting",
-      "completed": "All blocks completed",
-      "totalTime": "Total"
+      "completed": "All blocks completed"
     }
   },
   "prayer": {

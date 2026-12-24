@@ -55,8 +55,8 @@ it('starts at the chosen block at once, without the setup and without writing to
   expect(await heading('Abraham and Lot')).toBeVisible();
   expect(screen.getByText('4 / 5')).toBeVisible();
   expect(screen.getByText('15:00')).toBeVisible();
-  // The setup opens with no total time, so there is no clock of the whole meeting either.
-  expect(screen.queryByText(/⏱/)).not.toBeInTheDocument();
+  // The meeting's time runs, with no planned length: the setup, where it is set, was passed by.
+  expect(screen.getByTestId('meeting-clock')).toHaveTextContent('00:00');
   await act(async () => { await settleEngine(); });
   expect(setupShown).not.toHaveBeenCalled();
   expect(harness.transport.send).not.toHaveBeenCalled();

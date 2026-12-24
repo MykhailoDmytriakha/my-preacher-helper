@@ -3,8 +3,9 @@
 import { CheckCircleIcon } from '@heroicons/react/24/solid';
 import { useMemo } from 'react';
 
-import { formatTime } from '@/hooks/useConductTimer';
+import MeetingTime from '@/components/groups/conduct/MeetingTime';
 import { GroupBlockTemplate, GroupFlowItem } from '@/models/models';
+import { formatClock } from '@/utils/meetingClock';
 import { EMERALD_ACTION, NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -15,6 +16,8 @@ interface ConductOverviewProps {
   currentIndex: number;
   // Actual elapsed seconds per block (flowItem.id → seconds): a block has a time once the meeting has been through it
   blockTimes: Record<string, number>;
+  meetingElapsed: number;
+  meetingMin: number | null;
   onSelect: (index: number) => void;
   onEnd: () => void;
 }
@@ -24,6 +27,8 @@ export default function ConductOverview({
   templates,
   currentIndex,
   blockTimes,
+  meetingElapsed,
+  meetingMin,
   onSelect,
   onEnd,
 }: ConductOverviewProps) {
@@ -37,11 +42,6 @@ export default function ConductOverview({
   const finished = currentIndex >= flow.length;
   // A meeting started from a later block has not been through the ones before it: they get no check.
   const allCompleted = finished && flow.every((item) => blockTimes[item.id] !== undefined);
-
-  const totalElapsed = useMemo(() => {
-    if (!finished) return null;
-    return Object.values(blockTimes).reduce((sum, s) => sum + s, 0);
-  }, [finished, blockTimes]);
 
   return (
     <div className="flex h-full flex-col">
@@ -114,7 +114,7 @@ export default function ConductOverview({
                 {/* Actual elapsed time (if recorded) */}
                 {recordedTime !== undefined ? (
                   <span className="font-mono text-xs font-semibold text-gray-500 tabular-nums dark:text-gray-400">
-                    {formatTime(recordedTime)}
+                    {formatClock(recordedTime)}
                   </span>
                 ) : item.durationMin && item.durationMin > 0 && !isVisited ? (
                   // Future block with planned duration
@@ -126,18 +126,11 @@ export default function ConductOverview({
             );
           })}
         </div>
+      </div>
 
-        {/* Total time row */}
-        {totalElapsed !== null && totalElapsed > 0 && (
-          <div className="mt-4 flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 dark:border-gray-700 dark:bg-gray-800/60">
-            <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-              {t('conduct.overview.totalTime', { defaultValue: 'Total' })}
-            </span>
-            <span className="font-mono text-sm font-bold text-gray-900 tabular-nums dark:text-gray-100">
-              {formatTime(totalElapsed)}
-            </span>
-          </div>
-        )}
+      {/* The whole meeting, in the same words as on the block: it goes on while the overview is open */}
+      <div className="border-t border-gray-200 py-2 text-center dark:border-gray-700">
+        <MeetingTime elapsed={meetingElapsed} plannedMin={meetingMin} />
       </div>
 
       {/* End button */}

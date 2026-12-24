@@ -162,6 +162,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - язык интерфейса, дата, месяц → `utils/appLocale.ts` · resolve-locale-and-month-name
 - календарь, книга проповеди — which Bible book a sermon counts for → `components/calendar/calendarAnalytics.ts` · work-with-the-calendar
 - технические подробности — a report for a state nobody can explain → `utils/appDiagnostics.ts` · show-technical-details
+- таймер встречи, часы — time of a block and of the whole group meeting, pause, dark screen → `utils/meetingClock.ts` · test-with-fake-timers
 
 ## Map: AI, voice, server, offline copies of pages
 

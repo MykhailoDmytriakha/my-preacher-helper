@@ -7,26 +7,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, opts?: { defaultValue?: string }) => opts?.defaultValue ?? key }),
 }));
 
-// Mock useConductTimer so tests don't need real timers
-const mockTimerReturn = {
-  elapsed: 30,
-  timeLeft: null as number | null,
-  isOvertime: false,
-  isWarning: false,
-};
-
-// The verse window's text: read once, never resolved here — what is asserted is that the window opens over the block.
 jest.mock('@/utils/bibleText', () => ({ ...jest.requireActual('@/utils/bibleText'), fetchBookText: jest.fn(() => new Promise(() => undefined)) }));
-
-jest.mock('@/hooks/useConductTimer', () => ({
-  useConductTimer: jest.fn(() => mockTimerReturn),
-  formatTime: (s: number) => {
-    const abs = Math.abs(s);
-    const m = Math.floor(abs / 60).toString().padStart(2, '0');
-    const sec = (abs % 60).toString().padStart(2, '0');
-    return s < 0 ? `-${m}:${sec}` : `${m}:${sec}`;
-  },
-}));
 
 const mockTemplate: GroupBlockTemplate = {
   id: 't1', type: 'topic', title: 'Main Topic',
@@ -46,10 +27,9 @@ const defaultProps = {
   isPaused: false,
   onPause: jest.fn(),
   onResume: jest.fn(),
-  globalTimeLeft: null,
-  globalIsOvertime: false,
-  initialElapsed: 0,
-  onTimeRecorded: jest.fn(),
+  elapsed: 30,
+  meetingElapsed: 90,
+  meetingMin: null,
   onPrev: jest.fn(),
   onNext: jest.fn(),
   onPeek: jest.fn(),
@@ -59,9 +39,6 @@ const defaultProps = {
 describe('ConductBlock', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // Reset mock return value to default after tests that override it
-    const { useConductTimer } = require('@/hooks/useConductTimer');
-    (useConductTimer as jest.Mock).mockImplementation(() => mockTimerReturn);
   });
 
   describe('the meeting screen reads like the council\'s', () => {
@@ -133,21 +110,17 @@ describe('ConductBlock', () => {
   });
 
   it('shows elapsed timer label when block has no duration', () => {
-    render(<ConductBlock {...defaultProps} />);
+    render(<ConductBlock {...defaultProps} meetingMin={60} />);
     expect(screen.getByText('Elapsed')).toBeInTheDocument();
   });
 
   it('shows Remaining label when block has duration and time left', () => {
-    const { useConductTimer } = require('@/hooks/useConductTimer');
-    (useConductTimer as jest.Mock).mockReturnValue({ elapsed: 30, timeLeft: 270, isOvertime: false, isWarning: false });
-    render(<ConductBlock {...defaultProps} flowItem={{ ...mockFlowItem, durationMin: 5 }} />);
+    render(<ConductBlock {...defaultProps} elapsed={30} flowItem={{ ...mockFlowItem, durationMin: 5 }} />);
     expect(screen.getByText('Remaining')).toBeInTheDocument();
   });
 
   it('shows Overtime label when time is negative', () => {
-    const { useConductTimer } = require('@/hooks/useConductTimer');
-    (useConductTimer as jest.Mock).mockReturnValue({ elapsed: 330, timeLeft: -30, isOvertime: true, isWarning: false });
-    render(<ConductBlock {...defaultProps} flowItem={{ ...mockFlowItem, durationMin: 5 }} />);
+    render(<ConductBlock {...defaultProps} elapsed={330} flowItem={{ ...mockFlowItem, durationMin: 5 }} />);
     expect(screen.getByText('Overtime')).toBeInTheDocument();
   });
 
@@ -175,32 +148,29 @@ describe('ConductBlock', () => {
     expect(overviewButtons.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('calls onTimeRecorded + onNext when Next clicked', () => {
+  it('calls onNext when Next clicked', () => {
     render(<ConductBlock {...defaultProps} index={0} total={3} />);
     fireEvent.click(screen.getByText(/Next/));
-    expect(defaultProps.onTimeRecorded).toHaveBeenCalledWith('f1', 30);
     expect(defaultProps.onNext).toHaveBeenCalledTimes(1);
   });
 
-  it('calls onTimeRecorded + onCompleteAll when Overview → clicked on last block', () => {
+  it('calls onCompleteAll when Overview → clicked on last block', () => {
     render(<ConductBlock {...defaultProps} index={2} total={3} />);
     // Find the "Overview →" button in the footer (not the header ≡ button)
     const buttons = screen.getAllByRole('button');
     const overviewArrowBtn = buttons.find(b => b.textContent?.includes('Overview') && b.textContent?.includes('→'));
     expect(overviewArrowBtn).toBeTruthy();
     fireEvent.click(overviewArrowBtn!);
-    expect(defaultProps.onTimeRecorded).toHaveBeenCalledWith('f1', 30);
     expect(defaultProps.onCompleteAll).toHaveBeenCalledTimes(1);
   });
 
-  it('calls onTimeRecorded + onPeek when ≡ Overview button clicked', () => {
+  it('calls onPeek when ≡ Overview button clicked', () => {
     render(<ConductBlock {...defaultProps} index={0} total={3} />);
     // Header Overview button (no arrow, has the bars icon)
     const buttons = screen.getAllByRole('button');
     const peekBtn = buttons.find(b => b.textContent?.trim().startsWith('Overview') && !b.textContent?.includes('→'));
     expect(peekBtn).toBeTruthy();
     fireEvent.click(peekBtn!);
-    expect(defaultProps.onTimeRecorded).toHaveBeenCalledWith('f1', 30);
     expect(defaultProps.onPeek).toHaveBeenCalledTimes(1);
   });
 
@@ -220,14 +190,13 @@ describe('ConductBlock', () => {
     expect(defaultProps.onPause).toHaveBeenCalledTimes(1);
   });
 
-  it('shows global timer when globalTimeLeft is provided', () => {
-    render(<ConductBlock {...defaultProps} globalTimeLeft={300} globalIsOvertime={false} />);
-    expect(screen.getByText(/⏱/)).toBeInTheDocument();
-  });
-
-  it('does not show global timer when globalTimeLeft is null', () => {
-    render(<ConductBlock {...defaultProps} globalTimeLeft={null} />);
-    expect(screen.queryByText(/⏱/)).not.toBeInTheDocument();
+  it('shows the whole meeting beside the block, planned or not', () => {
+    const { rerender } = render(<ConductBlock {...defaultProps} />);
+    expect(screen.getByTestId('block-clock')).toHaveTextContent('00:30');
+    expect(screen.getByTestId('meeting-clock')).toHaveTextContent('01:30');
+    rerender(<ConductBlock {...defaultProps} meetingMin={1} />);
+    expect(screen.getByText(/of .*min/)).toBeInTheDocument();
+    expect(screen.getByTestId('meeting-clock')).toHaveClass('text-red-600');
   });
 
   it('shows notes accordion toggle when instanceNotes present', () => {

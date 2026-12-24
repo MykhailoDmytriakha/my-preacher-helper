@@ -11,7 +11,6 @@ jest.mock('next/navigation', () => ({ useParams: () => mockRouteParams, useRoute
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' } }) }));
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
-jest.mock('@/hooks/useConductTimer', () => ({ useConductTimer: () => ({ timeLeft: null, isOvertime: false }) }));
 jest.mock('@/components/groups/conduct/ConductBlock', () => ({ __esModule: true, default: ({ flowItem }: { flowItem: { durationMin: number } }) => <div><span>Conducting now</span><span>Duration: {flowItem.durationMin}</span></div> }));
 jest.mock('@/components/groups/conduct/ConductOverview', () => ({ __esModule: true, default: () => <div>Overview</div> }));
 
