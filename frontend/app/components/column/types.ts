@@ -70,6 +70,8 @@ export interface ColumnProps {
   onSwitchPage?: (sectionId?: string) => void;
   onNavigateToSection?: (sectionId: ColumnSectionId) => void;
   planData?: PlanData;
+  /** Whether THIS section has a plan written; `planData` answers for the whole sermon. */
+  hasPlan?: boolean;
 }
 
 export interface OpenPointEditorArgs {

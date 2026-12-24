@@ -56,3 +56,25 @@ it('projects rich plan text in TXT while retaining the authored Markdown export'
   expect(renderPlanExport(sermon, { ...options, format: 'plain' }, labels)).toContain('Read underlined and **literal**.');
   expect(renderPlanExport(sermon, { ...options, format: 'markdown' }, labels)).toContain(body);
 });
+
+it('renders the plan of one section, and no document when that section has none', () => {
+  // The points are printed by the assembly, so a section with points and no text must be asked by what is written.
+  const sermon = exportSermon({
+    outline: {
+      introduction: [{ id: 'p1', text: 'First point' }],
+      main: [{ id: 'p2', text: 'Second point' }],
+      conclusion: [{ id: 'p3', text: 'Third point' }],
+    },
+    planText: { p1: 'Opening words', p2: 'Middle words' },
+  } as never);
+  const options = { includeTags: false, includeMetadata: true };
+
+  for (const format of ['plain', 'markdown'] as const) {
+    const text = renderPlanExport(sermon, { ...options, format }, labels, 'main');
+    expect(text).toContain('Test sermon');
+    expect(text).toContain('Middle words');
+    expect(text).not.toContain('Opening words');
+    expect(text).not.toContain('Third point');
+    expect(renderPlanExport(sermon, { ...options, format }, labels, 'conclusion')).toBe('');
+  }
+});

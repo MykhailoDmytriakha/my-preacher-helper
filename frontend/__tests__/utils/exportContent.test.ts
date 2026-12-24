@@ -89,3 +89,11 @@ it('retains legacy absent tags and dates without dropping their text', async () 
   const result = await getExportContent(sermon);
   thoughts.forEach(thought => expect(result).toContain(thought.text));
 });
+
+it('exports the plan of the focused column only, and says so when that column has none', async () => {
+  const sermon = exportSermon({ plan: { introduction: { outline: 'Saved intro' }, main: { outline: 'Saved main' }, conclusion: { outline: '' } } });
+  const main = await getExportContent(sermon, 'main', { type: 'plan' });
+  expect(main).toContain('Saved main');
+  expect(main).not.toContain('Saved intro');
+  expect(await getExportContent(sermon, 'conclusion', { type: 'plan' })).toBe('export.noPlanAvailable');
+});

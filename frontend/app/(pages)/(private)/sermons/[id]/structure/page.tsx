@@ -39,6 +39,7 @@ import { findPointSection, outlinePointText } from '@/utils/outlineDnd';
 import { canMoveOutlinePoint, canMoveOutlineSketch, lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import { PAGE_SIDE } from '@/utils/phoneWidth';
+import { writtenSections } from '@/utils/planText';
 import { readPlanText } from '@/utils/planTextStorage';
 import { awaitWriteOperation, type WriteOperation } from "@/utils/recoverableWrite";
 import { captureOutlineSketchLanding, resolveOutlineSketchLanding, scratchMoveKey, type ScratchMoveReceipt } from '@/utils/scratchMoveUndo';
@@ -547,21 +548,23 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     }
   }, [allowedTags, structureWriter, handlePlacementCaptured, containersRef, sermon, t, setContainers, setSermon]);
 
-  const getExportContentForFocusedColumn = async (format: 'plain' | 'markdown', options?: { includeTags?: boolean }) => {
+  const getExportContentForFocusedColumn = async (format: 'plain' | 'markdown', options?: { includeTags?: boolean; type?: 'thoughts' | 'plan' }) => {
     if (!focusedColumn || !sermon) {
       return '';
     }
 
-    // Pass format and includeTags parameters to getExportContent
     return getExportContent(sermon, focusedColumn, {
       format,
-      includeTags: options?.includeTags
+      includeTags: options?.includeTags,
+      type: options?.type,
     });
   };
 
   const planData = useMemo(() => {
     return getSermonPlanData(sermon);
   }, [sermon]);
+  // The export of a column offers the plan only where that column has one written.
+  const sectionsWithPlan = useMemo(() => writtenSections(sermon), [sermon]);
 
   const handleRemoveFromStructure = async (itemId: string, containerId: string) => {
     if (!sermon || containerId !== 'ambiguous') {
@@ -1146,6 +1149,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onPointRecordingChange={reportPointRecording}
                 onPointRecordingFailure={reportPointRecordingFailure}
                 planData={planData}
+                hasPlan={sectionsWithPlan.introduction}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
                 onMovePoint={showMoveCommands ? openMovePoint : undefined}
                 onMoveSubPoint={showMoveCommands ? openMoveSubPoint : undefined}
@@ -1194,6 +1198,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onPointRecordingChange={reportPointRecording}
                 onPointRecordingFailure={reportPointRecordingFailure}
                 planData={planData}
+                hasPlan={sectionsWithPlan.main}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
                 onMovePoint={showMoveCommands ? openMovePoint : undefined}
                 onMoveSubPoint={showMoveCommands ? openMoveSubPoint : undefined}
@@ -1240,6 +1245,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onPointRecordingChange={reportPointRecording}
                 onPointRecordingFailure={reportPointRecordingFailure}
                 planData={planData}
+                hasPlan={sectionsWithPlan.conclusion}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
                 onMovePoint={showMoveCommands ? openMovePoint : undefined}
                 onMoveSubPoint={showMoveCommands ? openMoveSubPoint : undefined}
