@@ -1831,7 +1831,9 @@
       "quality": "Quality",
       "cost": "Cost",
       "paidLocked": "🔒 paid",
-      "freeHint": "The free plan uses the default model. The other models unlock on a paid plan.",
+      "freeHint": "On the free plan the app picks the model. Choosing one yourself unlocks on a paid plan.",
+      "standInPaid": "If a model does not answer, another one steps in for text work and speech transcription. Voice output has no stand-in.",
+      "standInFree": "If a model does not answer, another one steps in for text work. Speech transcription and voice output have no stand-in.",
       "providers": {
         "openai": "OpenAI",
         "openrouter": "OpenRouter",

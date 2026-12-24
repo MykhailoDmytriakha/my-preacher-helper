@@ -125,7 +125,7 @@ describe('structuredOutput client', () => {
     mockIsUsageAdmitted.mockReturnValue(false);
     mockGetAiModelDefaults.mockResolvedValue({
       transcription: { providerId: 'openai', modelId: 'gpt-4o-transcribe' },
-      text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+      text: { providerId: 'gemini', modelId: 'gemini-3.5-flash-lite' },
       tts: { providerId: 'gemini', modelId: 'gemini-3.1-flash-tts' },
     });
   });
@@ -382,7 +382,7 @@ describe('structuredOutput client', () => {
       reconcileTextReceipts: true,
     });
     expect(geminiParseMock).toHaveBeenCalledTimes(1);
-    expect(geminiParseMock).toHaveBeenCalledWith(expect.objectContaining({ model: 'gemini-3.1-flash-lite-preview' }));
+    expect(geminiParseMock).toHaveBeenCalledWith(expect.objectContaining({ model: 'gemini-3.5-flash-lite' }));
     expect(mockAssertAiUsageAvailable).toHaveBeenCalledTimes(1);
     expect(mockConsumeAiUsage).toHaveBeenCalledWith('free-user', expect.any(Date));
   });
@@ -429,24 +429,39 @@ describe('structuredOutput client', () => {
   });
 
   // 2026-12-20: the default's free day was spent; the other providers answered later than a route may wait.
-  it('a default model whose day is spent is answered for by its free neighbour, and no other provider is asked', async () => {
-    mockGetUserEntitlementServerSide.mockResolvedValueOnce({ paidTier: 'tier1' });
+  it.each([
+    ['free', 429], ['free', 503], ['tier1', 429], ['tier1', 503],
+  ])('for a %s person a default that answers %s is stood in for by its neighbour, and one call is counted', async (paidTier, status) => {
+    mockGetUserEntitlementServerSide.mockResolvedValueOnce({ paidTier });
     geminiParseMock
-      .mockRejectedValueOnce({ status: 429 })
+      .mockRejectedValueOnce({ status })
       .mockResolvedValueOnce({ choices: [{ message: { parsed: { answer: 'neighbour' } } }], usage: undefined });
 
     const mod = await import('@/api/clients/structuredOutput');
-    const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, { formatName: 'test-format', userId: 'paid-user' });
+    const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, { formatName: 'test-format', userId: 'user-1' });
 
     expect(result.data).toEqual({ answer: 'neighbour' });
-    expect(geminiParseMock.mock.calls.map(([request]) => (request as { model: string }).model)).toEqual(['gemini-3.1-flash-lite-preview', 'gemini-3.5-flash-lite']);
+    expect(geminiParseMock.mock.calls.map(([request]) => (request as { model: string }).model)).toEqual(['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
     expect(openRouterParseMock).not.toHaveBeenCalled();
+    expect(mockConsumeAiUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks a free person no paid model when both free ones refuse, and counts nothing', async () => {
+    geminiParseMock.mockRejectedValue({ status: 503 });
+
+    const mod = await import('@/api/clients/structuredOutput');
+    const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, { formatName: 'test-format', userId: 'free-user' });
+
+    expect(result.success).toBe(false);
+    expect(geminiParseMock).toHaveBeenCalledTimes(2);
+    expect(openRouterParseMock).not.toHaveBeenCalled();
+    expect(mockConsumeAiUsage).not.toHaveBeenCalled();
   });
 
   it('crosses providers after a try-next-target failure', async () => {
     mockGetUserEntitlementServerSide.mockResolvedValueOnce({
       paidTier: 'tier1',
-      preferredText: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+      preferredText: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' },
     });
     geminiParseMock
       .mockRejectedValueOnce({ status: 429, code: 'insufficient_quota' })
@@ -477,12 +492,11 @@ describe('structuredOutput client', () => {
       paidTier: 'tier3',
       preferredText: { providerId: 'openrouter', modelId: 'qwen/qwen3.7-plus' },
     });
-    openRouterParseMock
-      .mockRejectedValueOnce({ status: 429, code: 'rate_limit_exceeded' })
-      .mockResolvedValueOnce({
-        choices: [{ message: { parsed: { answer: 'fallback' } } }],
-        usage: undefined,
-      });
+    openRouterParseMock.mockRejectedValueOnce({ status: 429, code: 'rate_limit_exceeded' });
+    geminiParseMock.mockResolvedValueOnce({
+      choices: [{ message: { parsed: { answer: 'fallback' } } }],
+      usage: undefined,
+    });
 
     const mod = await import('@/api/clients/structuredOutput');
     const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, {
@@ -496,12 +510,13 @@ describe('structuredOutput client', () => {
       refusal: null,
       error: null,
     });
-    expect(openRouterParseMock).toHaveBeenCalledTimes(2);
-    expect(openRouterParseMock).toHaveBeenNthCalledWith(1, expect.objectContaining({ model: 'qwen/qwen3.7-plus' }));
-    expect(openRouterParseMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ model: 'deepseek/deepseek-v4-pro' }));
+    expect(openRouterParseMock).toHaveBeenCalledTimes(1);
+    expect(openRouterParseMock).toHaveBeenCalledWith(expect.objectContaining({ model: 'qwen/qwen3.7-plus' }));
+    expect(geminiParseMock).toHaveBeenCalledTimes(1);
+    expect(geminiParseMock).toHaveBeenCalledWith(expect.objectContaining({ model: 'gemini-3.5-flash-lite' }));
     expect(emitStructuredTelemetryEvent).toHaveBeenCalledWith(expect.objectContaining({
-      provider: 'OPENROUTER',
-      model: 'deepseek/deepseek-v4-pro',
+      provider: 'GEMINI',
+      model: 'gemini-3.5-flash-lite',
       status: 'success',
     }));
   });
@@ -524,12 +539,11 @@ describe('structuredOutput client', () => {
       });
     });
     afterEach(() => now.mockRestore());
-    const timeoutOf = (call: number) => (openRouterParseMock.mock.calls[call][1] as { timeout: number }).timeout;
+    const timeoutOf = (request: jest.Mock) => (request.mock.calls[0][1] as { timeout: number }).timeout;
 
     it('gives the next model only what is left of the deadline', async () => {
-      openRouterParseMock
-        .mockImplementationOnce(async () => { clock += 10_000; throw { status: 429, code: 'rate_limit_exceeded' }; })
-        .mockResolvedValueOnce(answer);
+      openRouterParseMock.mockImplementationOnce(async () => { clock += 10_000; throw { status: 429, code: 'rate_limit_exceeded' }; });
+      geminiParseMock.mockResolvedValueOnce(answer);
 
       const mod = await import('@/api/clients/structuredOutput');
       const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, {
@@ -539,16 +553,15 @@ describe('structuredOutput client', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(openRouterParseMock).toHaveBeenCalledTimes(2);
-      expect(Number.isInteger(timeoutOf(1))).toBe(true);
-      expect(timeoutOf(1)).toBeLessThanOrEqual(35_000);
-      expect(timeoutOf(1)).toBeGreaterThan(30_000);
+      expect(geminiParseMock).toHaveBeenCalledTimes(1);
+      expect(Number.isInteger(timeoutOf(geminiParseMock))).toBe(true);
+      expect(timeoutOf(geminiParseMock)).toBeLessThanOrEqual(35_000);
+      expect(timeoutOf(geminiParseMock)).toBeGreaterThan(30_000);
     });
 
     it('still asks the next model with a few seconds left, within them', async () => {
-      openRouterParseMock
-        .mockImplementationOnce(async () => { clock += 37_000; throw { status: 429, code: 'rate_limit_exceeded' }; })
-        .mockResolvedValueOnce(answer);
+      openRouterParseMock.mockImplementationOnce(async () => { clock += 37_000; throw { status: 429, code: 'rate_limit_exceeded' }; });
+      geminiParseMock.mockResolvedValueOnce(answer);
 
       const mod = await import('@/api/clients/structuredOutput');
       const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, {
@@ -558,13 +571,12 @@ describe('structuredOutput client', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(timeoutOf(1)).toBeLessThanOrEqual(8_000);
+      expect(timeoutOf(geminiParseMock)).toBeLessThanOrEqual(8_000);
     });
 
     it('asks no other model when no real time is left, and says it timed out', async () => {
-      openRouterParseMock
-        .mockImplementationOnce(async () => { clock += 44_500; throw { status: 429, code: 'rate_limit_exceeded' }; })
-        .mockResolvedValueOnce(answer);
+      openRouterParseMock.mockImplementationOnce(async () => { clock += 44_500; throw { status: 429, code: 'rate_limit_exceeded' }; });
+      geminiParseMock.mockResolvedValueOnce(answer);
 
       const mod = await import('@/api/clients/structuredOutput');
       const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, {
@@ -575,6 +587,7 @@ describe('structuredOutput client', () => {
 
       expect(result.success).toBe(false);
       expect(openRouterParseMock).toHaveBeenCalledTimes(1);
+      expect(geminiParseMock).not.toHaveBeenCalled();
       expect(String(result.error?.message)).toMatch(/timed out/);
     });
 
@@ -763,8 +776,8 @@ describe('structuredOutput client', () => {
         requestOptions: { timeout: 45_000, maxRetries: 0 },
       });
 
-      expect(timeoutOf(0)).toBeLessThanOrEqual(15_000);
-      expect(timeoutOf(0)).toBeGreaterThan(10_000);
+      expect(timeoutOf(openRouterParseMock)).toBeLessThanOrEqual(15_000);
+      expect(timeoutOf(openRouterParseMock)).toBeGreaterThan(10_000);
     });
   });
 
@@ -772,8 +785,8 @@ describe('structuredOutput client', () => {
     const hiccup = { status: 503, message: 'Service Unavailable' };
     const answer = { choices: [{ message: { parsed: { answer: 'second try' } } }], usage: undefined };
 
-    it('retries the same model once for a caller that took retries over from the SDK', async () => {
-      geminiParseMock.mockRejectedValueOnce(hiccup).mockResolvedValueOnce(answer);
+    it('retries the last model of the chain once for a caller that took retries over from the SDK', async () => {
+      geminiParseMock.mockRejectedValueOnce(hiccup).mockRejectedValueOnce(hiccup).mockResolvedValueOnce(answer);
 
       const mod = await import('@/api/clients/structuredOutput');
       const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, {
@@ -783,10 +796,10 @@ describe('structuredOutput client', () => {
       });
 
       expect(result).toEqual({ success: true, data: { answer: 'second try' }, refusal: null, error: null });
-      expect(geminiParseMock).toHaveBeenCalledTimes(2);
-      expect(geminiParseMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ model: 'gemini-3.1-flash-lite-preview' }), expect.anything());
+      expect(geminiParseMock).toHaveBeenCalledTimes(3);
+      expect(geminiParseMock).toHaveBeenNthCalledWith(3, expect.objectContaining({ model: 'gemini-3.1-flash-lite' }), expect.anything());
       // The retry lives inside the caller's own deadline, never on top of it.
-      const retryOptions = geminiParseMock.mock.calls[1][1] as { timeout: number; maxRetries: number };
+      const retryOptions = geminiParseMock.mock.calls[2][1] as { timeout: number; maxRetries: number };
       expect(retryOptions.maxRetries).toBe(0);
       // The SDK refuses a fractional timeout and the retry would never leave.
       expect(Number.isInteger(retryOptions.timeout)).toBe(true);
@@ -795,7 +808,7 @@ describe('structuredOutput client', () => {
     });
 
     it('adds no retry of its own where the SDK already retried', async () => {
-      geminiParseMock.mockRejectedValueOnce(hiccup).mockResolvedValueOnce(answer);
+      geminiParseMock.mockRejectedValueOnce(hiccup).mockRejectedValueOnce(hiccup).mockResolvedValueOnce(answer);
 
       const mod = await import('@/api/clients/structuredOutput');
       const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, {
@@ -804,11 +817,11 @@ describe('structuredOutput client', () => {
       });
 
       expect(result.success).toBe(false);
-      expect(geminiParseMock).toHaveBeenCalledTimes(1);
+      expect(geminiParseMock).toHaveBeenCalledTimes(2);
     });
 
     it('checks the deadline again after the pause, not only before it', async () => {
-      geminiParseMock.mockRejectedValueOnce(hiccup).mockResolvedValueOnce(answer);
+      geminiParseMock.mockRejectedValueOnce(hiccup).mockRejectedValueOnce(hiccup).mockResolvedValueOnce(answer);
       let clock = 0;
       const now = jest.spyOn(performance, 'now').mockImplementation(() => clock);
       const realSetTimeout = global.setTimeout;
@@ -827,11 +840,11 @@ describe('structuredOutput client', () => {
       now.mockRestore();
       pause.mockRestore();
       expect(result.success).toBe(false);
-      expect(geminiParseMock).toHaveBeenCalledTimes(1);
+      expect(geminiParseMock).toHaveBeenCalledTimes(2);
     });
 
     it('does not retry when too little of the caller\'s deadline is left', async () => {
-      geminiParseMock.mockRejectedValueOnce(hiccup).mockResolvedValueOnce(answer);
+      geminiParseMock.mockRejectedValueOnce(hiccup).mockRejectedValueOnce(hiccup).mockResolvedValueOnce(answer);
 
       const mod = await import('@/api/clients/structuredOutput');
       const result = await mod.callWithStructuredOutput('System prompt', 'User prompt', schema, {
@@ -841,7 +854,7 @@ describe('structuredOutput client', () => {
       });
 
       expect(result.success).toBe(false);
-      expect(geminiParseMock).toHaveBeenCalledTimes(1);
+      expect(geminiParseMock).toHaveBeenCalledTimes(2);
     });
   });
 

@@ -37,6 +37,16 @@ describe('aiModelDefaults.server', () => {
     expect(mockDoc).toHaveBeenCalledWith('aiModelDefaults');
   });
 
+  it('reads a default saved under the old name of a renamed model as that model', async () => {
+    mockGet.mockResolvedValue({
+      exists: true,
+      data: () => ({ text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' } }),
+    });
+
+    const renamed = { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' };
+    await expect(getAiModelDefaultsState()).resolves.toMatchObject({ stored: { text: renamed }, effective: { text: renamed } });
+  });
+
   it('returns valid stored defaults and falls back for missing or invalid functions', async () => {
     mockGet.mockResolvedValue({
       exists: true,

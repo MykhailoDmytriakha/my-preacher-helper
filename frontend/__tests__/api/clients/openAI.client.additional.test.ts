@@ -144,7 +144,7 @@ describe('openAI.client additional coverage', () => {
       paidTier: 'free',
     });
     jest.requireMock('@/services/aiModelDefaults.server').getAiModelDefaults.mockResolvedValue({
-      text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+      text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' },
       transcription: { providerId: 'openai', modelId: 'gpt-4o-transcribe' },
       tts: { providerId: 'gemini', modelId: 'gemini-3.1-flash-tts' },
     });
@@ -205,7 +205,7 @@ describe('openAI.client additional coverage', () => {
         paidTier: 'tier1',
       });
       jest.requireMock('@/services/aiModelDefaults.server').getAiModelDefaults.mockResolvedValue({
-        text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+        text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' },
         transcription: { providerId: 'openai', modelId: 'gpt-4o-mini-transcribe' },
         tts: { providerId: 'gemini', modelId: 'gemini-3.1-flash-tts' },
       });
@@ -254,7 +254,7 @@ describe('openAI.client additional coverage', () => {
         paidTier: 'free',
       });
       jest.requireMock('@/services/aiModelDefaults.server').getAiModelDefaults.mockResolvedValue({
-        text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+        text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' },
         transcription: { providerId: 'openai', modelId: 'gpt-4o-mini-transcribe' },
         tts: { providerId: 'gemini', modelId: 'gemini-3.1-flash-tts' },
       });

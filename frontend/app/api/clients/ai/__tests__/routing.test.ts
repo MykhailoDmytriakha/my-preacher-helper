@@ -53,6 +53,13 @@ describe('resolveStructuredTargets', () => {
 
     expect(resolveStructuredTargets({ workload: 'structured.speechOptimization' })).toEqual([expected]);
   });
+
+  it('asks a renamed model by its present name when the environment still holds the old one', () => {
+    process.env.AI_MODEL_TO_USE = 'GEMINI';
+    process.env.GEMINI_MODEL = 'gemini-3.1-flash-lite-preview';
+    expect(resolveStructuredTargets({ workload: 'structured.default' }))
+      .toEqual([{ providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' }]);
+  });
 });
 
 describe('ProviderAdapter.classifyError', () => {

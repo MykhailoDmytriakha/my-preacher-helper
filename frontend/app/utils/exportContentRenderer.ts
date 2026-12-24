@@ -1,9 +1,10 @@
 import { planMarkdownToPlainText } from '@/utils/planHierarchy';
-import { hasWrittenPlan, renderPlanForReading, renderPlanFromSermon } from '@/utils/planText';
+import { renderPlanForReading, renderPlanFromSermon, writtenSections } from '@/utils/planText';
 import { buildSubPointRenderableEntries } from '@/utils/subPoints';
 
 import type { Sermon, Thought } from '@/models/models';
 import type { ExportBlock, ExportSection } from '@/utils/exportContentModel';
+import type { VisualSectionKey } from '@/utils/sermonVisualOrder';
 
 export type ExportFormat = 'plain' | 'markdown';
 export interface ExportTextOptions { format: ExportFormat; includeMetadata: boolean; includeTags: boolean }
@@ -98,15 +99,19 @@ export function renderThoughtExport(sermon: Sermon, sections: ExportSection[], o
  * longer stored: it is built from the structure and the per-node text when someone reads it.
  * For every sermon kept in the current shape this returned an empty string, so even with the
  * export button enabled the file would have come out with a header and nothing under it.
+ *
+ * `focused` keeps one section, as the thoughts export does for a column opened to the whole screen.
  */
-export function renderPlanExport(sermon: Sermon, options: ExportTextOptions, labels: ExportLabels): string {
-  // No plan at all still means no document, header included: assembly always returns three
-  // strings, so without this a plan-less sermon exported a title page with nothing under it.
-  if (!hasWrittenPlan(sermon)) return '';
+export function renderPlanExport(sermon: Sermon, options: ExportTextOptions, labels: ExportLabels, focused?: VisualSectionKey): string {
+  const sections = (['introduction', 'main', 'conclusion'] as const).filter(key => !focused || key === focused);
+  // No plan in what is exported still means no document, header included: assembly always returns
+  // three strings, so without this a plan-less sermon exported a title page with nothing under it.
+  const written = writtenSections(sermon);
+  if (!sections.some(key => written[key])) return '';
   const markdown = options.format === 'markdown';
   const plan = markdown ? renderPlanFromSermon(sermon) : renderPlanForReading(sermon);
   let content = renderHeader(sermon, options, labels);
-  for (const key of ['introduction', 'main', 'conclusion'] as const) {
+  for (const key of sections) {
     const outline = plan[key];
     if (!outline?.trim()) continue;
     content += markdown ? `## ${labels[key]}\n\n${outline}\n\n---\n\n` : `${labels[key]}:\n\n${planMarkdownToPlainText(outline)}\n\n---------------------\n\n`;

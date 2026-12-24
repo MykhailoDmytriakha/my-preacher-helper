@@ -130,6 +130,23 @@ describe('getUserEntitlementServerSide', () => {
     expect(mockGet).toHaveBeenCalledTimes(1);
   });
 
+  it('reads a choice saved under the old name of a renamed model as that model, in both fields', async () => {
+    mockGet.mockResolvedValue({
+      exists: true,
+      data: () => ({
+        preferredProviderId: 'gemini',
+        preferredModelId: 'gemini-3.1-flash-lite-preview',
+        preferredText: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+      }),
+    });
+
+    await expect(getUserEntitlementServerSide('user-1', { includeTextPreference: true })).resolves.toMatchObject({
+      preferredProviderId: 'gemini',
+      preferredModelId: 'gemini-3.1-flash-lite',
+      preferredText: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' },
+    });
+  });
+
   it('normalizes all three per-function preferences only for the server model read', async () => {
     mockGet.mockResolvedValue({
       exists: true,

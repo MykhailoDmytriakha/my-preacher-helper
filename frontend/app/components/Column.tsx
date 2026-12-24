@@ -116,6 +116,7 @@ export default function Column({
   onPointRecordingChange,
   onPointRecordingFailure,
   planData,
+  hasPlan,
   onOutlinePointDeleted,
   onMovePoint,
   onMoveSubPoint,
@@ -527,6 +528,7 @@ export default function Column({
               className="inline-flex"
               orientation="horizontal"
               planData={planData}
+              hasPlan={hasPlan}
               focusedSection={isFocusMode ? id : undefined}
               sermonTitle={planData?.sermonTitle ?? title}
             />

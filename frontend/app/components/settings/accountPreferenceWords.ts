@@ -1,3 +1,5 @@
+import { withCurrentModelName } from '@/api/clients/ai/functionCatalog';
+
 import type { AccountPreferenceField, PreferenceValue } from '@/data-engine/accountPreference';
 
 export const accountPreferenceLabels: Record<AccountPreferenceField, string> = {
@@ -35,6 +37,6 @@ export function accountPreferenceWords(field: AccountPreferenceField, value: Pre
   if (typeof value === 'number') return String(value);
   if (field === 'reading.crossReferences.othersAsVerses') return t(value ? 'settings.bible.crossRefs.othersVerses' : 'settings.bible.crossRefs.othersAddresses');
   if (field === 'reading.analysisHelp.short') return t(value ? 'settings.preferenceHistory.shortHelp' : 'settings.preferenceHistory.fullHelp');
-  if (typeof value === 'object') return `${t(`settings.modelSelector.providers.${value.providerId}`)} · ${value.modelId}`;
+  if (typeof value === 'object') return `${t(`settings.modelSelector.providers.${value.providerId}`)} · ${withCurrentModelName(value).modelId}`;
   return t(value ? 'settings.preferenceHistory.on' : 'settings.preferenceHistory.off');
 }

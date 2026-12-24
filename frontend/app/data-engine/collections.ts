@@ -444,7 +444,7 @@ export class CollectionReader {
       await this.load(entry, generation, !reuseOpeningCache);
       this.assertCurrent(entry, generation);
       if (this.cannotReadNow(entry)) return { state: copy(entry.state), fromServer: false };
-      entry.state = { ...entry.state, checking: true, freshness: entry.state.snapshots.length ? 'cache' : 'unknown', error: null, errorCode: undefined };
+      entry.state = { ...entry.state, checking: true, freshness: entry.state.snapshots.length || entry.state.complete ? 'cache' : 'unknown', error: null, errorCode: undefined };
       this.emit(entry);
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {

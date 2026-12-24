@@ -5,6 +5,7 @@ import { requireAdminEmail } from '@/api/admin/adminAuth';
 import {
   aiFunctionIds,
   isFunctionCatalogTarget,
+  withCurrentModelName,
 } from '@/api/clients/ai/functionCatalog';
 import { providerIds } from '@/api/clients/ai/providerId';
 import { adminDb } from '@/config/firebaseAdminConfig';
@@ -19,10 +20,11 @@ const NO_STORE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, max-age=0, must-revalidate',
 };
 
+// An admin page opened before a model was renamed sends the old name with everything else it saves.
 const targetSchema = z.object({
   providerId: z.enum(providerIds),
   modelId: z.string().min(1),
-}).strict();
+}).strict().transform(withCurrentModelName);
 
 // Each function default is optional in a patch, but every persisted target feeds
 // both entitlement display and the matching text/transcription/TTS execution path.

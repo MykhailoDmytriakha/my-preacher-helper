@@ -25,10 +25,10 @@ describe('functionCatalog defaults', () => {
     expect(getFunctionCatalog('tts').every((entry) => entry.priceLabel.includes('est.'))).toBe(true);
   });
 
-  it('matches current production text and transcription models', () => {
+  it('answers with 3.5 Flash Lite and gpt-4o-transcribe unless something else is chosen', () => {
     expect(getFunctionDefault('text')).toMatchObject({
       providerId: 'gemini',
-      modelId: 'gemini-3.1-flash-lite-preview',
+      modelId: 'gemini-3.5-flash-lite',
     });
     expect(getFunctionDefault('transcription')).toMatchObject({
       providerId: 'openai',

@@ -63,7 +63,7 @@ describe('Admin Page', () => {
     stored: {},
     effective: {
       transcription: { providerId: 'openai', modelId: 'gpt-4o-transcribe' },
-      text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+      text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' },
       tts: { providerId: 'gemini', modelId: 'gemini-3.1-flash-tts' },
     },
   };
@@ -374,6 +374,20 @@ describe('Admin Page', () => {
     expect(screen.getByLabelText('admin.modelDefaults.functions.text: admin.modelDefaults.provider')).toBeDisabled();
   });
 
+  it('reads defaults kept under a model\'s old name as the same model', async () => {
+    fetchMock.mockResponses(
+      [JSON.stringify({ admin: true }), { status: 200 }],
+      [JSON.stringify({ users }), { status: 200 }],
+      [JSON.stringify({ stored: {}, effective: {
+        ...modelDefaults.effective, text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+      } }), { status: 200 }]
+    );
+    render(<AdminPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'admin.modelDefaults.nav.modelDefaults' }));
+    expect(await screen.findByLabelText('admin.modelDefaults.functions.text: admin.modelDefaults.model')).toHaveValue('gemini-3.1-flash-lite');
+  });
+
   it('renders aligned provider-to-model sections with prices inside model options', async () => {
     mockAuthorizedList();
     render(<AdminPage />);
@@ -395,9 +409,9 @@ describe('Admin Page', () => {
       expect(grid).toHaveClass('md:grid-cols-[minmax(10rem,0.7fr)_minmax(0,1.3fr)]');
     });
     expect(textProvider).toHaveValue('gemini');
-    expect(textModel).toHaveValue('gemini-3.1-flash-lite-preview');
+    expect(textModel).toHaveValue('gemini-3.1-flash-lite');
     expect(within(textModel).getByRole('option', { selected: true })).toHaveTextContent(
-      'gemini-3.1-flash-lite-preview — $0.25 in / $1.50 out / 1M tok'
+      'gemini-3.1-flash-lite — $0.25 in / $1.50 out / 1M tok'
     );
     expect(screen.queryByText('admin.modelDefaults.price')).not.toBeInTheDocument();
     expect(screen.queryByTestId(/^admin-model-price-/)).not.toBeInTheDocument();

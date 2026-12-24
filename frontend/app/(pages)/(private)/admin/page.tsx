@@ -8,6 +8,7 @@ import {
   getFunctionCatalog,
   getFunctionDefault,
   isFunctionCatalogTarget,
+  withCurrentModelName,
 } from '@/api/clients/ai/functionCatalog';
 import LanguageInitializer from '@/components/navigation/LanguageInitializer';
 import { Chip } from '@/components/ui/Chip';
@@ -205,26 +206,26 @@ const parseAdminUsersResponse = (value: unknown): AdminUsersResponse | null => {
   };
 };
 
-const isModelTarget = (fn: AiFunctionId, value: unknown): value is FunctionModelTarget =>
-  isRecord(value)
-  && typeof value.providerId === 'string'
-  && typeof value.modelId === 'string'
-  && isFunctionCatalogTarget(fn, {
+/** A model of the catalog; an answer kept on this device may still carry a model's old name. */
+const readModelTarget = (fn: AiFunctionId, value: unknown): FunctionModelTarget | null => {
+  if (!isRecord(value) || typeof value.providerId !== 'string' || typeof value.modelId !== 'string') return null;
+  const target = withCurrentModelName({
     providerId: value.providerId as FunctionModelTarget['providerId'],
     modelId: value.modelId,
   });
+  return isFunctionCatalogTarget(fn, target) ? target : null;
+};
 
 const parseAdminModelDefaultsResponse = (value: unknown): AdminModelDefaultsResponse | null => {
   if (!isRecord(value) || !isRecord(value.effective) || !isRecord(value.stored)) return null;
-  const effective = value.effective;
-  const storedValue = value.stored;
-  if (!aiFunctionIds.every((fn) => isModelTarget(fn, effective[fn]))) return null;
-
   const stored: Partial<AiModelDefaults> = {};
+  const effective: Partial<AiModelDefaults> = {};
   for (const fn of aiFunctionIds) {
-    const target = storedValue[fn];
-    if (target !== undefined && !isModelTarget(fn, target)) return null;
-    if (isModelTarget(fn, target)) stored[fn] = target;
+    const effectiveTarget = readModelTarget(fn, value.effective[fn]);
+    const storedTarget = readModelTarget(fn, value.stored[fn]);
+    if (!effectiveTarget || (value.stored[fn] !== undefined && !storedTarget)) return null;
+    effective[fn] = effectiveTarget;
+    if (storedTarget) stored[fn] = storedTarget;
   }
 
   return { stored, effective: effective as AiModelDefaults };

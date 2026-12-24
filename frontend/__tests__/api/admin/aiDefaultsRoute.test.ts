@@ -31,7 +31,7 @@ const mockVerifyIdToken = adminAuth.verifyIdToken as jest.Mock;
 
 const effective = {
   transcription: { providerId: 'openai', modelId: 'gpt-4o-transcribe' },
-  text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+  text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' },
   tts: { providerId: 'gemini', modelId: 'gemini-3.1-flash-tts' },
 };
 
@@ -116,6 +116,15 @@ describe('/api/admin/ai-defaults', () => {
 
     expect(response.status).toBe(400);
     expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it('stores the present name for a page that still sends the old one', async () => {
+    const response = await POST(createRequest('POST', {
+      ...effective, text: { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite-preview' },
+    }));
+
+    expect(response.status).toBe(200);
+    expect(mockSet).toHaveBeenCalledWith(effective, { merge: true });
   });
 
   it('merges valid defaults through Admin SDK and returns the effective readback', async () => {

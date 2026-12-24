@@ -1,3 +1,5 @@
+import { withCurrentModelName } from './functionCatalog';
+
 import type { ProviderId } from './providerId';
 
 export type Workload = 'structured.default' | 'structured.speechOptimization';
@@ -29,5 +31,6 @@ export function resolveStructuredTargets({ workload }: { workload: Workload }): 
     ? resolveSpeechOptimizationModel(providerId)
     : resolveDefaultModel(providerId);
 
-  return [{ providerId, modelId }];
+  // The environment may still name a model as it was called before.
+  return [withCurrentModelName({ providerId, modelId })];
 }

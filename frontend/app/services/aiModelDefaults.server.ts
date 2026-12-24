@@ -2,6 +2,7 @@ import {
   aiFunctionIds,
   getFunctionDefault,
   isFunctionCatalogTarget,
+  withCurrentModelName,
 } from '@/api/clients/ai/functionCatalog';
 import { providerIds } from '@/api/clients/ai/providerId';
 import { adminDb } from '@/config/firebaseAdminConfig';
@@ -37,7 +38,7 @@ const readStoredTarget = (
     return undefined;
   }
 
-  const target = { providerId: value.providerId, modelId: value.modelId };
+  const target = withCurrentModelName({ providerId: value.providerId, modelId: value.modelId });
   return isFunctionCatalogTarget(fn, target) ? target : undefined;
 };
 

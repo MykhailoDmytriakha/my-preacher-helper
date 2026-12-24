@@ -6,7 +6,7 @@ jest.mock('@/services/aiModelDefaults.server', () => ({
   getAiModelDefaults: jest.fn(),
 }));
 
-import { getFunctionCatalog, getFunctionDefault, withStandIns } from '../functionCatalog';
+import { getFunctionCatalog, getFunctionDefault } from '../functionCatalog';
 import {
   TIER_LIMITS,
   getTierModelPolicy,
@@ -24,7 +24,7 @@ describe('resolveUserTextTargets', () => {
   const now = new Date('2026-07-12T12:00:00.000Z');
   const catalogDefaults = {
     transcription: { providerId: 'openai' as const, modelId: 'gpt-4o-transcribe' },
-    text: { providerId: 'gemini' as const, modelId: 'gemini-3.1-flash-lite-preview' },
+    text: { providerId: 'gemini' as const, modelId: 'gemini-3.5-flash-lite' },
     tts: { providerId: 'gemini' as const, modelId: 'gemini-3.1-flash-tts' },
   };
 
@@ -32,7 +32,8 @@ describe('resolveUserTextTargets', () => {
     mockGetAiModelDefaults.mockResolvedValue(catalogDefaults);
   });
 
-  it('keeps the free text chain a strict singleton — the configured default only, no out-of-allowance tail', async () => {
+  // The administrator's default outside the pair: no stand-in is invented for a free person.
+  it('gives a free person the configured default alone when it is outside the pair', async () => {
     const configuredDefault = { providerId: 'openrouter' as const, modelId: 'deepseek/deepseek-v4-flash' };
     mockGetAiModelDefaults.mockResolvedValue({ ...catalogDefaults, text: configuredDefault });
 
@@ -43,8 +44,6 @@ describe('resolveUserTextTargets', () => {
       default: configuredDefault,
       allowed: [configuredDefault],
     });
-    // The resolved chain is strictly the free allowance — one element. No catalog
-    // fallback tail that could run a model outside the free tier on the failure path.
     await expect(resolveUserTextTargets({ paidTier: 'free' }, undefined, now))
       .resolves.toEqual([configuredDefault]);
   });
@@ -84,25 +83,39 @@ describe('resolveUserTextTargets', () => {
       { paidTier: 'free' },
       { providerId: 'openrouter', modelId: 'deepseek/deepseek-v4-pro' },
       now
-    )).resolves.toEqual([{ providerId: defaultTarget.providerId, modelId: defaultTarget.modelId }]);
-  });
-
-  it('puts an allowed paid preference first and preserves the remaining fallback order', async () => {
-    const preferred = { providerId: 'openrouter' as const, modelId: 'deepseek/deepseek-v4-pro' };
-    const policy = await getTierModelPolicy();
-    await expect(resolveUserTextTargets({ paidTier: 'tier2' }, preferred, now)).resolves.toEqual([
-      preferred,
-      ...withStandIns(policy.tier2.allowed.filter((target) => target.providerId !== preferred.providerId || target.modelId !== preferred.modelId)),
+    )).resolves.toEqual([
+      { providerId: defaultTarget.providerId, modelId: defaultTarget.modelId },
+      { providerId: 'gemini', modelId: 'gemini-3.1-flash-lite' },
     ]);
   });
 
   // 2026-12-20: the free day of the default model was spent, and the next of the chain answered later than a route may wait.
-  it('asks the free neighbour right after the default model, before any other', async () => {
-    const chain = await resolveUserTextTargets({ paidTier: 'tier1' }, undefined, now);
-    expect(chain.slice(0, 3).map((target) => target.modelId)).toEqual(['gemini-3.1-flash-lite-preview', 'gemini-3.5-flash-lite', 'qwen/qwen3.7-plus']);
-    // It is nobody's choice: Settings and the administrator are not offered it, and a free person's chain is the default alone.
-    expect((await getAllowedFunctionTargets('text', { paidTier: 'tier1' }, now)).map((target) => target.modelId)).not.toContain('gemini-3.5-flash-lite');
-    await expect(resolveUserTextTargets({ paidTier: 'free' }, undefined, now)).resolves.toEqual([catalogDefaults.text]);
+  const G35 = 'gemini-3.5-flash-lite';
+  const G31 = 'gemini-3.1-flash-lite';
+  const [QWEN, PRO, FLASH] = ['qwen/qwen3.7-plus', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-flash'];
+  it.each([
+    ['free, nothing chosen', 'free', undefined, [G35, G31]],
+    ['free, 3.1 stored', 'free', { providerId: 'gemini' as const, modelId: G31 }, [G35, G31]],
+    ['paid, nothing chosen', 'tier1', undefined, [G35, G31, QWEN, PRO, FLASH]],
+    ['paid, 3.5 chosen', 'tier1', { providerId: 'gemini' as const, modelId: G35 }, [G35, G31, QWEN, PRO, FLASH]],
+    ['paid, 3.1 chosen', 'tier1', { providerId: 'gemini' as const, modelId: G31 }, [G31, G35, QWEN, PRO, FLASH]],
+    ['paid, Qwen chosen', 'tier2', { providerId: 'openrouter' as const, modelId: QWEN }, [QWEN, G35, G31, PRO, FLASH]],
+    ['paid, DeepSeek Flash chosen', 'tier4', { providerId: 'openrouter' as const, modelId: FLASH }, [FLASH, G35, G31, QWEN, PRO]],
+  ] as const)('asks the models in order: %s', async (_case, paidTier, preferred, expected) => {
+    const chain = await resolveUserTextTargets({ paidTier }, preferred, now);
+    expect(chain.map((target) => target.modelId)).toEqual(expected);
+  });
+
+  it('puts 3.5 behind an administrator\'s 3.1, on a free plan too', async () => {
+    mockGetAiModelDefaults.mockResolvedValue({ ...catalogDefaults, text: { providerId: 'gemini', modelId: G31 } });
+    expect((await resolveUserTextTargets({ paidTier: 'free' }, undefined, now)).map((target) => target.modelId)).toEqual([G31, G35]);
+  });
+
+  it('lets a paid person choose either model of the pair, and a free one neither', async () => {
+    const offered = async (paidTier: 'free' | 'tier1') =>
+      (await getAllowedFunctionTargets('text', { paidTier }, now)).map((target) => target.modelId);
+    expect(await offered('tier1')).toEqual([QWEN, PRO, G35, G31, FLASH]);
+    expect(await offered('free')).toEqual([G35]);
   });
 
   it('uses the configured paid default when a full preference is not allowed', async () => {
@@ -122,7 +135,7 @@ describe('resolveUserTextTargets', () => {
 describe('per-function audio model resolvers', () => {
   const now = new Date('2026-07-12T12:00:00.000Z');
   const defaults = {
-    text: { providerId: 'gemini' as const, modelId: 'gemini-3.1-flash-lite-preview' },
+    text: { providerId: 'gemini' as const, modelId: 'gemini-3.5-flash-lite' },
     transcription: { providerId: 'openai' as const, modelId: 'gpt-4o-mini-transcribe' },
     tts: { providerId: 'gemini' as const, modelId: 'gemini-3.1-flash-tts' },
   };
