@@ -10,6 +10,12 @@
  * takes its own offline path: the same person, the same stored session, nothing of ours to remember. The renewal
  * happens with the next request that needs it, and a revoked session ends there.
  *
+ * A SIGN-OUT IN ANOTHER TAB IS LATER THAN THIS START. Until the library has named somebody it passes over the news that
+ * the record of the person is gone, and then writes back the one it had read before: the sign-out was undone in both tabs
+ * (BUG-20261223-start-undoes-sign-out-in-another-tab). So once an answer about identity has come, or failed to come, the
+ * record is looked for again; when it is gone, the answer becomes the refusal of an ended session, and Firebase itself
+ * finishes the start with nobody signed in.
+ *
  * The library takes no fetch of its own and reads the page's at every request, which is why the page's is wrapped here,
  * from the creation of Auth until it names the person. Everything else the page asks passes through untouched.
  */
@@ -32,15 +38,36 @@ function refuseServiceFailure(answer: Response): Response {
   return answer;
 }
 
-/** Call before Auth is created; call the returned function once Auth has named the person. */
-export function limitIdentityRequestsOfStart(limitMs = IDENTITY_START_LIMIT_MS): () => void {
+/** The words Google itself uses for a session that is over; the library ends the start with nobody signed in. */
+const sessionIsOver = () => new Response(JSON.stringify({ error: { code: 400, message: 'TOKEN_EXPIRED' } }), { status: 400 });
+
+/**
+ * Call before Auth is created; call the returned function once Auth has named the person.
+ * `isPersonRecorded` says whether the device holds Firebase's record of a signed-in person right now.
+ */
+export function limitIdentityRequestsOfStart(isPersonRecorded: () => boolean, limitMs = IDENTITY_START_LIMIT_MS): () => void {
   const pageFetch = window.fetch;
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(), limitMs);
+  const startedWithPerson = isPersonRecorded();
   let starting = true;
+  // A start that found nobody has nobody to sign out: a new sign-in made during it keeps its answers.
+  const signedOutMeanwhile = () => startedWithPerson && !isPersonRecorded();
+
+  const askAboutIdentity: typeof fetch = async (input, init) => {
+    try {
+      const answer = refuseServiceFailure(await pageFetch.call(window, input, { ...init, signal: limit.signal }));
+      // Read to the end here: the library must have nothing left to wait for after the record is looked for.
+      const body = JSON.stringify(await answer.json());
+      return signedOutMeanwhile() ? sessionIsOver() : new Response(body, { status: answer.status });
+    } catch (failure) {
+      if (signedOutMeanwhile()) return sessionIsOver();
+      throw failure;
+    }
+  };
 
   const startFetch: typeof fetch = (input, init) => starting && asksAboutIdentity(input)
-    ? pageFetch.call(window, input, { ...init, signal: limit.signal }).then(refuseServiceFailure)
+    ? askAboutIdentity(input, init)
     : pageFetch.call(window, input, init);
   window.fetch = startFetch;
 

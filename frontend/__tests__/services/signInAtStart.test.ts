@@ -239,4 +239,72 @@ describe('opening the application on a weak signal', () => {
 
     expect(failed).not.toHaveBeenCalled();
   });
+
+  /**
+   * BUG-20261223-start-undoes-sign-out-in-another-tab
+   *
+   * The other tab removes the shared record while this one still waits for Google. The later sign-out wins:
+   * nobody is named here, and the record does not come back for the other tab to read.
+   */
+  describe('while the person signs out in another tab', () => {
+    const signOutInAnotherTab = () => {
+      const oldValue = localStorage.getItem(STORED);
+      localStorage.removeItem(STORED);
+      window.dispatchEvent(new StorageEvent('storage', { key: STORED, oldValue, newValue: null, storageArea: localStorage }));
+    };
+    const after = (ms: number, answer: () => Response) => new Promise<Response>(resolve => setTimeout(() => resolve(answer()), ms));
+
+    it.each<[string, number, (url: unknown, init?: RequestInit) => Promise<Response>]>([
+      ['Google confirms a fresh session', HOUR / 2, () => after(2_000, account)],
+      ['Google renews an expired session', -2 * HOUR, url => after(1_000, isRefresh(url) ? refreshed : account)],
+      ['Google stays silent', HOUR / 2, (_url, init) => silence(init)],
+      ['the rest of the answer never comes', HOUR / 2, async (_url, init) => ({ ok: true, status: 200, json: () => silence(init) }) as unknown as Response],
+      ['the connection is lost', HOUR / 2, () => after(2_000, account).then(() => { throw new TypeError('Failed to fetch'); })],
+      ['the identity service fails', HOUR / 2, () => after(2_000, () => json({ error: { message: 'INTERNAL_ERROR' } }, 503))],
+    ])('names nobody when %s afterwards', async (_case, expiresIn, answer) => {
+      rememberPreacher(Date.now() + expiresIn);
+      request.mockImplementation(answer);
+      const { auth, named } = await open();
+      await jest.advanceTimersByTimeAsync(500);
+      expect(named).toEqual([]);
+
+      signOutInAnotherTab();
+      await jest.advanceTimersByTimeAsync(5_000);
+
+      expect(named.map(({ user }) => user?.uid ?? null)).toEqual([null]);
+      expect(auth.currentUser?.uid).toBeUndefined();
+      expect(localStorage.getItem(STORED)).toBeNull();
+    });
+
+    it('keeps a person who signed in again before Google answered', async () => {
+      rememberPreacher(Date.now() + HOUR / 2);
+      request.mockImplementation(() => after(2_000, account));
+      const { auth } = await open();
+      await jest.advanceTimersByTimeAsync(500);
+
+      signOutInAnotherTab();
+      rememberPreacher(Date.now() + HOUR);
+      await jest.advanceTimersByTimeAsync(5_000);
+
+      expect(auth.currentUser?.uid).toBe('preacher');
+      expect(localStorage.getItem(STORED)).not.toBeNull();
+    });
+
+    it('does not take storage that refuses to be read for a sign-out', async () => {
+      rememberPreacher(Date.now() + HOUR / 2);
+      const read = jest.spyOn(Storage.prototype, 'getItem');
+      request.mockImplementation(() => after(2_000, () => {
+        read.mockImplementationOnce(() => { throw new DOMException('Denied', 'SecurityError'); });
+        return account();
+      }));
+      const { auth } = await open();
+      await jest.advanceTimersByTimeAsync(5_000);
+      const refused = read.mock.results.filter(({ type }) => type === 'throw').length;
+      read.mockRestore();
+
+      expect(refused).toBe(1);
+      expect(auth.currentUser?.uid).toBe('preacher');
+      expect(localStorage.getItem(STORED)).not.toBeNull();
+    });
+  });
 });

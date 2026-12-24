@@ -53,7 +53,7 @@ const GUEST_EXPIRATION_DAYS = 5;
 function createAuth() {
   // No browser storage during SSR — fall back to the default in-memory instance.
   if (typeof window === "undefined") return getAuth(app);
-  const personIsNamed = limitIdentityRequestsOfStart();
+  const personIsNamed = limitIdentityRequestsOfStart(isPersonRecorded);
   const created = createBrowserAuth();
   // The first listener of all: nobody can ask for a token between the name and the end of the limit.
   const unsubscribe = created.onAuthStateChanged(() => {
@@ -61,6 +61,19 @@ function createAuth() {
     personIsNamed();
   });
   return created;
+}
+
+/**
+ * Whether Firebase's own record of the signed-in person is on the device. It never says who is signed in, that is for
+ * Firebase alone: the start asks only if the record it began with is still there. Storage that refuses to be read has
+ * not said that the record is gone, and only a certain disappearance may end a session.
+ */
+function isPersonRecorded(): boolean {
+  try {
+    return localStorage.getItem(`firebase:authUser:${app.options.apiKey}:${app.name}`) !== null;
+  } catch {
+    return true;
+  }
 }
 
 function createBrowserAuth() {
