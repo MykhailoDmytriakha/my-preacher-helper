@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 
+import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { useTranslation } from '@locales/useTranslation';
 
 import { bookIndex, piecesOf, pulledRow, verseAfter, verseBefore, type ChosenPiece } from './passagePick';
@@ -16,9 +17,10 @@ type Spot = { x: number; y: number };
  * A grip held: which end of which piece, by which pointer, where that pointer last was (px in the viewport), the verse the
  * pulled end was last sent to and which end of the piece it is now, and the grip's own key — the button pulled stays the
  * same element however the pieces change. `pressedY` — where it was taken; `scrolls` — the edges that may scroll the text
- * by now (`scrollNear`).
+ * by now (`scrollNear`). `touchId` — the finger's or the Pencil's touch beside the pointer; `byTouch` — the browser broke the
+ * pointer off and the touch leads the pull on (`onPointerDown`). `startedAt` — for the technical report.
  */
-type Pull = { end: End; piece: ChosenPiece; anchor: VerseAt; pointerId: number; clientY: number; pressedY: number; scrolls: { up: boolean; down: boolean }; at: VerseAt; moving: End; key: string; element: HTMLButtonElement };
+type Pull = { end: End; piece: ChosenPiece; anchor: VerseAt; pointerId: number; clientY: number; pressedY: number; scrolls: { up: boolean; down: boolean }; at: VerseAt; moving: End; key: string; element: HTMLButtonElement; touchId?: number; byTouch?: boolean; startedAt: number };
 /** A grip on the screen: its end, the piece it belongs to, the verse it stands at. */
 type Grip = { key: string; end: End; piece: ChosenPiece; at: VerseAt };
 type MovedEnd = { end: End; at: VerseAt; anchor: VerseAt };
@@ -153,6 +155,27 @@ export function PassageGrips({ root, copy, text, drawn }: {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
   }, []);
 
+  /*
+   * A FINGER'S OR A PENCIL'S TOUCH ON A GRIP IS THE APP'S FROM ITS START, as the Pencil's on the words is (`VerseHoldSurface`):
+   * `touch-action: none` alone did not keep it — on the owner's iPad (Safari 27.2, 2026-12-24) the system took the touch over
+   * within 150 ms and the pull ended. React's own touch listeners are passive and cannot refuse it.
+   */
+  const standing = Boolean(grips.length && text);
+  useEffect(() => {
+    const element = layer.current;
+    if (!standing || !element) return undefined;
+    const onTouchStart = (event: TouchEvent) => {
+      const target = event.target instanceof Element ? event.target.closest('[data-passage-grip]') : null;
+      if (!target) return;
+      if (event.cancelable) event.preventDefault();
+      const now = pull.current;
+      // The pointer's press comes before its touch: the pull of this very grip takes the touch.
+      if (now && now.element === target && now.touchId === undefined) now.touchId = event.changedTouches[0]?.identifier;
+    };
+    element.addEventListener('touchstart', onTouchStart, { passive: false });
+    return () => element.removeEventListener('touchstart', onTouchStart);
+  }, [standing]);
+
   if (!grips.length || !text) return null;
 
   const rowsOf = () => [...(root.current?.querySelectorAll<HTMLElement>('[data-verse]') ?? [])];
@@ -244,7 +267,7 @@ export function PassageGrips({ root, copy, text, drawn }: {
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pull.current = {
       end: grip.end, piece: grip.piece, anchor: grip.end === 'first' ? grip.piece.last : grip.piece.first,
-      pointerId: event.pointerId, clientY: event.clientY, pressedY: event.clientY, scrolls: { up: false, down: false }, at: grip.at, moving: grip.end, key: grip.key, element: event.currentTarget,
+      pointerId: event.pointerId, clientY: event.clientY, pressedY: event.clientY, scrolls: { up: false, down: false }, at: grip.at, moving: grip.end, key: grip.key, element: event.currentTarget, startedAt: performance.now(),
     };
     // An edge the grip does not stand beside may scroll from the first move (Codex review, 2026-12-24).
     const { top, bottom } = edgesNow();
@@ -260,26 +283,50 @@ export function PassageGrips({ root, copy, text, drawn }: {
       // One state change a frame, however fast the pointer moves.
       if (frame.current === null) frame.current = requestAnimationFrame(tick);
     };
-    const release = (released: globalThis.PointerEvent) => {
-      const now = pull.current;
-      if (!now || now.pointerId !== released.pointerId) return;
-      // Let go before the frame came: the end still goes where the pointer was let go. A press with no move moves nothing.
-      if (frame.current !== null) { now.clientY = released.clientY; follow(now); }
+    // Let go (`lift`), or broken off by the system (null): then the end stays where the pointer was last seen — the event of a
+    // pull broken off carries no place, and Safari's zeros sent the end to the top of the screen (the owner's iPad, 2026-12-24).
+    const finish = (now: Pull, lift: { x: number; y: number; time: number } | null) => {
+      if (lift && frame.current !== null) now.clientY = lift.y;
+      // Let go before the frame came: the end still goes where the pointer was. A press with no move moves nothing.
+      if (frame.current !== null) follow(now);
       // The click the browser may send after the lift is this pull's, not a press on a verse (`useVerseCopy().pullEnded`);
       // a pull the browser broke off sends none.
-      live.current.copy.pullEnded(released.type === 'pointerup' ? released.timeStamp : null, { at: now.at, x: released.clientX, y: released.clientY });
+      live.current.copy.pullEnded(lift?.time ?? null, { at: now.at, x: lift?.x ?? 0, y: lift?.y ?? now.clientY });
       // The pulled end may be the piece's other end now, at another verse: the focus goes to the grip drawn there.
       setRefocus({ end: now.moving, anchor: now.anchor, at: now.at, source: now.element });
       stop();
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', release);
-    window.addEventListener('pointercancel', release);
-    unlisten.current = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', release);
-      window.removeEventListener('pointercancel', release);
+    const say = (now: Pull, result: string) => recordDiagnostic('verse-pick', { source: `pull-${now.end}`, result, elapsedMs: performance.now() - now.startedAt });
+    const release = (released: globalThis.PointerEvent) => {
+      const now = pull.current;
+      if (!now || now.byTouch || now.pointerId !== released.pointerId) return;
+      if (released.type === 'pointerup') { finish(now, { x: released.clientX, y: released.clientY, time: released.timeStamp }); return; }
+      // The browser gave the pointer up, but the finger is on the glass: its touch leads the pull on until it ends.
+      if (now.touchId !== undefined) { now.byTouch = true; say(now, 'pointer-lost-touch-goes-on'); return; }
+      say(now, 'broken-off');
+      finish(now, null);
     };
+    const touched = (event: TouchEvent) => {
+      const now = pull.current;
+      if (!now || now.touchId === undefined) return;
+      if (event.type === 'touchstart') {
+        // A touch that ended unheard does not lock the grips: another begins, and it is no longer on the glass.
+        if (now.byTouch && !Array.from(event.touches).some((one) => one.identifier === now.touchId)) finish(now, null);
+        return;
+      }
+      const touch = Array.from(event.changedTouches).find((one) => one.identifier === now.touchId);
+      if (!touch) return;
+      // The pointer still leads: a touch over before it only stops being there to go on by (Codex review, 2026-12-24).
+      if (!now.byTouch) { if (event.type !== 'touchmove') now.touchId = undefined; return; }
+      if (event.type === 'touchmove') {
+        now.clientY = touch.clientY;
+        if (frame.current === null) frame.current = requestAnimationFrame(tick);
+      } else if (event.type === 'touchend') finish(now, { x: touch.clientX, y: touch.clientY, time: event.timeStamp });
+      else { say(now, 'broken-off'); finish(now, null); }
+    };
+    const heard = [['pointermove', move], ['pointerup', release], ['pointercancel', release], ['touchstart', touched], ['touchmove', touched], ['touchend', touched], ['touchcancel', touched]] as [string, EventListener][];
+    for (const [type, listener] of heard) window.addEventListener(type, listener, { passive: true });
+    unlisten.current = () => { for (const [type, listener] of heard) window.removeEventListener(type, listener); };
   };
   const onKeyDown = (grip: Grip) => (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;

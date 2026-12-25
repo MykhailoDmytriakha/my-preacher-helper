@@ -100,6 +100,59 @@ describe('the grips of a chosen passage', () => {
     expect(copy.pullEnded).toHaveBeenLastCalledWith(null, expect.objectContaining({ at: expect.any(Object) }));
   });
 
+  // The owner's iPad, 2026-12-24: the system took the touch 150 ms into the pull, and its event, with no place in it, sent
+  // the end to the top of the screen.
+  it('keeps the end where the finger was when the browser breaks the pull off', () => {
+    const copy = copyOf(passageOf(1, 1));
+    render(grips(copy));
+    fireEvent.pointerDown(grip('last'), { pointerId: 1, clientY: 46 });
+    fireEvent.pointerMove(grip('last'), { pointerId: 1, clientY: 115 });
+    fireEvent.pointerCancel(grip('last'), { pointerId: 1, clientX: 0, clientY: 0 });
+    expect(copy.moveEnd).toHaveBeenCalledTimes(1);
+    expect(copy.moveEnd).toHaveBeenLastCalledWith('last', { chapter: 1, verse: 2 }, 'pull', piece(1, 1));
+    expect(copy.pullEnded).toHaveBeenLastCalledWith(null, expect.objectContaining({ at: { chapter: 1, verse: 2 } }));
+  });
+
+  it('takes a finger\'s touch from the system at its start, and goes on by it when the browser gives the pointer up', () => {
+    const copy = copyOf(passageOf(1, 1));
+    render(grips(copy));
+    const touch = (type: string, clientY: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'changedTouches', { value: [{ identifier: 7, clientX: 20, clientY }] });
+      fireEvent(grip('last'), event);
+      return event;
+    };
+    fireEvent.pointerDown(grip('last'), { pointerId: 1, clientY: 46 });
+    expect(touch('touchstart', 46).defaultPrevented).toBe(true);
+    fireEvent.pointerCancel(grip('last'), { pointerId: 1, clientY: 0 });
+    expect(copy.pullEnded).not.toHaveBeenCalled();
+    touch('touchmove', 75);
+    runFrames();
+    expect(copy.moveEnd).toHaveBeenLastCalledWith('last', { chapter: 1, verse: 2 }, 'pull', piece(1, 1));
+    touch('touchend', 75);
+    expect(copy.pullEnded).toHaveBeenCalledTimes(1);
+    expect(copy.pullEnded).toHaveBeenLastCalledWith(expect.any(Number), { at: { chapter: 1, verse: 2 }, x: 20, y: 75 });
+  });
+
+  it('ends the pull when the touch was cancelled before the pointer: nothing is left to go on by', () => {
+    const copy = copyOf(passageOf(1, 1));
+    render(grips(copy));
+    const touch = (type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'changedTouches', { value: [{ identifier: 7, clientX: 20, clientY: 46 }] });
+      Object.defineProperty(event, 'touches', { value: [] });
+      fireEvent(grip('last'), event);
+    };
+    fireEvent.pointerDown(grip('last'), { pointerId: 1, clientY: 46 });
+    touch('touchstart');
+    touch('touchcancel');
+    expect(copy.pullEnded).not.toHaveBeenCalled();
+    fireEvent.pointerCancel(grip('last'), { pointerId: 1, clientY: 0 });
+    expect(copy.pullEnded).toHaveBeenCalledTimes(1);
+    expect(copy.pullEnded).toHaveBeenLastCalledWith(null, expect.anything());
+    expect(frames.size).toBe(0);
+  });
+
   it('ends a pull when the choice is let go: the next choice moves only under a new press', () => {
     const copy = copyOf(passageOf(1, 1));
     const view = render(grips(copy));
