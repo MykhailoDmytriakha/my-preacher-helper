@@ -93,6 +93,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - меню стиха — hold, right click, menu key → `components/bible/verseCopy/VerseHoldSurface.tsx`; what the menu holds, its button for the keyboard → `components/bible/verseCopy/useVerseCopy.ts` · copy-verses
 - скопировать стих, цитата, кавычки — the text of a copied verse → `utils/verseCopy.ts` · copy-verses
 - маркер, карандаш, ластик — what is marked and what a stroke does → `utils/bibleMarks.ts` · paint-marks-over-bible-text
+- недавно в Библии, когда отметил — recent marks, paragraphs, comments and analyses by day → `components/bible/recent/recentPlaces.ts`; when a verse was marked → `utils/bibleMarkDays.ts` · paint-marks-over-bible-text
 - выбор места — where the picker window stands → `components/bible/BiblePicker.tsx` · open-a-modal
 - колонки, место по центру — keeping a passage centred → `components/bible/usePassageRest.ts` · draw-a-big-book
 - панели читалки — who sets the pane layout flags → `hooks/useWorkspacePanes.ts` · keep-a-pane-scrolling-on-ipad

@@ -4,8 +4,9 @@ import { toast } from 'sonner';
 import { isLiveCollectionDocument, PHASES_TAKING_CHANGES, useDataCollection, useDataDocument } from '@/data-engine/react.client';
 import { refusalMessage } from '@/utils/actionFailureMessage';
 import { diagnosticErrorCode, recordDiagnostic } from '@/utils/appDiagnostics';
+import { markedAtAfter } from '@/utils/bibleMarkDays';
 import { restoreVerseLayerSpan } from '@/utils/bibleMarkLayers';
-import { decodeBookMarks, encodeBookMarks, marksKey, type BookMarks, type OtherBookMarks } from '@/utils/bibleMarks';
+import { decodeBookMarks, encodeBookMarks, marksKey, type BookMarks, type OtherBookMarks, type StoredVerses } from '@/utils/bibleMarks';
 import { marksDocumentId } from '@/utils/bibleMarksIdentity';
 import { isBibleId } from '@/utils/bibles';
 import { useTranslation } from '@locales/useTranslation';
@@ -120,9 +121,14 @@ export function useBookMarks(owner: string | null, bible: BibleId, bookId: strin
       return;
     }
     const now = new Date().toISOString();
-    current.commit((value): DocumentData => (value
-      ? { ...value, verses: encodeBookMarks(change(decodeBookMarks(value.verses))), updatedAt: now }
-      : { userId: person, bible: bibleId, book, verses: encodeBookMarks(change({})), createdAt: now, updatedAt: now }), 'bible-mark-stroke')
+    current.commit((value): DocumentData => {
+      const before = decodeBookMarks(value?.verses);
+      const verses = encodeBookMarks(change(before));
+      const markedAt = markedAtAfter(value?.markedAt, encodeBookMarks(before), verses, now);
+      return value
+        ? { ...value, verses, ...((value.markedAt !== undefined || Object.keys(markedAt).length > 0) && { markedAt }), updatedAt: now }
+        : { userId: person, bible: bibleId, book, verses, markedAt, createdAt: now, updatedAt: now };
+    }, 'bible-mark-stroke')
       .catch((error: unknown) => {
         if (formLeft(error)) return;
         lost?.();
@@ -159,7 +165,9 @@ export function useBookMarks(owner: string | null, bible: BibleId, bookId: strin
           else layers[mark.layer] = restored;
           if (Object.keys(layers).length) verses[mark.verse] = layers;
           else delete verses[mark.verse];
-          return { ...value, verses };
+          // Putting a mark back is marking the verse now.
+          const markedAt = markedAtAfter(value.markedAt, value.verses as StoredVerses, verses as StoredVerses, new Date().toISOString());
+          return { ...value, verses, markedAt };
         }, 'bible-mark-stroke');
       },
     };

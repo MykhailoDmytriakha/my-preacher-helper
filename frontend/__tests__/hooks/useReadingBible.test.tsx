@@ -31,6 +31,29 @@ beforeEach(() => {
   document.cookie = 'lang=; Max-Age=0; path=/';
 });
 
+it('leaves a Bible opened for one visit when the list of books is back, and keeps it from book to book', () => {
+  window.localStorage.setItem('bible:translation', 'kjv');
+  const view = renderHook(({ visit, visiting }: { visit?: 'rst'; visiting: boolean }) => useReadingBible(false, visit, { persistRequested: false, visiting }),
+    { initialProps: { visit: 'rst' as 'rst' | undefined, visiting: true } });
+  expect(view.result.current.bible).toBe('rst');
+  view.rerender({ visit: undefined, visiting: true });
+  expect(view.result.current.bible).toBe('rst');
+  view.rerender({ visit: undefined, visiting: false });
+  expect(view.result.current.bible).toBe('kjv');
+});
+
+it('gives a visit way to the choice made on this page where storage refuses', () => {
+  const refuse = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('refused'); });
+  const view = renderHook(({ visit, visiting }: { visit?: 'rst'; visiting: boolean }) => useReadingBible(false, visit, { persistRequested: false, visiting }),
+    { initialProps: { visit: undefined as 'rst' | undefined, visiting: false } });
+  act(() => view.result.current.changeBible('ubio'));
+  view.rerender({ visit: 'rst', visiting: true });
+  expect(view.result.current.bible).toBe('rst');
+  view.rerender({ visit: undefined, visiting: false });
+  expect(view.result.current.bible).toBe('ubio');
+  refuse.mockRestore();
+});
+
 describe('initial reading Bible readiness', () => {
   it('waits for the current profile instead of interpreting a link through an older language cookie', () => {
     document.cookie = 'lang=en; path=/';

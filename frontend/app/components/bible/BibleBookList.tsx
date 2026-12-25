@@ -15,6 +15,8 @@ import { booksOf } from './bookOrder';
 import { GroupBooks } from './GroupBooks';
 import { useTrailOnList } from './PlaceTrail';
 import { usePlaceTrail } from './placeTrailStore';
+import { BibleListSwitch, type BibleListView } from './recent/BibleListSwitch';
+import { RecentInBibleList } from './recent/RecentInBible';
 import { BibleSearch } from './search/BibleSearch';
 import { askForList, openedAlone, showFound } from './search/foundInBible';
 
@@ -30,9 +32,14 @@ type BibleBookListProps = {
   /** A book, at a place; `toVerse` lights a verse found by the search line. */
   onOpen: (slug: string, place?: BibleSearchPlace) => void;
   onChangeBible: (bible: BibleId) => void;
+  /** What stands under the search line: the books, or the places marked and written on lately. */
+  view?: BibleListView;
+  onView?: (view: BibleListView) => void;
+  /** An address inside the Bible, opened without leaving this page (a recent place). */
+  onOpenHref?: (href: string) => void;
 };
 
-export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible }: BibleBookListProps) {
+export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible, view = 'books', onView, onOpenHref }: BibleBookListProps) {
   const { t, language: interfaceLanguage } = useTranslation();
   const locale = resolveAppLocale(interfaceLanguage);
   const lastBookId = lastPlace ? bookIdFromSlug(lastPlace.slug) : undefined;
@@ -40,6 +47,7 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible }: Bible
   const continueAt = lastPlace && lastBookId
     ? (lastPlace.bible === bible ? lastPlace : placeIn(bible, lastPlace.bible, { book: lastBookId, chapter: lastPlace.chapter, verse: lastPlace.verse }))
     : null;
+  const recent = view === 'recent';
   const wide = useMediaQuery('(min-width: 768px)', false);
   const trail = usePlaceTrail();
   const openTrailLink = useCallback((book: string, place: { chapter: number; verse: number }) => onOpen(bookSlug(book), place), [onOpen]);
@@ -52,9 +60,11 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible }: Bible
 
   return (
     <div className={`mx-auto flex w-full ${trailOnList.pageWidth} flex-col gap-6`}>
-      {/* The translation at the right edge, where the reader's line has it. */}
-      <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl dark:text-white">{t('bible.title')}</h1>
+      {/* The translation at the right edge, where the reader's line has it; "Books / Recent" in the middle (the owner's arrow
+          on the canvas, 2026-12-25). On a phone the page's name already stands in the bar above, so the switch takes its room. */}
+      <div className="relative flex items-center gap-3">
+        <h1 className="sr-only text-2xl font-extrabold tracking-tight text-gray-900 sm:not-sr-only sm:text-3xl dark:text-white">{t('bible.title')}</h1>
+        {onView ? <BibleListSwitch view={view} onView={onView} /> : null}
         <span className="ml-auto flex min-w-0">
           <TranslationPicker bible={bible} wide={wide} onPick={onChangeBible} />
         </span>
@@ -84,7 +94,7 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible }: Bible
       >
         <div className="mt-6 flex flex-col gap-6">
           {/* Where the person has been, the place they stopped lit; "Continue" only for a device with no trail yet. */}
-          {trail.links.length > 0 ? trailOnList.above : lastPlace && continueAt ? (
+          {trail.links.length > 0 ? (recent ? null : trailOnList.above) : recent ? null : lastPlace && continueAt ? (
             <div>
               <button
                 type="button"
@@ -100,7 +110,8 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible }: Bible
               as tall as they are; the hint stays under them. */}
           <div className={trailOnList.beside ? 'grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-3' : 'flex flex-col gap-3'}>
             {trailOnList.beside}
-            <div className="grid gap-6 lg:grid-cols-2">
+            {recent ? <RecentInBibleList bible={bible} locale={locale} onOpenHref={onOpenHref} /> : null}
+            <div className={recent ? 'hidden' : 'grid gap-6 lg:grid-cols-2'}>
               {testaments.map((testament) => (
                 <section
                   key={testament.key}
@@ -137,7 +148,7 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible }: Bible
                 </section>
               ))}
             </div>
-            <p className={`${trailOnList.beside ? 'col-start-2 ' : ''}text-[13px] leading-5 text-gray-500 dark:text-gray-400`}>{t('bible.holdBookHint')}</p>
+            <p className={`${recent ? 'hidden ' : ''}${trailOnList.beside ? 'col-start-2 ' : ''}text-[13px] leading-5 text-gray-500 dark:text-gray-400`}>{t('bible.holdBookHint')}</p>
           </div>
         </div>
       </BibleSearch>

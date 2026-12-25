@@ -13,7 +13,11 @@ const knownLocale = (value: unknown): AppLocale | null =>
   typeof value === 'string' && APP_LOCALES.includes(value as AppLocale) ? value as AppLocale : null;
 
 /** Own first-choice readiness and the existing follow-language/manual-choice policy. */
-export function useReadingBible(needsKnownNumbering: boolean, requestedBible?: BibleId, { persistRequested = true }: { persistRequested?: boolean } = {}) {
+export function useReadingBible(needsKnownNumbering: boolean, requestedBible?: BibleId, { persistRequested = true, visiting = true }: {
+  persistRequested?: boolean;
+  /** False where no book is open: a Bible opened only for a visit has been left with it. */
+  visiting?: boolean;
+} = {}) {
   const { language } = useTranslation();
   const locale = resolveAppLocale(language);
   const { uid, isAuthLoading } = useResolvedUid();
@@ -27,6 +31,9 @@ export function useReadingBible(needsKnownNumbering: boolean, requestedBible?: B
   const initialized = useRef(false);
   const previousLocale = useRef(locale);
   const previousRequest = useRef<string | undefined>(undefined);
+  /** The person's own choice in this page's life: what a visit gives way to, also where storage refuses. */
+  const own = useRef<BibleId | null>(null);
+  const visited = useRef<BibleId | null>(requestedBible && !persistRequested ? requestedBible : null);
 
   useEffect(() => {
     const languageChanged = previousLocale.current !== locale;
@@ -38,6 +45,13 @@ export function useReadingBible(needsKnownNumbering: boolean, requestedBible?: B
       chosen.current = requestedBible;
       // An analysis visit follows its own words without changing the device's usual Bible.
       if (persistRequested) saveTranslation(requestedBible);
+      if (persistRequested) own.current = requestedBible;
+      visited.current = persistRequested ? null : requestedBible;
+    }
+    if (!visiting && visited.current) {
+      visited.current = null;
+      chosen.current = own.current;
+      setBible(own.current ?? readStoredTranslation() ?? bibleForLocale(locale));
     }
     previousRequest.current = requestKey;
     const saved = chosen.current ?? readStoredTranslation();
@@ -60,10 +74,12 @@ export function useReadingBible(needsKnownNumbering: boolean, requestedBible?: B
       return;
     }
     if (languageChanged) setBible(bibleForLocale(locale));
-  }, [failed, isAuthLoading, loading, locale, needsKnownNumbering, online, persistRequested, profileLanguage, requestedBible, uid]);
+  }, [failed, isAuthLoading, loading, locale, needsKnownNumbering, online, persistRequested, profileLanguage, requestedBible, uid, visiting]);
 
   const changeBible = useCallback((next: BibleId) => {
     chosen.current = next;
+    own.current = next;
+    visited.current = null;
     initialized.current = true;
     saveTranslation(next);
     setBible(next);

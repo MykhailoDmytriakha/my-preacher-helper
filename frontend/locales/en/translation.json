@@ -659,6 +659,18 @@
         "memo": "solid food; it stands apart, at the end."
       }
     },
+    "recent": {
+      "title": "Recently in the Bible",
+      "all": "All recent",
+      "view": "What to show",
+      "books": "Books",
+      "recent": "Recent",
+      "earlier": "Earlier",
+      "noDay": "Day not recorded",
+      "empty": "What you mark in the Bible will appear here: underlines, marker, paragraphs, comments and analyses.",
+      "more": "{{count}} more",
+      "showMore": "Show more"
+    },
     "continueReading": "Continue: {{place}}",
     "allBooks": "All books",
     "chapter": "Chapter {{number}}",

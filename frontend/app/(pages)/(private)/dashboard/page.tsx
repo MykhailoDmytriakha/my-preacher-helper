@@ -22,6 +22,8 @@ import '@locales/i18n';
 
 import AddSermonModal from '@/components/AddSermonModal';
 import { BibleIcon } from '@/components/bible/BibleIcon';
+import { RecentInBibleHome, useRecentInBible } from '@/components/bible/recent/RecentInBible';
+import { useDeviceReadingBible } from '@/components/bible/useDeviceReadingBible';
 import { ListReadFeedback } from '@/components/ListReadFeedback';
 import CreatePrayerModal from '@/components/prayer/CreatePrayerModal';
 import { Chip } from '@/components/ui/Chip';
@@ -253,6 +255,9 @@ export default function DashboardPage() {
     groups: listReadState(groupSource),
     agenda: listReadState(sermonSource, groupSource, councilSource),
   };
+  const bibleLocale = resolveAppLocale(interfaceLanguage);
+  const recentInBible = useRecentInBible(bibleLocale);
+  const readingBible = useDeviceReadingBible(bibleLocale);
   const [showSermonModal, setShowSermonModal] = useState(false);
   const [showPrayerModal, setShowPrayerModal] = useState(false);
 
@@ -350,6 +355,9 @@ export default function DashboardPage() {
           <BibleIcon className="h-4 w-4" aria-hidden="true" />
           {t('navigation.bible')}
         </Link>
+        {/* What was read lately, at once under the way into the Bible (the owner's canvas, 2026-12-25): on a phone, folded or
+            open, it is on the first screen; on a computer it stands under the numbers. */}
+        <RecentInBibleHome recent={recentInBible} reading={readingBible} locale={bibleLocale} className="lg:hidden" />
 
         <div className="grid gap-2 sm:grid-cols-3 lg:min-w-[520px]">
           <button
@@ -385,6 +393,8 @@ export default function DashboardPage() {
           <MetricCard key={metric.label} metric={metric} />
         ))}
       </section>
+
+      <RecentInBibleHome recent={recentInBible} reading={readingBible} locale={bibleLocale} className="hidden lg:block" />
 
       {/* Row order matches the approved color demo: Sermons · Studies · Calendar */}
       <section className="grid gap-3 xl:grid-cols-6">

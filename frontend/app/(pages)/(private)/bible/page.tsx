@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { BibleBookList } from '@/components/bible/BibleBookList';
 import { BibleBookReader } from '@/components/bible/BibleBookReader';
 import { newEntryState, parsePlaceParam, readLastPlace, type LastPlace } from '@/components/bible/lastPlace';
+import { RECENT_IN_BIBLE_HREF, type BibleListView } from '@/components/bible/recent/BibleListSwitch';
 import { useReadingBible } from '@/components/bible/useReadingBible';
 import { catchUpOnReturn, catchUpSenses } from '@/components/bible/wordPick/senseStore.client';
 import { resolveAppLocale } from '@/utils/appLocale';
@@ -24,7 +25,7 @@ import '@locales/i18n';
  * ONE ADDRESS FOR THE WHOLE BIBLE. The book and the place are search parameters, switched with the
  * History API instead of a router navigation: no server round trip, so a book never opened online
  * still opens offline once /bible has been seen (the offline shell keeps one page per address).
- * `/bible` lists the books, `/bible?book=1-timothy&at=1:18&tr=rst` opens a book at a verse of a Bible
+ * `/bible` lists the books (`/bible?view=recent` — the places marked and written on lately), `/bible?book=1-timothy&at=1:18&tr=rst` opens a book at a verse of a Bible
  * (`tr`: the Bible the place is numbered in; the book opens in the Bible this device reads — except an analysis named
  * in the address, `&analysis=<id>`, which opens the book in its own Bible, `tr`, for this visit). A
  * reference tapped elsewhere adds `to` (the passage to light) and `from` (the way back) — the
@@ -49,7 +50,7 @@ export default function BiblePage() {
   // An unnumbered arrival waits for known numbering; an analysis visits its own Bible without replacing the device choice.
   const { bible, changeBible } = useReadingBible(Boolean(bookId && place && !isBibleId(placeBible)),
     bookId ? (isBibleId(requestedBible) ? requestedBible : visitBible) : undefined,
-    { persistRequested: !analysisBible && isBibleId(requestedBible) });
+    { persistRequested: !analysisBible && isBibleId(requestedBible), visiting: Boolean(bookId) });
 
   useEffect(() => {
     if (!slug) setLastPlace(readLastPlace());
@@ -127,6 +128,13 @@ export default function BiblePage() {
     changeBible(next);
   }, [changeBible]);
 
+  const openHref = useCallback((href: string) => window.history.pushState(newEntryState(), '', href), []);
+
+  // The switch is the page's address, so Back returns to the list a recent place was opened from.
+  const showView = useCallback((next: BibleListView) => {
+    replaceHistoryAddress(next === 'recent' ? RECENT_IN_BIBLE_HREF : '/bible');
+  }, []);
+
   const showBooks = useCallback(() => {
     window.history.pushState(null, '', '/bible');
     window.scrollTo({ top: 0 });
@@ -142,7 +150,8 @@ export default function BiblePage() {
             {t('bible.offlineSaveFailed')}
           </p>
         ) : null}
-        <BibleBookList bible={bible} lastPlace={lastPlace} onOpen={openBook} onChangeBible={chooseBible} />
+        <BibleBookList bible={bible} lastPlace={lastPlace} onOpen={openBook} onChangeBible={chooseBible}
+          view={searchParams?.get('view') === 'recent' ? 'recent' : 'books'} onView={showView} onOpenHref={openHref} />
       </>
     );
   }
