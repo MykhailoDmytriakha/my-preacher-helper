@@ -449,8 +449,11 @@ body:has([aria-modal="true"]:not([data-note-sheet])) [data-note-sheet-scroll] {
 ::highlight(bible-mark-pencil-blue) {
   text-decoration-line: underline;
   text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.14em;
+  text-underline-offset: 0.18em;
 }
+/* Safari takes the line's distance from the text itself, not from `::highlight` (WebKit 27, 2026-12-24): without this the
+   pencil lay a pixel under the letters on the owner's iPad whatever the rule above said. The same number as above. */
+[data-verse-text] { text-underline-offset: 0.18em; }
 ::highlight(bible-mark-pencil-gray) { text-decoration-color: #8b8f98; }
 ::highlight(bible-mark-pencil-red) { text-decoration-color: #e5484d; }
 ::highlight(bible-mark-pencil-green) { text-decoration-color: #30a46c; }

@@ -17,7 +17,7 @@ export const MARK_FILL_CLASS: Record<MarkColor, string> = {
 /** A run of marked words as one band, each line of it rounded on its own (the reader's bands look). */
 export const MARK_RUN_CLASS = 'rounded-[0.3em] px-[2px] -mx-[2px] [box-decoration-break:clone] [-webkit-box-decoration-break:clone]';
 
-const PENCIL_LINE = 'underline decoration-[1.5px] underline-offset-[0.14em]';
+const PENCIL_LINE = 'underline decoration-[1.5px] underline-offset-[0.18em]';
 
 export const PENCIL_LINE_CLASS: Record<PencilColor, string> = {
   gray: `${PENCIL_LINE} decoration-[#8b8f98] dark:decoration-[#9ca3af]`,
