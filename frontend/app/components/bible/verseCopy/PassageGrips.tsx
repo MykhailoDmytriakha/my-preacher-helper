@@ -15,9 +15,10 @@ type Spot = { x: number; y: number };
 /**
  * A grip held: which end of which piece, by which pointer, where that pointer last was (px in the viewport), the verse the
  * pulled end was last sent to and which end of the piece it is now, and the grip's own key — the button pulled stays the
- * same element however the pieces change.
+ * same element however the pieces change. `pressedY` — where it was taken; `scrolls` — the edges that may scroll the text
+ * by now (`scrollNear`).
  */
-type Pull = { end: End; piece: ChosenPiece; anchor: VerseAt; pointerId: number; clientY: number; at: VerseAt; moving: End; key: string; element: HTMLButtonElement };
+type Pull = { end: End; piece: ChosenPiece; anchor: VerseAt; pointerId: number; clientY: number; pressedY: number; scrolls: { up: boolean; down: boolean }; at: VerseAt; moving: End; key: string; element: HTMLButtonElement };
 /** A grip on the screen: its end, the piece it belongs to, the verse it stands at. */
 type Grip = { key: string; end: End; piece: ChosenPiece; at: VerseAt };
 type MovedEnd = { end: End; at: VerseAt; anchor: VerseAt };
@@ -25,6 +26,8 @@ type MovedEnd = { end: End; at: VerseAt; anchor: VerseAt };
 /** How near the text's edge a pulled grip scrolls it, and by how much a step. */
 const SCROLL_EDGE = 48;
 const SCROLL_STEP = 14;
+/** How far towards an edge a grip taken beside it goes before that edge scrolls: more than a resting finger's shake. */
+const SCROLL_INTENT = 10;
 
 const gripKey = (end: End, at: VerseAt) => `${end}:${verseKey(at)}`;
 const same = (a: VerseAt, b: VerseAt) => a.chapter === b.chapter && a.verse === b.verse;
@@ -179,8 +182,13 @@ export function PassageGrips({ root, copy, text, drawn }: {
    * the verses chosen stands over the text's lower part, so its top is the lower edge (as `readerSight` keeps a chosen
    * verse above it): on a phone the bar is a quarter of the screen, and a grip held over it left the text still (live check
    * 30.11: 58 px in 1.2 s).
+   *
+   * A grip may already stand beside an edge when it is taken: that edge scrolls only once the grip has left it or been pulled
+   * further towards it. Scrolling from the first touch, the text ran from under the finger to earlier verses, and the piece
+   * turned over although the finger went down (the owner's iPad, 2026-12-24: every pull of his report ended higher).
    */
-  const scrollNear = (y: number) => {
+  const scrollNear = (now: Pull) => {
+    const y = now.clientY;
     const pane = root.current?.closest<HTMLElement>('.overflow-y-auto');
     // The upper edge is where the reading starts: under the phone's sticky header, the reader's measured top
     // (`--reading-top`, `BibleBookReader`), as `readerSight` takes it (Codex review 30.11: held under the header, nothing).
@@ -189,7 +197,11 @@ export function PassageGrips({ root, copy, text, drawn }: {
     const bar = document.querySelector<HTMLElement>('[data-verse-bar]')?.getBoundingClientRect();
     const paneBottom = pane ? pane.getBoundingClientRect().bottom : window.innerHeight;
     const bottom = bar && bar.top > top + SCROLL_EDGE && bar.top < paneBottom ? bar.top : paneBottom;
-    const by = y > bottom - SCROLL_EDGE ? SCROLL_STEP : y < top + SCROLL_EDGE ? -SCROLL_STEP : 0;
+    const nearBottom = y > bottom - SCROLL_EDGE;
+    const nearTop = y < top + SCROLL_EDGE;
+    if (!nearBottom || y >= now.pressedY + SCROLL_INTENT) now.scrolls.down = true;
+    if (!nearTop || y <= now.pressedY - SCROLL_INTENT) now.scrolls.up = true;
+    const by = nearBottom && now.scrolls.down ? SCROLL_STEP : !nearBottom && nearTop && now.scrolls.up ? -SCROLL_STEP : 0;
     if (!by) return false;
     const before = pane ? pane.scrollTop : window.scrollY;
     if (pane) pane.scrollTop += by; else window.scrollBy(0, by);
@@ -202,7 +214,7 @@ export function PassageGrips({ root, copy, text, drawn }: {
     const now = pull.current;
     const card = root.current;
     if (!now || !card) return;
-    const scrolled = scrollNear(now.clientY);
+    const scrolled = scrollNear(now);
     follow(now);
     const box = card.getBoundingClientRect();
     const anchorRow = card.querySelector<HTMLElement>(`[data-verse="${verseKey(now.anchor)}"]`)?.getBoundingClientRect();
@@ -227,7 +239,7 @@ export function PassageGrips({ root, copy, text, drawn }: {
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pull.current = {
       end: grip.end, piece: grip.piece, anchor: grip.end === 'first' ? grip.piece.last : grip.piece.first,
-      pointerId: event.pointerId, clientY: event.clientY, at: grip.at, moving: grip.end, key: grip.key, element: event.currentTarget,
+      pointerId: event.pointerId, clientY: event.clientY, pressedY: event.clientY, scrolls: { up: false, down: false }, at: grip.at, moving: grip.end, key: grip.key, element: event.currentTarget,
     };
     copy.pullStarted();
     setDrag({ ...spot, end: grip.end, at: grip.at });

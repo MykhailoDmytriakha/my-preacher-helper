@@ -388,10 +388,39 @@ describe('the grips of a chosen passage', () => {
   });
 
   // Codex review 30.11: on a phone the page scrolls under a sticky header; the text must move on under a grip held at its edge.
+  // The owner's iPad, 2026-12-24: a verse chosen at the top of the text, its bottom grip pulled down — the text ran up instead.
+  it('leaves the text still when a grip taken beside the edge is pulled away from it', () => {
+    render(grips(copyOf(passageOf(1, 1))));
+    fireEvent.pointerDown(grip('last'), { pointerId: 1, clientY: 20 });
+    for (const clientY of [21, 30, 44]) {
+      fireEvent.pointerMove(grip('last'), { pointerId: 1, clientY });
+      runFrames();
+    }
+    expect(window.scrollBy).not.toHaveBeenCalled();
+    // Out of the edge and back to it, or further towards it from the start: the text scrolls on as before.
+    fireEvent.pointerMove(grip('last'), { pointerId: 1, clientY: 90 });
+    runFrames();
+    fireEvent.pointerMove(grip('last'), { pointerId: 1, clientY: 30 });
+    runFrames();
+    expect(window.scrollBy).toHaveBeenLastCalledWith(0, -14);
+  });
+
+  it('leaves the text still when a grip taken beside the lower edge is pulled up, and scrolls when it is pulled further down', () => {
+    const near = window.innerHeight - 30;
+    render(grips(copyOf(passageOf(1, 1))));
+    fireEvent.pointerDown(grip('last'), { pointerId: 1, clientY: near });
+    fireEvent.pointerMove(grip('last'), { pointerId: 1, clientY: near - 5 });
+    runFrames();
+    expect(window.scrollBy).not.toHaveBeenCalled();
+    fireEvent.pointerMove(grip('last'), { pointerId: 1, clientY: near + 10 });
+    runFrames();
+    expect(window.scrollBy).toHaveBeenCalledWith(0, 14);
+  });
+
   it('scrolls the text up under a grip held just under the reader\'s measured top', () => {
     card.style.setProperty('--reading-top', '60px');
     render(grips(copyOf(passageOf(1, 1))));
-    fireEvent.pointerDown(grip('last'), { pointerId: 1, clientY: 46 });
+    fireEvent.pointerDown(grip('last'), { pointerId: 1, clientY: 200 });
     fireEvent.pointerMove(grip('last'), { pointerId: 1, clientY: 90 });
     runFrames();
     expect(window.scrollBy).toHaveBeenCalledWith(0, -14);
