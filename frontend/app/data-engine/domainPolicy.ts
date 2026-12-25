@@ -1,3 +1,4 @@
+import { changedMoments } from '@/utils/bibleMarkDays';
 import { deriveSeriesItemsFromSermonIds } from '@/utils/seriesItems';
 import { isServiceOrderCatalogKey, serviceOrderSeedCycle } from '@/utils/serviceOrderSeedIdentity';
 import { preservesStudyAnalysisSource } from '@/utils/studyAnalysisSource';
@@ -163,6 +164,13 @@ function prepareUpdate(base: CommandBase, confirmed: ResourceSnapshot & { value:
   return { command: { ...base, kind: 'update', changes: guarded, ...topology }, submittedValue: copy(draft) };
 }
 
+/** A stroke says when its own verses were marked, not when every verse of the book was. */
+function withChangedMoments(change: FieldChange): FieldChange {
+  if (change.path[0] !== 'markedAt' || !change.after.exists) return change;
+  const moments = changedMoments(change.before.exists ? change.before.value : undefined, change.after.value);
+  return { ...change, before: change.before.exists ? { exists: true, value: moments.before } : change.before, after: { exists: true, value: moments.after } };
+}
+
 /** One command per ACK boundary. Authored baselines stay pinned; first marks use a logical empty book. */
 export function prepareDomainCommand(owner: string, operationId: string, confirmed: ResourceSnapshot, draft: DocumentData | null, targets: readonly ResourceSnapshot[] = [],
   planTextEvidence?: PlanTextEvidence, retainedRoots: readonly string[] = []): DomainPreparation {
@@ -181,7 +189,7 @@ export function prepareDomainCommand(owner: string, operationId: string, confirm
       && serviceOrderSeedCycle(owner, draft.catalogKey, confirmed.resource.id) !== null;
     prepared = { command: marks ? { ...base, kind: 'update', generation: target!.metadata?.generation ?? null, changes: [
       { path: ['verses'], before: { exists: true, value: marks.baseline.verses }, after: { exists: true, value: marks.value.verses } },
-      ...diffFields(target!.value!, marks.value).filter(change => change.path[0] === 'updatedAt'),
+      ...diffFields(target!.value!, marks.value).filter(change => change.path[0] === 'updatedAt' || change.path[0] === 'markedAt'),
     ] } : seed ? { ...base, kind: 'relation', relation: 'service-order-seed', value: copy(draft) }
       : { ...base, kind: 'create', value: copy(draft) }, submittedValue: copy(draft) };
   } else prepared = prepareUpdate(base, { ...confirmed, value: confirmed.value }, draft, targets, retainedRoots);
@@ -198,7 +206,8 @@ export function prepareDomainCommand(owner: string, operationId: string, confirm
   const command = confirmed.resource.collection === 'sermons' && prepared.command.kind === 'update'
     ? withPlanTextEvidence(omitDerivedPlanText(prepared.command, confirmed.value, draft),
       planTextEvidence ?? capturePlanTextEvidence({ before: confirmed.value, after: draft }))
-    : prepared.command;
+    : confirmed.resource.collection === 'bibleMarks' && prepared.command.kind === 'update'
+      ? { ...prepared.command, changes: prepared.command.changes.map(withChangedMoments) } : prepared.command;
   return { ...prepared, command: copy(validateCommand(command)) };
 }
 

@@ -17,7 +17,7 @@
 import { alignSequences } from '@/utils/textAlignment';
 
 /** Fields that record when and how a copy was written, never what the person wrote. */
-export const BOOKKEEPING: ReadonlySet<string> = new Set(['updatedAt', 'createdAt', 'rev', '_dataEngine', '_dataEngineOwner']);
+export const BOOKKEEPING: ReadonlySet<string> = new Set(['updatedAt', 'createdAt', 'markedAt', 'rev', '_dataEngine', '_dataEngineOwner']);
 
 export type ChangeKind = 'added' | 'removed' | 'replaced';
 

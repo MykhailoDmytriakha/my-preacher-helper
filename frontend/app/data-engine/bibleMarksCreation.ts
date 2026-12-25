@@ -1,3 +1,4 @@
+import { mergeMarkedAt } from '@/utils/bibleMarkDays';
 import { marksDocumentId } from '@/utils/bibleMarksIdentity';
 import { isBibleId } from '@/utils/bibles';
 
@@ -41,6 +42,7 @@ export function firstBookMarksIntent(confirmed: ResourceSnapshot, draft: Documen
   const shared = Object.fromEntries(Object.keys(verses).filter(key => Object.prototype.hasOwnProperty.call(target.value!.verses, key)).map(key => [key, {}]));
   return {
     baseline: { ...copy(target.value), verses: shared },
-    value: { ...copy(target.value), verses: copy(verses), ...(draft.updatedAt === undefined ? {} : { updatedAt: copy(draft.updatedAt) }) },
+    value: { ...copy(target.value), verses: copy(verses), ...(draft.updatedAt === undefined ? {} : { updatedAt: copy(draft.updatedAt) }),
+      ...(draft.markedAt === undefined ? {} : { markedAt: mergeMarkedAt(target.value.markedAt, draft.markedAt) }) },
   };
 }

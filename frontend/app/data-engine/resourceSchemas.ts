@@ -137,7 +137,7 @@ const shapes: Record<string, z.ZodRawShape> = {
   councils: { ...owner, ...timestamps, title: text, date: text.optional(), status: z.enum(['preparing', 'held']), heldAt: text.optional(), topics: children(councilTopic) },
   planTemplates: { ...owner, ...timestamps, name: id, structure: outline },
   // A run is one string "first-last-colour": Firestore keeps no array inside an array (`encodeBookMarks`).
-  bibleMarks: { ...owner, ...timestamps, bible: id, book: id, verses: z.record(text, object({ m: markRuns.optional(), p: markRuns.optional() })) },
+  bibleMarks: { ...owner, ...timestamps, bible: id, book: id, verses: z.record(text, object({ m: markRuns.optional(), p: markRuns.optional() })), markedAt: z.record(text, text).optional() },
   tags: { ...owner, name: id, color: text, required: boolean, createdAt: text.optional(), updatedAt: text.optional() },
   // A place is one passage (`ref`) or a chain of them in their order (`refs`, without `ref`: the app deployed before
   // chains reads `ref` alone, so it does not see a chain and cannot remove it with a passage it shows).

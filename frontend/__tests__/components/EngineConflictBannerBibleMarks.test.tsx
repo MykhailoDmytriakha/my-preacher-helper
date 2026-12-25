@@ -34,7 +34,7 @@ async function leaveConflict(harness: ReturnType<typeof setup>) {
   const editor = await harness.engine.openEditor(resource, editorIdentity('test-tab', resource, 'default', 'marks-left'));
   harness.silentRemote({ verses: { v1_1: { m: '0-1-green' } } });
   await act(async () => {
-    await editor.edit({ ...stored, verses: { v1_1: { m: '0-1-blue' } } });
+    await editor.edit({ ...stored, verses: { v1_1: { m: '0-1-blue' } }, markedAt: { v1_1: '2026-12-25T08:00:00.000Z' } });
     await editor.save(); await settleEngine(); await settleEngine();
     editor.close({ flush: false }); await settleEngine();
   });
@@ -51,7 +51,8 @@ it('names the marked place and meaning outside the book instead of exposing comp
   expect(notice.textContent).toContain('Ruth 1:1');
   expect(notice.textContent).toContain('Marker: About man');
   expect(notice.textContent).toContain('Words 1–2');
-  expect(notice.textContent).not.toMatch(/v1_1|0-1-blue|"m"/);
+  // When a verse was marked is storage, not a choice: no raw moments beside the marks.
+  expect(notice.textContent).not.toMatch(/v1_1|0-1-blue|"m"|markedAt|2026-12-25/);
   expect(harness.server.value?.verses).toEqual({ v1_1: { m: '0-1-green' } });
 });
 

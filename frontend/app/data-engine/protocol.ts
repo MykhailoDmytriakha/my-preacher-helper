@@ -1,3 +1,4 @@
+import { laterMoment, settledMarkedAt } from '@/utils/bibleMarkDays';
 import { mergeVerseLayer } from '@/utils/bibleMarkLayers';
 import { getUtf8ByteLength } from '@/utils/feedbackPayload';
 import { outlinePointGap, SECTION_KEYS, type OutlinePointGap, type OutlinePointOrder, type OutlineSubpointGap } from '@/utils/outlineDnd';
@@ -80,8 +81,9 @@ const fields: Record<string, readonly string[]> = {
   serviceOrders: ['title', 'summary', 'steps', 'rank', 'catalogKey'],
   councils: ['title', 'date', 'status', 'heldAt', 'topics'],
   planTemplates: ['name', 'structure'],
-  // Marks in the Bible text: one document per person, Bible and book (`utils/bibleMarks.ts`).
-  bibleMarks: ['bible', 'book', 'verses'],
+  // Marks in the Bible text: one document per person, Bible and book (`utils/bibleMarks.ts`); `markedAt` — when each verse
+  // was last marked (`utils/bibleMarkDays.ts`).
+  bibleMarks: ['bible', 'book', 'verses', 'markedAt'],
   tags: ['name', 'color', 'required'],
   // A place the pastor added to a topic of the word for the occasion (`/care/word`): one document per place, made, removed, and changed only
   // as a whole by his hand — its passages replaced in one write (`replace`, the chain editor).
@@ -740,6 +742,15 @@ export function mergeFields(base: FieldValue, mine: FieldValue, theirs: FieldVal
   // Group block editors refresh this stamp for any edit. It must not veto independent authored fields.
   if (path.length === 3 && path[0] === 'templates' && path[1].startsWith('id:') && path[2] === 'updatedAt'
     && base.exists && mine.exists && theirs.exists) return { value: theirs, conflicts: [] };
+  // When a verse was marked, on two devices: the later moment is the answer, never a question (`utils/bibleMarkDays.ts`).
+  // A copy with no moments at all is a copy with none of them.
+  if (path.length === 1 && path[0] === 'markedAt') {
+    const [was, here, there] = [base, mine, theirs].map(side => (side.exists && object(side.value) ? side.value : {}));
+    return mergeObjects(was, here, there, path);
+  }
+  if (path.length === 2 && path[0] === 'markedAt') {
+    return { value: mine.exists && theirs.exists ? { exists: true, value: laterMoment(theirs.value!, mine.value!) } : mine.exists ? mine : theirs, conflicts: [] };
+  }
   const marks = verseMarksAt(path);
   if (marks) return mergeVerseMarks(marks, base, mine, theirs, path);
   if (mergedWhole(path, base.value, mine.value, theirs.value)) return { value: mine, conflicts: [{ path, base, mine, theirs }] };
@@ -1168,7 +1179,22 @@ function applyExistingFields(command: Extract<DataCommand, { kind: 'update' | 'd
   }
   if (datesChanged) conflicts.push(...recordedPreachDayConflicts(datesChanged, value, previous), ...applyPreachedFlag(preachedFlag, value));
   conflicts.push(...applyPlanTextUpdate(command, planText || undefined, previous, value));
+  if (command.resource.collection === 'bibleMarks') {
+    settleMarkMoments(command, command.changes.find(change => change.path[0] === 'markedAt')?.after.value, previous, value);
+  }
   return conflicts;
+}
+
+/** When verses were marked follows from the marks that came of the merge, never from the order of delivery. */
+function settleMarkMoments(command: Extract<DataCommand, { kind: 'create' | 'update' }>, claimed: Json | undefined, previous: DocumentData, value: DocumentData): void {
+  if (!object(value.verses)) return;
+  const stroke = boundedActionTime(command.bibleMarkStroke?.time);
+  const verses = (stored: Json | undefined) => (object(stored) ? stored : {}) as Record<string, { m?: unknown; p?: unknown }>;
+  const markedAt = settledMarkedAt(previous.markedAt, claimed,
+    // The clock knows the stroke's time to within an interval: its middle.
+    stroke && new Date((stroke.earliestMs + stroke.latestMs) / 2).toISOString(), verses(previous.verses), verses(value.verses));
+  if (Object.keys(markedAt).length || previous.markedAt !== undefined) value.markedAt = markedAt;
+  else delete value.markedAt;
 }
 
 /** With explicit row statuses the sermon flag is a projection of the merged dates. */
@@ -1214,6 +1240,7 @@ function commandFields(command: Exclude<DataCommand, { kind: 'relation' }>, valu
     && !equalValues(previous?.templates, value.templates)) fields.push('templates');
   if ((command.observedPlanTextRemoval || command.observedPlanTextRestore) && !equalValues(previous?.planText, value.planText)
     && !fields.includes('planText')) fields.push('planText');
+  if (command.resource.collection === 'bibleMarks' && !equalValues(previous?.markedAt, value.markedAt) && !fields.includes('markedAt')) fields.push('markedAt');
   return fields;
 }
 
@@ -1246,6 +1273,7 @@ export function applyCommand(command: DataCommand, current: ResourceSnapshot,
     if (current.value) return refused('already-exists');
     value = clone(command.value);
     if (policy.ownerField === 'userId') value.userId = command.owner;
+    if (command.resource.collection === 'bibleMarks') settleMarkMoments(command, value.markedAt, {}, value);
   } else {
     if (!current.value) return { kind: 'deleted', operationId: command.operationId, snapshot: current };
     value = clone(current.value);

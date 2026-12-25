@@ -66,7 +66,7 @@ const withoutRow: Record<string, Record<string, readonly string[]>> = {
   },
   planTemplates: { [written]: ['structure.main.subPoints.position'],
     [noScreen]: ['structure.main.isReviewed', 'structure.main.note', 'structure.main.subPoints.note'] },
-  bibleMarks: { [identity]: ['bible', 'book'] },
+  bibleMarks: { [identity]: ['bible', 'book'], [written]: ['markedAt'] },
   tags: { [identity]: ['name'], [made]: ['required'] },
   occasionPlaces: { [identity]: ['occasionId'], [written]: ['ref'] },
   occasionWords: { [made]: ['words', 'topics', 'source', 'asked', 'askedAt', 'target', 'replaces', 'clears'] },
