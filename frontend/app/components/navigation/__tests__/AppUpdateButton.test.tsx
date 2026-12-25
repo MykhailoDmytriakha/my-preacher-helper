@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 
 import { AppUpdateButton } from '../AppUpdateButton';
+import { __resetNewerBuildForTests } from '@/utils/newerBuild';
 import { setPageReloading } from '@/utils/pageReloading';
 import { isIPadStandalonePwa } from '@utils/pwaEnv';
 import '@testing-library/jest-dom';
@@ -23,6 +24,9 @@ jest.mock('@utils/pwaEnv', () => ({
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+
+// One page, one answer: a newer build found in one test must not show in the next.
+afterEach(() => { act(() => __resetNewerBuildForTests()); });
 
 type Listener = () => void;
 

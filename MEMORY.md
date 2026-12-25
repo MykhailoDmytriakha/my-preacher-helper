@@ -175,4 +175,5 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - права администратора → `api/admin/adminAuth.ts` · gate-and-meter-an-ai-call
 - база не отвечает, квота — how long the server waits for Firestore → `services/storeAvailability.server.ts` · raise-route-time-limit
 - service worker, весь код офлайн → `frontend/scripts/pwa-precache.mjs` · set-up-the-service-worker
+- новая версия приложения, когда спросить — a newer build while the tab stays open → `utils/newerBuild.ts`; the comparison → `utils/runningBuild.ts` · set-up-the-service-worker
 - какие страницы открываются без сети → `utils/offlineShellRoutes.ts`; where their copies live → `utils/offlinePageStorage.ts` · set-up-the-service-worker

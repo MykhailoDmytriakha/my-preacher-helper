@@ -1,12 +1,12 @@
 'use client';
 
 import { ArrowPathIcon } from '@heroicons/react/24/outline';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import Tooltip from '@/components/ui/Tooltip';
 import { usePageReloading } from '@/hooks/usePageReloading';
+import { newerBuildReady, subscribeToNewerBuild } from '@/utils/newerBuild';
 import { reloadPage } from '@/utils/reloadPage';
-import { isRunningBuildBehind } from '@/utils/runningBuild';
 import { useTranslation } from '@locales/useTranslation';
 import { isIPadStandalonePwa } from '@utils/pwaEnv';
 
@@ -53,41 +53,19 @@ import { isIPadStandalonePwa } from '@utils/pwaEnv';
  * and the button appeared at 256s, offering an update to what was already open. A button that
  * sometimes cries wolf is a button people stop reading, and then the real one is missed too.
  *
- * So the changeover is only the PROMPT to ask; the question itself is a comparison of
- * versions: the one baked into this bundle against the one the server is serving right now
- * (`/api/health`). Cannot ask ⇒ say nothing: guessing "probably newer" is exactly how the
- * false button appeared, and a missed one costs nothing, because the update arrives by itself
- * the next time the app is opened from scratch.
+ * So the question is a comparison of versions: the one baked into this bundle against the one the
+ * server is serving right now (`/api/health`). WHEN it is asked belongs to `utils/newerBuild.ts`: on
+ * a return to the app, every five minutes on screen, and at a changeover. Cannot ask ⇒ say nothing:
+ * guessing "probably newer" is exactly how the false button appeared; the next reason to ask repeats it.
  */
 export function AppUpdateButton() {
   const { t } = useTranslation();
-  const [updateReady, setUpdateReady] = useState(false);
+  const updateReady = useSyncExternalStore(subscribeToNewerBuild, newerBuildReady, () => false);
   const [isIPadPwa, setIsIPadPwa] = useState(false);
   const reloading = usePageReloading();
 
   useEffect(() => {
     setIsIPadPwa(isIPadStandalonePwa());
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
-
-    const container = navigator.serviceWorker;
-    const hadControllerAtBoot = Boolean(container.controller);
-
-    let cancelled = false;
-
-    const onControllerChange = async () => {
-      if (!hadControllerAtBoot) return;
-      // The comparison and its silence on anything unproven live in one place (`runningBuild.ts`).
-      if (await isRunningBuildBehind() && !cancelled) setUpdateReady(true);
-    };
-
-    container.addEventListener('controllerchange', onControllerChange);
-    return () => {
-      cancelled = true;
-      container.removeEventListener('controllerchange', onControllerChange);
-    };
   }, []);
 
   if (!updateReady && !isIPadPwa) return null;
