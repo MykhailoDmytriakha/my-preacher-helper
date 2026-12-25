@@ -405,6 +405,14 @@ describe('the grips of a chosen passage', () => {
     expect(window.scrollBy).toHaveBeenLastCalledWith(0, -14);
   });
 
+  it('scrolls from the first move when the grip was taken outside the edge, however short the way into it', () => {
+    render(grips(copyOf(passageOf(1, 1))));
+    fireEvent.pointerDown(grip('last'), { pointerId: 1, clientY: 50 });
+    fireEvent.pointerMove(grip('last'), { pointerId: 1, clientY: 46 });
+    runFrames();
+    expect(window.scrollBy).toHaveBeenCalledWith(0, -14);
+  });
+
   it('leaves the text still when a grip taken beside the lower edge is pulled up, and scrolls when it is pulled further down', () => {
     const near = window.innerHeight - 30;
     render(grips(copyOf(passageOf(1, 1))));

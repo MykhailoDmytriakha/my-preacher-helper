@@ -177,6 +177,18 @@ export function PassageGrips({ root, copy, text, drawn }: {
       live.current.copy.moveEnd(now.end, verse, 'pull', now.piece);
     }
   };
+  /** What the text scrolls in, and the two edges of what is read of it now. */
+  const edgesNow = () => {
+    const pane = root.current?.closest<HTMLElement>('.overflow-y-auto');
+    // The upper edge is where the reading starts: under the phone's sticky header, the reader's measured top
+    // (`--reading-top`, `BibleBookReader`), as `readerSight` takes it (Codex review 30.11: held under the header, nothing).
+    const inset = root.current ? Number.parseFloat(getComputedStyle(root.current).getPropertyValue('--reading-top')) || 0 : 0;
+    const top = (pane ? pane.getBoundingClientRect().top : 0) + inset;
+    const bar = document.querySelector<HTMLElement>('[data-verse-bar]')?.getBoundingClientRect();
+    const paneBottom = pane ? pane.getBoundingClientRect().bottom : window.innerHeight;
+    const bottom = bar && bar.top > top + SCROLL_EDGE && bar.top < paneBottom ? bar.top : paneBottom;
+    return { pane, top, bottom };
+  };
   /**
    * A step of the text towards the pointer near the pane's edge; whether the text moved — at its end it does not. The bar of
    * the verses chosen stands over the text's lower part, so its top is the lower edge (as `readerSight` keeps a chosen
@@ -189,19 +201,12 @@ export function PassageGrips({ root, copy, text, drawn }: {
    */
   const scrollNear = (now: Pull) => {
     const y = now.clientY;
-    const pane = root.current?.closest<HTMLElement>('.overflow-y-auto');
-    // The upper edge is where the reading starts: under the phone's sticky header, the reader's measured top
-    // (`--reading-top`, `BibleBookReader`), as `readerSight` takes it (Codex review 30.11: held under the header, nothing).
-    const inset = root.current ? Number.parseFloat(getComputedStyle(root.current).getPropertyValue('--reading-top')) || 0 : 0;
-    const top = (pane ? pane.getBoundingClientRect().top : 0) + inset;
-    const bar = document.querySelector<HTMLElement>('[data-verse-bar]')?.getBoundingClientRect();
-    const paneBottom = pane ? pane.getBoundingClientRect().bottom : window.innerHeight;
-    const bottom = bar && bar.top > top + SCROLL_EDGE && bar.top < paneBottom ? bar.top : paneBottom;
+    const { pane, top, bottom } = edgesNow();
     const nearBottom = y > bottom - SCROLL_EDGE;
     const nearTop = y < top + SCROLL_EDGE;
     if (!nearBottom || y >= now.pressedY + SCROLL_INTENT) now.scrolls.down = true;
     if (!nearTop || y <= now.pressedY - SCROLL_INTENT) now.scrolls.up = true;
-    const by = nearBottom && now.scrolls.down ? SCROLL_STEP : !nearBottom && nearTop && now.scrolls.up ? -SCROLL_STEP : 0;
+    const by = nearBottom && now.scrolls.down ? SCROLL_STEP : nearTop && now.scrolls.up ? -SCROLL_STEP : 0;
     if (!by) return false;
     const before = pane ? pane.scrollTop : window.scrollY;
     if (pane) pane.scrollTop += by; else window.scrollBy(0, by);
@@ -241,6 +246,9 @@ export function PassageGrips({ root, copy, text, drawn }: {
       end: grip.end, piece: grip.piece, anchor: grip.end === 'first' ? grip.piece.last : grip.piece.first,
       pointerId: event.pointerId, clientY: event.clientY, pressedY: event.clientY, scrolls: { up: false, down: false }, at: grip.at, moving: grip.end, key: grip.key, element: event.currentTarget,
     };
+    // An edge the grip does not stand beside may scroll from the first move (Codex review, 2026-12-24).
+    const { top, bottom } = edgesNow();
+    pull.current.scrolls = { up: event.clientY >= top + SCROLL_EDGE, down: event.clientY <= bottom - SCROLL_EDGE };
     copy.pullStarted();
     setDrag({ ...spot, end: grip.end, at: grip.at });
     // Follow the pull on the window so it can finish even if its original verse scrolls out of the drawn chapters.
