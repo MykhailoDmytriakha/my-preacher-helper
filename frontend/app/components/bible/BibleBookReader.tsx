@@ -289,12 +289,13 @@ function useKeepPlaceOnPresentation(placeRef: { current: Place | null }, jumpTo:
 
 /**
  * THE BOOK'S LINE, from 768 px: navigation and the tools remain at hand above the text's pane.
- * From 1180 px — the owner's iPad gives the page 1200 — everything stands on one line (the owner, 2026-12-18: «выбор книги,
+ * From 1072 px — the owner's iPad gives the page 1200, and 1097 in a window of its own — everything stands on one line (the owner, 2026-12-18: «выбор книги,
  * глава, стих, поиск, маркер, карандаш, резинка и выбор перевода — всё в одну строку»): the colours open in the line before the
  * tool in hand, as they always have, and the search folds to its magnifier while they are out to give them room
  * (`useSearchPicker` `folded`; variant 6 on the canvas, the owner: «работает как и раньше, только кнопка поиск уменьшается»). The
  * widest line — a way back, the trail, «1 Фессалоникийцам», its place, the folded search, the pencil's six colours, the tools,
- * the translation — measures about 1 000 px. The threshold is 73.75 rem, 1180 px at the usual 16 px: a larger system font raises
+ * the translation — measures about 1 000 px, and the page's margins take 64; a longer way back squeezes the translation's
+ * name, never the row. The threshold is 67 rem, 1072 px at the usual 16 px: a larger system font raises
  * it with the words it widens (Codex review, 18.12); an arbitrary media query, as Tailwind drops `min-[…rem]` beside the px screens.
  * Narrower, the tools and translation keep a row of their own even while no tool is
  * taken: opening the colours must never add a row and move the text. The decision rests on the window's width alone, so the
@@ -312,14 +313,14 @@ function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, toolsRoom, 
   searchTrigger: ReactNode;
 }) {
   return (
-    <header ref={lineRef} className={`relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90 ${toolsRoom ? '[@media(min-width:73.75rem)]:flex-nowrap' : 'md:flex-nowrap'}`}>
+    <header ref={lineRef} className={`relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90 ${toolsRoom ? '[@media(min-width:67rem)]:flex-nowrap' : 'md:flex-nowrap'}`}>
       {wayBack ? <WayBack label={wayBack} onClick={onWayBack} /> : null}
       {trailButton}
       <BookPicker bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={text} locale={locale} wide onOpen={onOpen} />
       {text ? <ChapterControl bookId={bookId} bible={bible} locale={locale} current={currentChapter} verse={currentVerse} text={text} wide onOpen={(place) => onOpen(bookId, place)} /> : null}
       {opening ? <PlaceRoom bookId={bookId} bible={bible} place={opening} /> : null}
       {searchTrigger}
-      <div className={`flex min-w-0 items-center gap-1 ${toolsRoom ? 'w-full [@media(min-width:73.75rem)]:w-auto [@media(min-width:73.75rem)]:flex-1' : 'ml-auto'}`}>
+      <div className={`flex min-w-0 items-center gap-1 ${toolsRoom ? 'w-full [@media(min-width:67rem)]:w-auto [@media(min-width:67rem)]:flex-1' : 'ml-auto'}`}>
         {tools}
         <span className={`flex min-w-11 ${translationClass}`}>
           <TranslationPicker bible={bible} wide onPick={onChangeBible} />

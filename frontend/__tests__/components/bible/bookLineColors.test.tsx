@@ -42,13 +42,13 @@ beforeEach(() => {
 });
 
 // The owner, 2026-12-18 (variant 6 on the canvas): book, place, search, the three tools and the translation on one line from
-// 73.75 rem; while a tool's colours are out the search folds to its magnifier and gives them its room.
-it('folds the book line\'s search while a tool\'s colours are out, and keeps the line one row from 73.75 rem', async () => {
+// 67 rem; while a tool's colours are out the search folds to its magnifier and gives them its room.
+it('folds the book line\'s search while a tool\'s colours are out, and keeps the line one row from 67 rem', async () => {
   const { rerender } = render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={null} onOpenBook={jest.fn()} />);
   await screen.findByText('Третья глава');
   const line = screen.getByRole('heading', { level: 1, name: 'Ruth' }).closest('header') as HTMLElement;
   expect(within(line).getByTestId('line-tools')).toBeInTheDocument();
-  expect(line).toHaveClass('[@media(min-width:73.75rem)]:flex-nowrap');
+  expect(line).toHaveClass('[@media(min-width:67rem)]:flex-nowrap');
   expect(within(line).getByRole('button', { name: 'bible.search.openSearch' })).toHaveTextContent('bible.search.searchButton');
 
   mockColorsOut = true;
