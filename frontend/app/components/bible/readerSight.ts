@@ -60,19 +60,8 @@ export function touchedVerse(before: readonly VerseAt[] | null, after: readonly 
   return order(last) > lastBefore ? last : came[0];
 }
 
-/**
- * THE VERSE JUST CHOSEN STAYS IN SIGHT (visual pass, 2026-11-07): on a phone the bar of the verses chosen takes the lower
- * quarter of the screen, and a verse held there went under it — the bar named «Кол 3:24», the verse itself was hidden. Once
- * the finger or the button is lifted — moved while still pressed, the text would slide under it — the text moves up just
- * enough for the verse to stand above the bar. Only for a verse that came into the choice: one let go, or the person
- * scrolling with the bar open, moves nothing.
- */
-export function useChosenVerseInSight({ picked, textRef, surfaceRef, readingInsetRef }: {
-  picked: readonly VerseAt[] | null;
-  textRef: RefObject<HTMLElement | null>;
-  surfaceRef: RefObject<ReadingSurface>;
-  readingInsetRef: RefObject<number>;
-}): void {
+/** Runs what is asked once no finger, button or Pencil is down: the text never moves under a press. Returns how to let it go. */
+function useAfterLift(): (look: () => void) => () => void {
   // Every pointer on the screen, by its id: a finger resting on the text while the Pencil holds a verse keeps the text
   // still after the Pencil is lifted (Codex review, 2026-11-07 — one flag for all pointers let it slide under the finger).
   const pressed = useRef(new Set<number>());
@@ -88,39 +77,109 @@ export function useChosenVerseInSight({ picked, textRef, surfaceRef, readingInse
       window.removeEventListener('pointercancel', up, true);
     };
   }, []);
+  return useCallback((look: () => void) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const letGo = () => {
+      window.removeEventListener('pointerup', lifted, true);
+      window.removeEventListener('pointercancel', lifted, true);
+      if (timer) clearTimeout(timer);
+    };
+    // Every lift starts the wait again; the text moves once no pointer is down and the browser's click after the lift has
+    // landed where it was pressed. A hold that chose on the lift itself waits the same.
+    function lifted() {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        // A new press since: that gesture's own — this one waits for its lift too.
+        if (pressed.current.size) return;
+        letGo();
+        look();
+      }, AFTER_LIFT_MS);
+    }
+    window.addEventListener('pointerup', lifted, true);
+    window.addEventListener('pointercancel', lifted, true);
+    lifted();
+    return letGo;
+  }, []);
+}
+
+/**
+ * THE VERSE JUST CHOSEN STAYS IN SIGHT (visual pass, 2026-11-07): on a phone the bar of the verses chosen takes the lower
+ * quarter of the screen, and a verse held there went under it — the bar named «Кол 3:24», the verse itself was hidden. Once
+ * the finger or the button is lifted — moved while still pressed, the text would slide under it — the text moves up just
+ * enough for the verse to stand above the bar. Only for a verse that came into the choice: one let go, or the person
+ * scrolling with the bar open, moves nothing.
+ */
+export function useChosenVerseInSight({ picked, textRef, surfaceRef, readingInsetRef }: {
+  picked: readonly VerseAt[] | null;
+  textRef: RefObject<HTMLElement | null>;
+  surfaceRef: RefObject<ReadingSurface>;
+  readingInsetRef: RefObject<number>;
+}): void {
+  const afterLift = useAfterLift();
   const before = useRef<readonly VerseAt[] | null>(null);
   useEffect(() => {
     const touched = touchedVerse(before.current, picked);
     before.current = picked;
     if (!touched) return undefined;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const look = () => {
-      // A new press since: that gesture's own — this one waits for its lift too.
-      if (pressed.current.size) return;
-      window.removeEventListener('pointerup', lifted, true);
-      window.removeEventListener('pointercancel', lifted, true);
+    return afterLift(() => {
       const row = textRef.current?.querySelector<HTMLElement>(`[data-verse="${keyOf(touched)}"]`);
       const bar = document.querySelector<HTMLElement>('[data-verse-bar]');
       const surface = surfaceRef.current;
       if (!row || !bar || !surface) return;
       const box = row.getBoundingClientRect();
       bringIntoSight(surface, box, { top: surface.edge() + (readingInsetRef.current ?? 0), bottom: Math.min(bar.getBoundingClientRect().top, surface.bottom()) });
-    };
-    // Every lift starts the wait again; the text moves once no pointer is down and the browser's click after the lift has
-    // landed where it was pressed. A hold that chose on the lift itself waits the same.
-    function lifted() {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(look, AFTER_LIFT_MS);
+    });
+  }, [afterLift, picked, readingInsetRef, surfaceRef, textRef]);
+}
+
+/** What to look at when a passage changed: the end that moved, the whole passage when both did; null when neither did. */
+export function movedPart(before: readonly VerseAt[] | null, after: readonly VerseAt[] | null): { from: VerseAt; to: VerseAt } | null {
+  if (!before?.length || !after?.length) return null;
+  const from = after[0];
+  const to = after[after.length - 1];
+  const firstMoved = keyOf(before[0]) !== keyOf(from);
+  const lastMoved = keyOf(before[before.length - 1]) !== keyOf(to);
+  if (firstMoved && lastMoved) return { from, to };
+  if (firstMoved) return { from, to: from };
+  return lastMoved ? { from: to, to } : null;
+}
+
+/**
+ * THE END MOVED IN A COMMENT'S WINDOW IS SEEN IN THE TEXT BEHIND IT (the owner, 2026-12-25): off the screen, it is brought
+ * into sight once the finger is lifted, however far it went. The window given up or saved, the text goes back to where the
+ * person was reading; a saved comment is then looked for from there (`useRevealWritten`). Only a text with a pane of its
+ * own: on a phone the page is held still under the window, which covers it.
+ */
+export function usePreviewInSight({ previewed, textRef, surfaceRef, readingInsetRef }: {
+  previewed: readonly VerseAt[] | null;
+  textRef: RefObject<HTMLElement | null>;
+  surfaceRef: RefObject<ReadingSurface>;
+  readingInsetRef: RefObject<number>;
+}): void {
+  const afterLift = useAfterLift();
+  const before = useRef<readonly VerseAt[] | null>(null);
+  const readAt = useRef<{ pane: ReadingSurface['target']; top: number } | null>(null);
+  useEffect(() => {
+    const moved = movedPart(before.current, previewed);
+    before.current = previewed;
+    const surface = surfaceRef.current;
+    if (!previewed) {
+      // Turned meanwhile, the text may scroll with the page: the pane's place says nothing there.
+      if (readAt.current && surface?.target === readAt.current.pane) surface.scrollTo(readAt.current.top);
+      readAt.current = null;
+      return undefined;
     }
-    window.addEventListener('pointerup', lifted, true);
-    window.addEventListener('pointercancel', lifted, true);
-    lifted();
-    return () => {
-      window.removeEventListener('pointerup', lifted, true);
-      window.removeEventListener('pointercancel', lifted, true);
-      if (timer) clearTimeout(timer);
-    };
-  }, [picked, readingInsetRef, surfaceRef, textRef]);
+    if (!moved || !surface || surface.target === window) return undefined;
+    return afterLift(() => {
+      const boxOf = (at: VerseAt) => textRef.current?.querySelector<HTMLElement>(`[data-verse="${keyOf(at)}"]`)?.getBoundingClientRect();
+      const first = boxOf(moved.from);
+      if (!first) return;
+      const shift = sightShift({ top: first.top, bottom: (boxOf(moved.to) ?? first).bottom }, { top: surface.edge() + (readingInsetRef.current ?? 0), bottom: surface.bottom() });
+      if (!shift) return;
+      readAt.current ??= { pane: surface.target, top: surface.top() };
+      surface.scrollTo(surface.top() + shift);
+    });
+  }, [afterLift, previewed, readingInsetRef, surfaceRef, textRef]);
 }
 
 /**

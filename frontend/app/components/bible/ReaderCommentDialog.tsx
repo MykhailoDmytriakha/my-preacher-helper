@@ -3,17 +3,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { CommentDialog, type CommentTarget } from '@/components/CommentDialog';
+import { CommentDialog, type CommentDialogProps, type CommentTarget } from '@/components/CommentDialog';
 import { CommentIcon, ParagraphIcon } from '@/components/Icons';
 import { getLocalizedAbbrev } from '@/utils/bibleBooks';
 import { passageWords, type BookText } from '@/utils/bibleText';
 import { newClientId } from '@/utils/clientId';
-import { passagesIn, samePassage, withStoredBible } from '@/utils/scriptureReferenceNumbering';
+import { passageReference } from '@/utils/scriptureNeighbours';
+import { passagesIn, samePassage, versesHeldIn, withStoredBible } from '@/utils/scriptureReferenceNumbering';
 import { useTranslation } from '@locales/useTranslation';
 
 import { paragraphName, paragraphPlaceRefusal, sayFit, type BookCommentLayout } from './commentParagraphPlacement';
 import { fitCommentPassage, isParagraph, paragraphRefusal, versePosition, type LaidParagraph } from './commentParagraphs';
 import { passageLabel, type CommentDoorKind, type MinePlace } from './useBookUsage';
+import { pickedPassage, versesBetween } from './verseCopy/passagePick';
 import { PassagePickBar } from './verseCopy/PassagePickBar';
 
 import type { RibbonChapterComment } from './BookRibbon';
@@ -48,14 +50,6 @@ export type ReaderCommenting = ({ kind: 'edit'; id: string; opening?: ReaderComm
 /** Display provenance stays in the reader: the comment's target remains its stored id. */
 function editingComment(id: string, bookId: string, bible: BibleId, passage?: Passage, opener?: HTMLElement | null): ReaderCommenting {
   return { kind: 'edit', id, ...(passage ? { opening: { bookId, bible, passage } } : {}), ...(opener ? { opener } : {}) };
-}
-
-/** A passage chosen in the reader as a comment's place: one verse as before, a run with its last verse — past its chapter, with the chapter that verse stands in. */
-export function referenceOf(passage: PickedPassage, book: string, bible: BibleId, id: string): ScriptureReference {
-  const run = passage.toChapter !== passage.chapter
-    ? { toVerseChapter: passage.toChapter, toVerse: passage.toVerse }
-    : passage.toVerse !== passage.fromVerse ? { toVerse: passage.toVerse } : {};
-  return { id, bible, book, chapter: passage.chapter, fromVerse: passage.fromVerse, ...run };
 }
 
 /**
@@ -102,13 +96,27 @@ export function ReaderCommentDialog(props: {
     if (choosing) {
       copy.clear();
       // The verses it offered, taken back as they were: its place stays as written — in its own Bible, every piece of it.
-      if (!samePassage(passage, choosing.offered)) choosing.moveTo(referenceOf(passage, bookId, bible, choosing.id));
+      if (!samePassage(passage, choosing.offered)) choosing.moveTo(passageReference(passage, bookId, bible, choosing.id));
       setChoosing(null);
       return;
     }
     if (onWrite) { onWrite(newParagraph ? 'paragraph' : 'comment', passage); return; }
     copy.clear();
-    setCommenting({ kind: 'new', reference: referenceOf(passage, bookId, bible, newClientId()), paragraph: newParagraph });
+    setCommenting({ kind: 'new', reference: passageReference(passage, bookId, bible, newClientId()), paragraph: newParagraph });
+  };
+  // The verses the window moves its comment to, lit in the text behind it; the comment itself moves on «Готово» alone.
+  const { preview } = copy;
+  const showPlace = useCallback((reference: ScriptureReference | null) => {
+    preview(reference?.book === bookId ? versesHeldIn(reference, bible) : null);
+  }, [preview, bookId, bible]);
+  const editing = commenting?.kind === 'edit' ? commenting.id : undefined;
+  // The ruler's ends keep the paragraphs' rule as the choice in the text does; in another book or Bible «Готово» checks alone.
+  const fitVerses: NonNullable<CommentDialogProps['fitVerses']> = ({ book, bible: counted, passage }, end, before, paragraph) => {
+    const layout = paragraph && text && book === bookId && counted === bible ? paragraphsForBook(bookId) : null;
+    if (!layout || !text) return { passage };
+    const verses = (one: PickedPassage) => versesBetween(text, { chapter: one.chapter, verse: one.fromVerse }, { chapter: one.toChapter, verse: one.toVerse });
+    const fit = fitCommentPassage(text, layout.laid, verses(passage), end, verses(before), editing);
+    return { passage: pickedPassage(text, fit.verses) ?? passage, ...(fit.said ? { said: sayFit(fit.said, (id) => paragraphName(layout.bodyOf(id)), t) } : {}) };
   };
   const runHere = (here: ScriptureReference) => choosableRun(here, bookId, bible);
   // Said where «Изменить стихи» would stand: the comment's own Bible, where its verses are one run again.
@@ -125,7 +133,6 @@ export function ReaderCommentDialog(props: {
       to: { chapter: offered.toChapter, verse: offered.toVerse }, purpose: 'comment', asParagraph,
     });
   };
-  const editing = commenting?.kind === 'edit' ? commenting.id : undefined;
   // Every projected piece follows the destination book's same rule — the paragraphs' rule, a paragraph's alone: a comment
   // on several verses crosses nothing (the owner, 2026-11-06). Never chosen, the kind is read from the length as before.
   const placeRefusal = (reference: ScriptureReference, paragraph?: boolean) =>
@@ -141,7 +148,7 @@ export function ReaderCommentDialog(props: {
         />
       ) : null}
       {commenting && text && key ? (
-        <OpenReaderCommentDialog key={key} {...props} commenting={commenting} text={text} away={choosing?.key === key} onChooseVerses={chooseVerses} versesRefusal={versesRefusal} placeRefusal={placeRefusal} />
+        <OpenReaderCommentDialog key={key} {...props} commenting={commenting} text={text} away={choosing?.key === key} onChooseVerses={chooseVerses} onPlacePreview={showPlace} fitVerses={fitVerses} versesRefusal={versesRefusal} placeRefusal={placeRefusal} />
       ) : null}
     </>
   );
@@ -164,7 +171,7 @@ export function versesNotChoosable(here: ScriptureReference, bookId: string, bib
   return here.book === bookId ? 'notOneRun' : 'otherBook';
 }
 
-function OpenReaderCommentDialog({ commenting, text, bookId, bible, locale, passageOf, onClose, onSaved, away, onChooseVerses, versesRefusal, placeRefusal }: {
+function OpenReaderCommentDialog({ commenting, text, bookId, bible, locale, passageOf, onClose, onSaved, away, onChooseVerses, onPlacePreview, fitVerses, versesRefusal, placeRefusal }: {
   commenting: ReaderCommenting;
   text: BookText;
   bookId: string;
@@ -177,6 +184,8 @@ function OpenReaderCommentDialog({ commenting, text, bookId, bible, locale, pass
   onSaved?: (id: string) => void;
   away: boolean;
   onChooseVerses: (here: ScriptureReference, moveTo: (reference: ScriptureReference) => void, asParagraph?: boolean) => void;
+  onPlacePreview: (reference: ScriptureReference | null) => void;
+  fitVerses: CommentDialogProps['fitVerses'];
   versesRefusal: (here: ScriptureReference) => string | null;
   placeRefusal: (reference: ScriptureReference, paragraph?: boolean) => FailureWords | null;
 }) {
@@ -207,7 +216,7 @@ function OpenReaderCommentDialog({ commenting, text, bookId, bible, locale, pass
       return shown ? isParagraph(shown) : pieces.some(isParagraph);
     },
   } : undefined;
-  return <CommentDialog target={target} place={place} context={context} bible={bible} placeOf={placeOf} onClose={onClose} onSaved={onSaved} returnFocusTo={returnFocusTo} openingPlace={opening ? place : undefined} away={away} onChooseVerses={onVerses ? onChooseVerses : undefined} versesRefusal={versesRefusal} placeRefusal={placeRefusal} paragraphChoice={paragraphChoice} />;
+  return <CommentDialog target={target} place={place} context={context} bible={bible} placeOf={placeOf} onClose={onClose} onSaved={onSaved} returnFocusTo={returnFocusTo} openingPlace={opening ? place : undefined} away={away} onChooseVerses={onVerses ? onChooseVerses : undefined} onPlacePreview={onPlacePreview} fitVerses={fitVerses} versesRefusal={versesRefusal} placeRefusal={placeRefusal} paragraphChoice={paragraphChoice} />;
 }
 
 /**
@@ -322,6 +331,6 @@ export function useWriteOnVerses({ setCommenting, bookId, bible, laid, bodyOf, c
       if (refusal) { toast.error(sayFit(refusal, (id) => paragraphName(bodyOf(id)), t)); return; }
     }
     clear();
-    setCommenting({ kind: 'new', reference: referenceOf(passage, bookId, bible, newClientId()), paragraph: kind === 'paragraph' });
+    setCommenting({ kind: 'new', reference: passageReference(passage, bookId, bible, newClientId()), paragraph: kind === 'paragraph' });
   }, [setCommenting, bookId, bible, laid, bodyOf, clear, t]);
 }

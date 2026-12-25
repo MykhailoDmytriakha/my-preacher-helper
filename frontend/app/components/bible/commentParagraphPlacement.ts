@@ -38,6 +38,8 @@ export function paragraphPlaceRefusal(reference: ScriptureReference, bible: Bibl
   const others = layout.laid.filter(item => item.owner !== editing);
   for (const span of spans) {
     const refusal = paragraphRefusal(span, others);
+    // A place is named as it would stand; only a choice of verses is said to have «stopped» at a paragraph (`sayFit`).
+    if (refusal?.why === 'cross') return { key: 'comment.placeCrosses', values: { title: paragraphName(layout.bodyOf(refusal.with)) } };
     if (refusal) return paragraphFitWords(refusal, id => paragraphName(layout.bodyOf(id)));
   }
   return null;

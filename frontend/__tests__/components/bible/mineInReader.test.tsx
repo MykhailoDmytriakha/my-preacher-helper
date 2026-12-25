@@ -478,6 +478,23 @@ describe('cached paragraphs in a comment destination', () => {
   });
 });
 
+/** The ruler of a comment's verses, opened by the pencil beside its place unless it is open already. */
+const openRuler = async () => {
+  if (!screen.queryByTestId('verse-ruler')) await userEvent.click(await screen.findByRole('button', { name: 'comment.changeVerses' }));
+  return screen.findByTestId('verse-ruler');
+};
+const chooseInText = async () => { await openRuler(); await userEvent.click(screen.getByTestId('comment-choose-verses')); };
+/** The whole passage pulled along the ruler by so many verses. */
+const moveOnRuler = async (verses: number) => {
+  const ruler = await openRuler();
+  const step = verses * Number.parseFloat(within(ruler).getAllByRole('button', { name: /^\d+:\d+/ })[0].style.width);
+  // jsdom has no PointerEvent: a mouse event that keeps the pointer's id.
+  const pointer = (type: string, clientX: number) => Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX }), { pointerId: 1 });
+  fireEvent(screen.getByTestId('ruler-band'), pointer('pointerdown', 100));
+  fireEvent(window, pointer('pointermove', 100 + step));
+  fireEvent(window, pointer('pointerup', 100 + step));
+};
+
 describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () => {
   const comment = (id: string, content: string, ref: Record<string, unknown>) => row(id, { type: 'comment', content, scriptureRefs: [{ id: `r-${id}`, bible: 'rst', book: 'Ruth', ...ref }], tags: [] });
   const verseText = (key: string) => document.querySelector(`[data-verse="${key}"] [data-verse-text]`) as HTMLElement;
@@ -763,13 +780,13 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     await userEvent.click(await screen.findByText('Куда ты пойдёшь'));
     expect(await screen.findByLabelText('comment-editor')).toHaveValue('Куда ты пойдёшь');
     // Escape while the verses are chosen lets the choice go, not the window: it comes back with its words.
-    await userEvent.click(screen.getByTestId('comment-choose-verses'));
+    await chooseInText();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.keyboard('{Escape}');
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Руф 1:16' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('comment-editor')).toHaveValue('Куда ты пойдёшь');
-    await userEvent.click(screen.getByTestId('comment-choose-verses'));
+    await chooseInText();
     // Stepped aside: no window over the text, the bar instead — and the text answers presses.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('region', { name: 'Руф 1:16' })).toBeInTheDocument();
@@ -796,7 +813,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     ] };
     renderRuth();
     await userEvent.click(await screen.findByText('Куда ты пойдёшь'));
-    await userEvent.click(await screen.findByTestId('comment-choose-verses'));
+    await chooseInText();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByText('Конец пути в Моав'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -813,10 +830,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     ] };
     renderRuth();
     await userEvent.click(await screen.findByText('Возвращение'));
-    await userEvent.click(await screen.findByRole('button', { name: 'comment.move' }));
-    const list = await screen.findByTestId('comment-place-list');
-    const at15 = within(list).getAllByRole('button').find((button) => button.textContent?.startsWith('1:15'))!;
-    await userEvent.click(at15);
+    await moveOnRuler(-5);
     expect(await screen.findByTestId('comment-moved')).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.done' }));
     expect(studyWrites()).toEqual([]);
@@ -843,18 +857,56 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     mockRows = { studyNotes: [comment('one', 'Куда ты пойдёшь', { chapter: 1, fromVerse: 16 })] };
     renderRuth();
     await userEvent.click(await screen.findByText('Куда ты пойдёшь'));
-    await userEvent.click(await screen.findByTestId('comment-choose-verses'));
+    await chooseInText();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     fireEvent.click(verseText('1:18'), { detail: 1 });
     await userEvent.click(within(screen.getByRole('region', { name: 'Руф 1:16–18' })).getByRole('button', { name: 'common.done' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'comment.move' }));
-    const list = await screen.findByTestId('comment-place-list');
-    await userEvent.click(within(list).getAllByRole('button').find((button) => button.textContent?.startsWith('1:19'))!);
+    await moveOnRuler(3);
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.done' }));
     const saved = await changedComment();
     expect(saved.changes).toContainEqual(expect.objectContaining({ path: ['scriptureRefs'],
       after: { exists: true, value: [expect.objectContaining({ chapter: 1, fromVerse: 19, toVerse: 21 })] },
     }));
+  });
+
+  // The owner, 2026-12-25: the text behind the window follows the ruler at once; the heading moves on «Готово» alone.
+  describe('the verses on the ruler are lit in the text behind the window', () => {
+    const start = async () => {
+      mockRows = { studyNotes: [
+        comment('one', 'Обещание Руфи', { chapter: 1, fromVerse: 16, toVerse: 18 }),
+        comment('two', 'Возвращение', { chapter: 1, fromVerse: 20, toVerse: 21 }),
+      ] };
+      renderRuth();
+      await userEvent.click(await screen.findByText('Обещание Руфи'));
+      await openRuler();
+    };
+
+    it('from the moment it opens, wherever they go, until the change is given up', async () => {
+      await start();
+      await waitFor(() => expect(chosenKeys()).toEqual(['1:16', '1:17', '1:18']));
+      await moveOnRuler(-2);
+      await waitFor(() => expect(chosenKeys()).toEqual(['1:14', '1:15', '1:16']));
+      // Closed, the ruler leaves what was changed lit: it still waits for «Готово».
+      await userEvent.click(screen.getByRole('button', { name: 'comment.changeVerses' }));
+      expect(chosenKeys()).toEqual(['1:14', '1:15', '1:16']);
+      await userEvent.click(screen.getByRole('button', { name: 'comment.moveBack' }));
+      await waitFor(() => expect(chosenKeys()).toEqual([]));
+    });
+
+    it('and says while they stand across another paragraph', async () => {
+      await start();
+      await moveOnRuler(2);
+      expect(await screen.findByText(/^comment\.placeCrosses/)).toBeInTheDocument();
+    });
+
+    it('takes the other paragraph whole when an end is moved into it, and says so', async () => {
+      await start();
+      const last = screen.getByRole('slider', { name: 'comment.ruler.last' });
+      fireEvent.keyDown(last, { key: 'ArrowRight' });
+      fireEvent.keyDown(last, { key: 'ArrowRight' });
+      await waitFor(() => expect(chosenKeys()).toEqual(['1:16', '1:17', '1:18', '1:19', '1:20', '1:21']));
+      expect(screen.getByText(/^comment\.pick\.took/)).toBeInTheDocument();
+    });
   });
 
   it('gives an analysis over a chapter\'s seam its bar to its last verse (BUG-20261031-verse-run-across-chapter-cut)', async () => {
@@ -883,7 +935,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     renderBook(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={onOpenBook} />);
     await userEvent.click(await screen.findByText('Original'));
     fireEvent.change(await screen.findByLabelText('comment-editor'), { target: { value: 'Unsaved words' } });
-    await userEvent.click(screen.getByTestId('comment-choose-verses'));
+    await chooseInText();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'bible.nextBook' }));
     expect(onOpenBook).not.toHaveBeenCalled();
@@ -902,7 +954,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     const stepAside = async () => {
       await userEvent.click(await screen.findByText('Original'));
       fireEvent.change(await screen.findByLabelText('comment-editor'), { target: { value: 'Unsaved words' } });
-      await userEvent.click(screen.getByTestId('comment-choose-verses'));
+      await chooseInText();
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     };
     const original = () => row('one', { type: 'comment', content: 'Original', scriptureRefs: [{ id: 'r-one', bible: 'rst', book: 'Ruth', chapter: 1, fromVerse: 16 }] });
@@ -1060,9 +1112,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     ] };
     renderRuth();
     await userEvent.click(await screen.findByText('Moving'));
-    await userEvent.click(await screen.findByRole('button', { name: 'comment.move' }));
-    const list = await screen.findByTestId('comment-place-list');
-    await userEvent.click(within(list).getAllByRole('button').find((button) => button.textContent?.startsWith('1:15'))!);
+    await moveOnRuler(-5);
     fireEvent.change(screen.getByLabelText('comment-editor'), { target: { value: Array(70).fill('word').join(' ') } });
     fireEvent.change(screen.getByLabelText(/comment.noteTitle/), { target: { value: 'New note' } });
     await userEvent.click(screen.getByRole('button', { name: 'comment.toNote' }));

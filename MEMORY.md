@@ -73,6 +73,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - ссылка, место Писания — how a reference is written and searched → `utils/scriptureReference.ts` · format-scripture-reference
 - псалом, нумерация, версификация — the same place in another Bible → `utils/versification` · add-a-bible-translation
 - диапазон, конец стиха — where a verse range ends, across chapters too → `utils/scriptureReferenceNumbering.ts` · format-scripture-reference
+- линейка, стихи отрывка — a passage chosen on the chapter ruler → `components/bible/VerseRuler.tsx`; the rule of a pressed or pulled verse → `utils/passagePick.ts` (`stretchRun`, `pulledRun`)
 - продиктованная ссылка — «глава», «стих», numbers in words → `utils/scriptureReferenceNormalizer.ts` · format-scripture-reference
 - падеж, название книги — book names in grammatical cases → `utils/scriptureReferenceParser.ts` · format-scripture-reference
 - ссылка в тексте — references that can be pressed while reading → `components/bible/ScriptureLinks.tsx` · format-scripture-reference

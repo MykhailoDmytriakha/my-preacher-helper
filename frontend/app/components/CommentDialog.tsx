@@ -2,6 +2,7 @@
 
 import { EngineCommentWindow } from '@/components/EngineCommentWindow';
 
+import type { FitVerses } from '@/components/CommentPlaceMove';
 import type { ScriptureReference } from '@/models/models';
 import type { FailureWords } from '@/utils/actionFailureMessage';
 import type { BibleId } from '@/utils/bibles';
@@ -51,6 +52,16 @@ export type CommentDialogProps = {
    * chosen — the move waits for «Готово», as a move from the list does.
    */
   onChooseVerses?: (here: ScriptureReference, moveTo: (reference: ScriptureReference) => void, asParagraph?: boolean) => void;
+  /**
+   * The place while it is being changed — under the finger, or changed and not saved yet; null once it is saved, given up or
+   * never touched. The screen under the window shows it (the owner, 2026-12-25), and stores nothing.
+   */
+  onPlacePreview?: (reference: ScriptureReference | null) => void;
+  /**
+   * The rule the reader keeps while verses are chosen in its text, for the ruler too: an end stops at another paragraph or
+   * takes it whole, and says so. Asked with what the comment is now; none — the ends go anywhere, and «Готово» checks.
+   */
+  fitVerses?: (...asked: [...Parameters<FitVerses>, paragraph?: boolean]) => ReturnType<FitVerses>;
   /** With `onChooseVerses`: why its verses cannot be chosen in the text there (another book, not one run of verses); null — they can. */
   versesRefusal?: (here: ScriptureReference) => string | null;
   /**

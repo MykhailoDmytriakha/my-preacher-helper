@@ -221,6 +221,7 @@ it('explains when the verse picker opened on a reference since replaced elsewher
   let finishPick: ((reference: import('@/models/models').ScriptureReference) => void) | undefined;
   await openComment(undefined, (_here, select) => { finishPick = select; });
   fireEvent.click(screen.getByRole('button', { name: 'comment.changeVerses' }));
+  fireEvent.click(screen.getByRole('button', { name: 'comment.chooseInText' }));
   expect(finishPick).toBeDefined();
   const replacement = { ...reference, id: 'replacement', fromVerse: 33 };
   await otherDeviceSaves({ scriptureRefs: [replacement] });

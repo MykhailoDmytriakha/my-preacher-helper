@@ -34,6 +34,25 @@ export function versesBetween(text: BookText, from: VerseAt, to: VerseAt): Verse
   return verses;
 }
 
+/** A passage by the places of its first and last verse in the book. */
+export type VerseRun = { first: number; last: number };
+
+/** `stretchPassage` by places in the book, for whoever holds a passage as its two ends (the chapter's ruler, `VerseRuler`). */
+export function stretchRun({ first, last }: VerseRun, at: number): VerseRun & { end: 'first' | 'last' | null } {
+  if (at > last) return { first, last: at, end: 'last' };
+  if (at < first) return { first: at, last, end: 'first' };
+  if (first === last) return { first, last, end: null };
+  if (at === last) return { first, last: last - 1, end: 'last' };
+  if (at === first) return { first: first + 1, last, end: 'first' };
+  return at - first < last - at ? { first: at, last, end: 'first' } : { first, last: at, end: 'last' };
+}
+
+/** `pulledEnd` by places in the book: one end pulled to a verse; past the other end the passage flips. */
+export function pulledRun({ first, last }: VerseRun, end: 'first' | 'last', at: number): VerseRun {
+  const other = end === 'first' ? last : first;
+  return { first: Math.min(at, other), last: Math.max(at, other) };
+}
+
 /**
  * A PASSAGE IS ONE PIECE OF TEXT — an analysis's (the owner, canvas «Разбор структуры», 2026-10-29) and a comment's
  * paragraph (31.10): a verse below or above stretches it to that verse; its first or last verse is taken off; a verse in
@@ -48,14 +67,11 @@ export function stretchPassage(text: BookText, chosen: readonly VerseAt[], at: V
   const target = bookIndex(text, at);
   const start = bookIndex(text, first);
   const finish = bookIndex(text, last);
-  if (target > finish) return { verses: versesBetween(text, first, at), end: 'last' };
-  if (target < start) return { verses: versesBetween(text, at, last), end: 'first' };
-  if (sorted.length === 1) return { verses: sorted, end: null };
-  if (target === finish) return { verses: sorted.slice(0, -1), end: 'last' };
-  if (target === start) return { verses: sorted.slice(1), end: 'first' };
-  return target - start < finish - target
-    ? { verses: versesBetween(text, at, last), end: 'first' }
-    : { verses: versesBetween(text, first, at), end: 'last' };
+  const { end } = stretchRun({ first: start, last: finish }, target);
+  if (end === null) return { verses: sorted, end };
+  if (sorted.length > 1 && target === finish) return { verses: sorted.slice(0, -1), end };
+  if (sorted.length > 1 && target === start) return { verses: sorted.slice(1), end };
+  return { verses: end === 'first' ? versesBetween(text, at, last) : versesBetween(text, first, at), end };
 }
 
 /**

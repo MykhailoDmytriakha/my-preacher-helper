@@ -43,7 +43,7 @@ import { PhoneReaderTools } from './PhoneReaderTools';
 import { useReaderTrail, type TrailBack } from './PlaceTrail';
 import { arriveOnTrail, changeTranslationOnTrail, headedOnTrail, headOnTrail, leaveOnTrail, openedForTranslation, ownTrailPlace, stepOnTrail } from './placeTrailStore';
 import { ReaderCommentDialog, useCommentDoors, useCommentHoldsReader, useCommentLimit, useReaderCommenting, useWriteOnVerses } from './ReaderCommentDialog';
-import { arrivalTarget, useChosenVerseInSight, useRevealWritten } from './readerSight';
+import { arrivalTarget, useChosenVerseInSight, usePreviewInSight, useRevealWritten } from './readerSight';
 import { carriedOn, echoedPosition, GLIDE_MS, readingSurface, SCROLL_ECHO_MS } from './readingSurface';
 import { openedAlone } from './search/foundInBible';
 import { useFoundInReader } from './search/useFoundInReader';
@@ -542,6 +542,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   // The verse just chosen never hides under the bar of the verses chosen, and a comment just written stands in sight
   // (`readerSight.ts`, visual pass 2026-11-07).
   useChosenVerseInSight({ picked: verseCopy.picked, textRef, surfaceRef, readingInsetRef });
+  usePreviewInSight({ previewed: verseCopy.previewed, textRef, surfaceRef, readingInsetRef });
   const revealWritten = useRevealWritten({ textRef, surfaceRef, readingInsetRef });
   const commentDoors = useCommentDoors({ ready: commentsReady, commentOn, commentPassage, setCommenting, bookId, bible, chooseParagraph });
   // The links' chips and the signs of marks shape a chapter's height: those measured before are doubted.

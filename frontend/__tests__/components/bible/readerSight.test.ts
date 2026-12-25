@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 
-import { arrivalTarget, sightShift, touchedVerse, useChosenVerseInSight } from '@/components/bible/readerSight';
+import { movedPart, arrivalTarget, sightShift, touchedVerse, useChosenVerseInSight } from '@/components/bible/readerSight';
 
 // Visual pass 2026-11-07, live on a 390 px phone: a verse held at 694–788 px went under the bar of the verses chosen (its top
 // at 652 px), and a paragraph written on the verse at the top got its heading under the header.
@@ -135,5 +135,21 @@ describe('where a jump to a verse lands', () => {
   it('is the verse when its headings would push it past the upper half of the room', () => {
     const [, row] = page(heading(-200), verseRow('3:18', 200));
     expect(arrivalTarget(row, 700)).toBe(row);
+  });
+});
+
+describe('movedPart', () => {
+  const run = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ chapter: 2, verse: from + i }));
+  const at = (verse: number) => ({ chapter: 2, verse });
+
+  it('is the end that moved, also when the passage grew shorter', () => {
+    expect(movedPart(run(6, 16), run(6, 14))).toEqual({ from: at(14), to: at(14) });
+    expect(movedPart(run(6, 16), run(3, 16))).toEqual({ from: at(3), to: at(3) });
+  });
+
+  it('is the whole passage when it moved whole, and nothing when it only came or stayed', () => {
+    expect(movedPart(run(6, 8), run(9, 11))).toEqual({ from: at(9), to: at(11) });
+    expect(movedPart(null, run(6, 8))).toBeNull();
+    expect(movedPart(run(6, 8), run(6, 8))).toBeNull();
   });
 });

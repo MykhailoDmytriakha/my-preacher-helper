@@ -67,3 +67,49 @@ describe('the place a comment moves to, named and quoted', () => {
     expect(result.current.context).toBe('kjv 51:10');
   });
 });
+
+// The title, the light in the text and the ruler name one place in one numbering (live check, 2026-12-25: «Пс 41:1–6» stood
+// over a ruler of Psalm 42).
+describe('the ruler of a comment written in another Bible', () => {
+  const standing = { id: 'r', bible: 'kjv' as const, book: 'Psalms', chapter: 42, fromVerse: 2, toVerse: 5 };
+  const open = (ref: Parameters<typeof useCommentPlace>[0]['standing']) => renderHook(() => useCommentPlace({ standing: ref, newPlace: undefined, choosesOwn: false, bible: 'rst', notes: [], ownId: 'c' })).result;
+
+  it('counts in the Bible the reader shows, and writes a move in it', () => {
+    const result = open(standing);
+    expect(result.current.ruler).toEqual(expect.objectContaining({ bible: 'rst', writtenIn: undefined, passage: { chapter: 41, fromVerse: 3, toChapter: 41, toVerse: 6 } }));
+    act(() => result.current.ruler!.onChange({ chapter: 41, fromVerse: 3, toChapter: 41, toVerse: 7 }));
+    expect(result.current.moved).toEqual({ id: 'r', bible: 'rst', book: 'Psalms', chapter: 41, fromVerse: 3, toVerse: 7 });
+  });
+
+  it('is no move when it comes back to the same verses, though their numbers are the other Bible\'s', () => {
+    const result = open(standing);
+    act(() => result.current.ruler!.onChange({ chapter: 41, fromVerse: 3, toChapter: 41, toVerse: 7 }));
+    act(() => result.current.ruler!.onChange({ chapter: 41, fromVerse: 3, toChapter: 41, toVerse: 6 }));
+    expect(result.current.moved).toBeNull();
+  });
+
+  it('keeps its own numbers where it is not one run here, and says whose they are', () => {
+    const result = open({ id: 'r', bible: 'kjv', book: 'Romans', chapter: 16, fromVerse: 23, toVerse: 25 });
+    expect(result.current.ruler).toEqual(expect.objectContaining({ bible: 'kjv', writtenIn: 'kjv', count: 3 }));
+  });
+
+  // Codex review, 2026-12-25: Synodal Psalm 12:1 and 12:1–2 are both King James 13:1, and the change was dropped as none.
+  it('keeps a change that another Bible does not tell apart', () => {
+    const result = open({ id: 'r', bible: 'rst', book: 'Psalms', chapter: 12, fromVerse: 1 });
+    act(() => result.current.ruler!.onChange({ chapter: 12, fromVerse: 1, toChapter: 12, toVerse: 2 }));
+    expect(result.current.moved).toEqual({ id: 'r', bible: 'rst', book: 'Psalms', chapter: 12, fromVerse: 1, toVerse: 2 });
+  });
+
+  // Codex review, 2026-12-25: King James Romans 16:23–25 is two pieces here and 16:23–24 one: the ruler changed its numbers
+  // under the finger, and the pull was lost.
+  it('keeps its numbers while the verses are under the finger', () => {
+    const result = open({ id: 'r', bible: 'kjv', book: 'Romans', chapter: 16, fromVerse: 23, toVerse: 25 });
+    act(() => result.current.ruler!.onPull({ chapter: 16, fromVerse: 23, toChapter: 16, toVerse: 24 }));
+    expect(result.current.pulling).toBe(true);
+    expect(result.current.ruler!.bible).toBe('kjv');
+    const back = open(standing);
+    act(() => back.current.ruler!.onPull({ chapter: 41, fromVerse: 3, toChapter: 41, toVerse: 6 }));
+    expect(back.current.moved).toBeNull();
+    expect(back.current.ruler!.bible).toBe('rst');
+  });
+});

@@ -126,6 +126,9 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   const canShare = useSyncExternalStore(subscribeNever, canShareNow, () => false);
   const [menu, setMenu] = useState<VerseMenuAt | null>(null);
   const [picked, setPicked] = useState<VerseAt[] | null>(null);
+  // The verses a comment's window over the text moves it to (`ReaderCommentDialog`): lit as chosen ones are, and nothing
+  // more — no grips, no bar, no press on the text. A choice made in the text has the light first.
+  const [previewed, setPreviewed] = useState<VerseAt[] | null>(null);
   const pickedRef = useRef<VerseAt[] | null>(null);
   const publishChoice = useCallback((next: VerseAt[] | null) => {
     pickedRef.current = next;
@@ -475,8 +478,8 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   const heldAt = held ?? (menu && !menu.chosen ? menu : null);
   const heldKey = heldAt && !(picked ?? []).some((one) => verseKey(one) === verseKey(heldAt)) ? verseKey(heldAt) : null;
   useEffect(() => {
-    setOnRows(textRef.current, VERSE_CHOSEN_ATTRIBUTE, new Set((picked ?? []).map(verseKey)));
-  }, [picked, drawn, text, textRef]);
+    setOnRows(textRef.current, VERSE_CHOSEN_ATTRIBUTE, new Set((picked ?? previewed ?? []).map(verseKey)));
+  }, [picked, previewed, drawn, text, textRef]);
   useEffect(() => {
     setOnRows(textRef.current, VERSE_HELD_ATTRIBUTE, new Set(heldKey ? [heldKey] : []));
   }, [heldKey, drawn, text, textRef]);
@@ -539,7 +542,7 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     ribbonMenu,
     menu, openMenu, openChosenMenu, closeMenu: useCallback(() => setMenu(null), []),
     hold: setHeld,
-    picked, picking: choosing, byTouch, startPicking, toggle, rangeTo, clear, cancelSelection,
+    picked, previewed, preview: setPreviewed, picking: choosing, byTouch, startPicking, toggle, rangeTo, clear, cancelSelection,
     purpose, asParagraph, startPassage, moveEnd, pullStarted, pullEnded, isPulling, takesPullClick, forgetPullClick, passage: purpose !== 'copy' && picked && text ? pickedPassage(text, picked) : null,
     copy, share, canShare,
     wordsOf, labelOf, placeOf, runOf, linksOf, openLinks,

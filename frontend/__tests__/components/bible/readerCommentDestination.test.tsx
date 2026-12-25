@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import '@testing-library/jest-dom';
 
 import { ReaderCommentDialog } from '@/components/bible/ReaderCommentDialog';
+import { CommentDialog } from '@/components/CommentDialog';
 import { layParagraphs } from '@/components/bible/commentParagraphs';
 import { useVerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
 import { DataEngineProvider } from '@/data-engine/react.client';
@@ -83,7 +84,7 @@ async function openWindow(props: Props = {}, recoveryReady?: Promise<void>) {
 }
 
 async function moveAndSave() {
-  const move = screen.getByRole('button', { name: 'comment.move' });
+  const move = screen.getByRole('button', { name: 'comment.changeVerses' });
   await waitFor(() => expect(move).toBeEnabled());
   fireEvent.click(move);
   fireEvent.click(screen.getByRole('button', { name: 'comment.moveElsewhere' }));
@@ -101,7 +102,7 @@ beforeEach(() => {
 it('refuses a moved paragraph crossing a paragraph in the destination book and retains its words', async () => {
   const harness = await openWindow();
   await moveAndSave();
-  expect(toast.error).toHaveBeenCalledWith('comment.pick.cross: Target paragraph words');
+  expect(toast.error).toHaveBeenCalledWith('comment.placeCrosses: Target paragraph words');
   expect(harness.transport.send).not.toHaveBeenCalled();
   expect(screen.getByLabelText('comment-editor')).toHaveValue(originalWords);
 });
@@ -118,7 +119,7 @@ it('checks the destination pieces in the reader Bible while preserving the autho
   mockEngine.notes[0].scriptureRefs = [source];
   const harness = await openWindow({ source, readerBible: 'rst', existing: [reference('Romans', 14, 23, 25, 'rst')] });
   await moveAndSave();
-  expect(toast.error).toHaveBeenCalledWith('comment.pick.cross: Target paragraph words');
+  expect(toast.error).toHaveBeenCalledWith('comment.placeCrosses: Target paragraph words');
   expect(harness.transport.send).not.toHaveBeenCalled();
   expect(harness.server.value?.scriptureRefs).toEqual([source]);
 });
@@ -132,7 +133,7 @@ it('keeps the existing same-book rule', async () => {
   mockTarget = { book: 'Ruth', chapter: 1, verse: 7 };
   const harness = await openWindow({ existing: [reference('Ruth', 1, 5, 8)] });
   await moveAndSave();
-  expect(toast.error).toHaveBeenCalledWith('comment.pick.cross: My preserved comment words');
+  expect(toast.error).toHaveBeenCalledWith('comment.placeCrosses: My preserved comment words');
   expect(harness.transport.send).not.toHaveBeenCalled();
 });
 it('allows a noncrossing paragraph in another book after checking for drafts', async () => {
@@ -141,7 +142,7 @@ it('allows a noncrossing paragraph in another book after checking for drafts', a
   const recoveryReady = new Promise<void>(resolve => { releaseRecovery = resolve; });
   try {
     const harness = await openWindow({}, recoveryReady);
-    expect(screen.getByRole('button', { name: 'comment.move' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'comment.changeVerses' })).toBeDisabled();
     const saving = moveAndSave();
     releaseRecovery();
     await saving;
@@ -174,4 +175,58 @@ it('allows a single verse even when the paragraph collection is not ready', asyn
   expect(harness.transport.send).toHaveBeenCalledTimes(1);
   expect(harness.server.value?.content).toBe(originalWords);
   expect(toast.error).not.toHaveBeenCalled();
+});
+// Live check 2026-12-25: pulled back to its saved verses the draft was clean, older copies were looked for anew, and the
+// ruler left from under the finger while they were — the next pull was lost.
+it('keeps the ruler while older drafts are looked for again after the verses come back to their saved place', async () => {
+  await openWindow();
+  const pencil = screen.getByRole('button', { name: 'comment.changeVerses' });
+  await waitFor(() => expect(pencil).toBeEnabled());
+  fireEvent.click(pencil);
+  const ruler = screen.getByTestId('verse-ruler');
+  const looked = jest.spyOn(mockBrowser.engine, 'listRecoveryChoices').mockImplementation(() => new Promise(() => undefined));
+  const last = () => screen.getByRole('slider', { name: 'comment.ruler.last' });
+  fireEvent.keyDown(last(), { key: 'ArrowRight' });
+  expect(screen.getByTestId('comment-moved')).toBeInTheDocument();
+  fireEvent.keyDown(last(), { key: 'ArrowLeft' });
+  await waitFor(() => expect(looked).toHaveBeenCalled());
+  expect(screen.queryByTestId('comment-moved')).not.toBeInTheDocument();
+  expect(ruler).toBeInTheDocument();
+});
+
+// Codex review, 2026-12-25: Studies' window has no switch «comment | paragraph», and a comment stretched there over another
+// paragraph was saved: its kind, never chosen, counted as a comment's on save and as a paragraph's in the reader.
+it('refuses in Studies too a comment stretched across another paragraph', async () => {
+  mockEngine.notes.push({ ...mockEngine.notes[0], id: 'other', content: 'Other paragraph', scriptureRefs: [reference('Ruth', 1, 4, 8)] });
+  const { id, ...stored } = mockEngine.notes[0];
+  const harness = documentEngineHarness({
+    resource: { collection: 'studyNotes', id }, value: stored as unknown as DocumentData,
+    metadata: { protocol: 1, generation: 'original', revision: 4, deleted: false },
+  });
+  mockBrowser = harness.createBrowser();
+  render(<DataEngineProvider><CommentDialog target={{ kind: 'edit', id }} place="Ruth 1:1-3" onClose={jest.fn()} /></DataEngineProvider>);
+  await screen.findByLabelText('comment-editor');
+  const pencil = screen.getByRole('button', { name: 'comment.changeVerses' });
+  await waitFor(() => expect(pencil).toBeEnabled());
+  fireEvent.click(pencil);
+  const last = screen.getByRole('slider', { name: 'comment.ruler.last' });
+  fireEvent.keyDown(last, { key: 'ArrowRight' });
+  fireEvent.keyDown(last, { key: 'ArrowRight' });
+  fireEvent.click(screen.getByRole('button', { name: 'common.done' }));
+  expect(await screen.findByText('comment.placeCrosses: Other paragraph')).toBeInTheDocument();
+  expect(harness.transport.send).not.toHaveBeenCalled();
+});
+
+// Codex review, 2026-12-25: «Готово» pressed by another finger saved the place before the one under the first.
+it('does not save while the verses are under the finger', async () => {
+  await openWindow();
+  const pencil = screen.getByRole('button', { name: 'comment.changeVerses' });
+  await waitFor(() => expect(pencil).toBeEnabled());
+  fireEvent.click(pencil);
+  const pointer = (type: string, clientX: number) => Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX }), { pointerId: 1 });
+  fireEvent(screen.getByTestId('ruler-band'), pointer('pointerdown', 100));
+  fireEvent(window, pointer('pointermove', 200));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'common.done' })).toBeDisabled());
+  fireEvent(window, pointer('pointerup', 200));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'common.done' })).toBeEnabled());
 });

@@ -20,6 +20,8 @@ interface FormDialogProps {
    * (a comment's place and the button that moves it).
    */
   titleAction?: ReactNode;
+  /** What `titleAction` opens: a full-width strip right under the title, in the description's place while it is there. */
+  titlePanel?: ReactNode;
   /** One action of the whole window in its top right corner, such as deleting what it edits (`DeleteIconButton`). */
   cornerAction?: ReactNode;
   /** Omitted by sheet-shaped dialogs, whose head is the title and nothing else. */
@@ -123,8 +125,36 @@ function useSheetViewport(active: boolean, body: RefObject<HTMLDivElement | null
   } : undefined;
 }
 
+/**
+ * A STRIP OPENED UNDER THE TITLE COMES OUT RIGHT WHERE IT WAS PRESSED (the owner, 2026-12-25): a centred window grows both
+ * ways, and its title would go up from under the finger. The window keeps its top instead, as far as there is room below.
+ * A sheet that stands on the screen's bottom has none, and grows up as before.
+ */
+function useTopHeld(panel: RefObject<HTMLDivElement | null>, open: boolean): number {
+  const [margin, setMargin] = useState(0);
+  const topBefore = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const box = panel.current?.getBoundingClientRect();
+    if (!open && box) topBefore.current = box.top;
+  });
+  useLayoutEffect(() => {
+    const dialog = panel.current;
+    const layer = dialog?.parentElement;
+    if (!open || !dialog || !layer || topBefore.current === null) { setMargin(0); return undefined; }
+    const box = dialog.getBoundingClientRect();
+    const room = layer.getBoundingClientRect().bottom - Number.parseFloat(getComputedStyle(layer).paddingBottom || '0') - box.bottom;
+    // A margin above a centred box moves it down by half of itself.
+    setMargin(2 * Math.max(0, Math.min(topBefore.current - box.top, room)));
+    // The screen turned or resized: the room measured is gone, and the window is centred again.
+    const forget = () => setMargin(0);
+    window.addEventListener('resize', forget);
+    return () => window.removeEventListener('resize', forget);
+  }, [open, panel]);
+  return margin;
+}
+
 /** Presentation only: submission, draft retention and dismissal belong to the caller. */
-export default function FormDialog({ title, titleAction, cornerAction, eyebrow, description, tone = 'blue', size, dismissOnBackdrop = false, closeDisabled = false, onClose, returnFocusTo, footer, onSubmit, noValidate, children, showCloseButton = false, layerClassName, away = false, unsaved = false }: FormDialogProps) {
+export default function FormDialog({ title, titleAction, titlePanel, cornerAction, eyebrow, description, tone = 'blue', size, dismissOnBackdrop = false, closeDisabled = false, onClose, returnFocusTo, footer, onSubmit, noValidate, children, showCloseButton = false, layerClassName, away = false, unsaved = false }: FormDialogProps) {
   const { t } = useTranslation();
   const titleId = useId();
   const descriptionId = useId();
@@ -143,9 +173,12 @@ export default function FormDialog({ title, titleAction, cornerAction, eyebrow, 
   // less than one field's worth of space, the panel can also scroll to reach them.
   const bodyHeight = sheetViewport ? 'min-h-20' : 'min-h-0';
   const panelOverflow = sheetViewport ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden';
+  const panelRef = useRef<HTMLDivElement>(null);
+  const heldMargin = useTopHeld(panelRef, Boolean(titlePanel));
   const width = WIDTH_BY_SIZE[size ?? (banded ? 'form' : 'standard')];
 
-  const head = (
+  const described = Boolean(description && !titlePanel);
+  const headRow = (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
         {eyebrow && <Chip tone={tone} size="sm">{eyebrow}</Chip>}
@@ -157,7 +190,7 @@ export default function FormDialog({ title, titleAction, cornerAction, eyebrow, 
         ) : (
           <h2 id={titleId} className={`break-words font-bold text-gray-900 dark:text-gray-100 ${banded ? 'text-lg' : 'mt-2 text-2xl'}`}>{title}</h2>
         )}
-        {description && <p id={descriptionId} className="mt-1 text-sm text-gray-500 dark:text-gray-400">{description}</p>}
+        {described && <p id={descriptionId} className="mt-1 text-sm text-gray-500 dark:text-gray-400">{description}</p>}
       </div>
       {(cornerAction || !banded || showCloseButton) && (
         <div className="-my-1 -mr-2 flex shrink-0 items-center gap-1">
@@ -172,6 +205,7 @@ export default function FormDialog({ title, titleAction, cornerAction, eyebrow, 
       )}
     </div>
   );
+  const head = titlePanel ? <>{headRow}<div className="mt-3">{titlePanel}</div></> : headRow;
 
   if (banded) {
     const bands = (
@@ -185,7 +219,8 @@ export default function FormDialog({ title, titleAction, cornerAction, eyebrow, 
       <div {...layer} hidden={away} className={`fixed inset-0 ${layerClassName ?? 'z-[110]'} flex items-end justify-center overscroll-contain bg-black/50 p-0 sm:items-center sm:p-4 ${away ? 'hidden' : ''}`}
         style={sheetViewport?.style}
         onClick={event => { if (dismissOnBackdrop && !closeDisabled && event.target === event.currentTarget) close(); }}>
-        <div role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}
+        <div role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={described ? descriptionId : undefined}
+          ref={panelRef} style={heldMargin ? { marginTop: heldMargin } : undefined}
           onClick={event => event.stopPropagation()} onFocus={sheetViewport?.onFocus}
           className={`flex max-h-[min(92vh,100%)] w-full flex-col rounded-t-2xl bg-gray-50 shadow-xl dark:bg-gray-900 sm:max-h-[min(85vh,100%)] sm:rounded-2xl ${panelOverflow} ${width}`}>
           {onSubmit ? <form onSubmit={onSubmit} noValidate={noValidate} className="flex min-h-0 flex-col">{bands}</form> : bands}
@@ -198,7 +233,7 @@ export default function FormDialog({ title, titleAction, cornerAction, eyebrow, 
   return createPortal(
     <div {...layer} hidden={away} className={`fixed inset-0 ${layerClassName ?? 'z-[100]'} flex items-center justify-center overscroll-contain bg-black/50 backdrop-blur-sm sm:px-4 ${away ? 'hidden' : ''}`}
       onClick={event => { if (dismissOnBackdrop && !closeDisabled && event.target === event.currentTarget) close(); }}>
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={described ? descriptionId : undefined}
         className={`flex h-[100dvh] w-full flex-col overflow-hidden border border-gray-200/70 bg-white shadow-2xl dark:border-gray-800 dark:bg-gray-900 sm:h-auto sm:max-h-[85vh] sm:rounded-2xl ${width}`}>
         <div className={`h-1 w-full shrink-0 bg-gradient-to-r ${FORM_COLORS[tone].gradient}`} />
         <div className={`min-h-0 flex-1 overflow-y-auto py-5 sm:py-7 ${CARD_SIDE[7]}`}>

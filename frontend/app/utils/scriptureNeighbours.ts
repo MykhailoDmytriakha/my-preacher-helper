@@ -2,42 +2,40 @@ import { isBibleId, type BibleId } from '@/utils/bibles';
 import { verseEndChapter, versesHeldIn } from '@/utils/scriptureReferenceNumbering';
 import { chapterCount, verseCount } from '@/utils/versification';
 
+import type { ScriptureReference } from '@/models/models';
+import type { PickedPassage } from '@/utils/passagePick';
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
 
 /** A verse of one book: chapter and verse in the Bible it is counted in. */
 export type VerseSpot = { chapter: number; verse: number };
 
-/** How far a list of neighbours reaches each way: five verses up and five down (the owner, 2026-10-28). */
+/** How far the list of chapters reaches each way: five up and five down (the owner, 2026-10-28). */
 export const NEIGHBOUR_REACH = 5;
 
-/** The verse one step forward or back inside the book, across a chapter's edge; null past the book's ends. */
-export function verseStep(bible: BibleId, book: string, { chapter, verse }: VerseSpot, direction: 1 | -1): VerseSpot | null {
-  if (direction > 0) {
-    if (verse < verseCount(bible, book, chapter)) return { chapter, verse: verse + 1 };
-    return chapter < chapterCount(bible, book) ? { chapter: chapter + 1, verse: 1 } : null;
-  }
-  if (verse > 1) return { chapter, verse: verse - 1 };
-  return chapter > 1 ? { chapter: chapter - 1, verse: verseCount(bible, book, chapter - 1) } : null;
+/** A book's verses in one line, by the counts of its Bible: a verse's place in the book and back, with no text needed. */
+export type VerseLine = { count: number; indexOf: (at: VerseSpot) => number; at: (index: number) => VerseSpot };
+
+export function verseLine(bible: BibleId, book: string): VerseLine {
+  const starts = [0];
+  for (let chapter = 1; chapter <= chapterCount(bible, book); chapter += 1) starts.push(starts[chapter - 1] + verseCount(bible, book, chapter));
+  const count = starts[starts.length - 1];
+  return {
+    count,
+    indexOf: ({ chapter, verse }) => starts[chapter - 1] + verse - 1,
+    at: (index) => {
+      const inside = Math.max(0, Math.min(count - 1, index));
+      const chapter = starts.findIndex((start) => start > inside);
+      return { chapter, verse: inside - starts[chapter - 1] + 1 };
+    },
+  };
 }
 
-/**
- * THE VERSES AROUND A VERSE (case 2026-10-12-block-diagram, a comment moved): `reach` up and `reach` down, in order,
- * the verse itself among them, crossing a chapter's edge — after Isaiah 40:31 come 41:1–5 — and stopping at the book's ends.
- */
-export function versesAround(bible: BibleId, book: string, at: VerseSpot, reach = NEIGHBOUR_REACH): VerseSpot[] {
-  const before: VerseSpot[] = [];
-  const after: VerseSpot[] = [];
-  for (let spot: VerseSpot | null = at, i = 0; i < reach; i += 1) {
-    spot = verseStep(bible, book, spot, -1);
-    if (!spot) break;
-    before.unshift(spot);
-  }
-  for (let spot: VerseSpot | null = at, i = 0; i < reach; i += 1) {
-    spot = verseStep(bible, book, spot, 1);
-    if (!spot) break;
-    after.push(spot);
-  }
-  return [...before, at, ...after];
+/** A passage chosen as a comment's place, in the reader's text or on the ruler: one verse as before, a run with its last verse — past its chapter, with the chapter that verse stands in. */
+export function passageReference(passage: PickedPassage, book: string, bible: BibleId, id: string): ScriptureReference {
+  const run = passage.toChapter !== passage.chapter
+    ? { toVerseChapter: passage.toChapter, toVerse: passage.toVerse }
+    : passage.toVerse !== passage.fromVerse ? { toVerse: passage.toVerse } : {};
+  return { id, bible, book, chapter: passage.chapter, fromVerse: passage.fromVerse, ...run };
 }
 
 /** The chapters around a chapter: `reach` up and down, the chapter itself among them, inside the book. */

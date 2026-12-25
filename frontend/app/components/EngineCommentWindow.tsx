@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { paragraphPlaceRefusal, storedCommentLayout } from '@/components/bible/commentParagraphPlacement';
 import { CommentKindSwitch, CommentWayBar } from '@/components/CommentDialogFields';
 import { legacyCommentEdits } from '@/components/commentDraftBase';
-import { CommentPlaceShown, MovePlaceButton, useCommentPlace } from '@/components/CommentPlaceMove';
+import { CommentPlacePanel, CommentPlaceShown, MovePlaceButton, useCommentPlace } from '@/components/CommentPlaceMove';
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { SaveConflictBanner } from '@/components/SaveConflictBanner';
 import { DeleteIconButton } from '@/components/ui/DeleteIconButton';
@@ -67,7 +67,7 @@ function newCommentValue(owner: string, reference: ScriptureReference | null, pa
 }
 
 export function EngineCommentWindow({ target, place, context, bible, placeOf, onErased, onClose, onSaved, returnFocusTo,
-  openingPlace, away, onChooseVerses, versesRefusal, placeRefusal, paragraphChoice, placePicker, restorePlace }: CommentDialogProps) {
+  openingPlace, away, onChooseVerses, onPlacePreview, fitVerses, versesRefusal, placeRefusal, paragraphChoice, placePicker, restorePlace }: CommentDialogProps) {
   const { t, language } = useTranslation();
   const locale = resolveAppLocale(language);
   const { uid, notes, commentCollectionReady } = useStudyNotesEngine(true);
@@ -155,7 +155,7 @@ export function EngineCommentWindow({ target, place, context, bible, placeOf, on
     }, next || pending.length ? { action: { kind: 'comment-place' } } : undefined).catch(() => undefined);
   };
   const where = useCommentPlace({ standing: home, newPlace: creating ? reference : undefined, choosesOwn: creating && Boolean(placePicker), bible, placeOf,
-    context, openingPlace, notes, ownId: id, draftPlace: { moved, change: changePlace, homeChanged: !equalValues(openedPlace.current ?? rawHome, rawHome) } });
+    context, openingPlace, notes, ownId: id, fitVerses: fitVerses && ((verses, end, before) => fitVerses(verses, end, before, paragraphChoice && !measureComment(text).isNote ? paragraph : undefined)), draftPlace: { moved, change: changePlace, homeChanged: !equalValues(openedPlace.current ?? rawHome, rawHome) } });
   const { isNote, sentences } = measureComment(text);
   const kindOffered = Boolean(paragraphChoice && !isNote);
   const heading = kindOffered && paragraph;
@@ -207,7 +207,18 @@ export function EngineCommentWindow({ target, place, context, bible, placeOf, on
   useSettleShownDraft(Boolean(settledLegacy), retireSettledLegacy, recoveredKey);
   const legacy = settledLegacy ? null : previous;
   const waiting = Boolean(candidate || legacy);
-  const editable = canEdit && !busy && !waiting && !settledLegacy && !recovery.loading;
+  const placeable = canEdit && !busy && !waiting && !settledLegacy;
+  const editable = placeable && !recovery.loading;
+  // Put back where it was saved, the draft is clean again and older copies are looked for anew. The ruler stays through that
+  // look: taken away, it would leave the finger with nothing in the middle of the next pull.
+  const placing = where.open && placeable;
+  const previewed = where.ruler && (where.moved || placing) ? where.here : null;
+  // By what it says, not by the object: a place is written anew at every edit of the words.
+  const previewKey = previewed ? JSON.stringify(previewed) : null;
+  useEffect(() => {
+    onPlacePreview?.(previewKey === null ? null : JSON.parse(previewKey) as ScriptureReference);
+  }, [onPlacePreview, previewKey]);
+  useEffect(() => () => onPlacePreview?.(null), [onPlacePreview]);
 
   const run = async (action: () => Promise<void>) => {
     if (running.current) return;
@@ -256,10 +267,13 @@ export function EngineCommentWindow({ target, place, context, bible, placeOf, on
     && sentences > 0 && (!isNote || Boolean(title.draft.trim()));
   const save = (reviewed = false) => {
     if (!editable || (!reviewed && !canSubmit) || !sentences || (isNote && !title.draft.trim()) || !checkpoint || (!creating && !current)) return;
+    // What the window shows under the finger is not in the draft yet.
+    if (where.pulling) return;
     const checked = !isNote ? creating ? (shownReference ?? reference) : moved ?? (shown?.paragraph === true && current?.paragraph !== true ? home : undefined) : null;
     if (checked) {
+      // With no switch here (Studies), a kind never chosen is read from the length, as the reader will read it.
       const refusal = placeRefusal ? placeRefusal(checked, paragraph) : paragraphPlaceRefusal(
-        checked, checked.bible ?? referenceBibleFor(locale), paragraph, id,
+        checked, checked.bible ?? referenceBibleFor(locale), paragraphChoice ? paragraph : shown?.paragraph, id,
         book => commentCollectionReady ? storedCommentLayout(notes, book, checked.bible ?? referenceBibleFor(locale), locale) : null, locale);
       if (refusal) {
         if (placeRefusal) toast.error(sayFailure(refusal, t));
@@ -319,6 +333,9 @@ export function EngineCommentWindow({ target, place, context, bible, placeOf, on
     return typeof value === 'string' ? value : JSON.stringify(value);
   };
   const displayedPlace = where.shown(place);
+  // What «Готово» would say of the place under the finger; paragraphs not read yet are asked about only then.
+  const askedRefusal = where.moved && !isNote ? placeRefusal?.(where.moved, paragraph) ?? null : null;
+  const movedRefusal = askedRefusal && !('key' in askedRefusal && askedRefusal.key === 'comment.pick.unavailable') ? askedRefusal : null;
   const snapshot = document.confirmed?.metadata;
   const comparedFields = checkpoint?.conflicts ?? [];
   const comparesMetadata = comparedFields.some(({ path }) => path[0] !== 'content');
@@ -329,13 +346,16 @@ export function EngineCommentWindow({ target, place, context, bible, placeOf, on
     <FormDialog away={away} title={displayedPlace ? t(heading ? 'comment.titleParagraph' : 'comment.title', { place: displayedPlace }) : t('comment.titleNew')}
       description={t(heading ? 'comment.paragraphDescription' : 'comment.description')} onClose={closeDiscarding}
       titleAction={where.movable ? <div ref={where.buttonRef}>
-        <MovePlaceButton open={where.open} disabled={!editable} onToggle={where.toggle} />
+        <MovePlaceButton open={where.open} verses={Boolean(where.ruler)} disabled={!editable && !placing} onToggle={where.toggle} />
       </div> : null}
+      titlePanel={where.movable && where.ruler && placing ? <CommentPlacePanel where={where} place={place}
+        onChooseVerses={onChooseVerses ? (here, moveTo) => onChooseVerses(here, moveTo, kindOffered ? paragraph : undefined) : undefined}
+        versesRefusal={versesRefusal} /> : null}
       cornerAction={!creating ? <DeleteIconButton label={t('comment.erase')} onClick={erase}
         disabled={!editable || !document.status?.canRemove} /> : null}
       returnFocusTo={returnFocusTo} unsaved={dirty} closeDisabled={busy} onSubmit={event => { event.preventDefault(); save(); }}
       footer={<FormActions onCancel={closeDiscarding} cancelLabel={t('common.cancel')} submitLabel={isNote ? t('comment.toNote') : t('common.done')}
-        saving={busy} submitDisabled={!canSubmit} tone={isNote ? 'emerald' : 'blue'} unsaved={dirty} />}
+        saving={busy} submitDisabled={!canSubmit || where.pulling} tone={isNote ? 'emerald' : 'blue'} unsaved={dirty} />}
     >
       <div className="space-y-4">
         {kindOffered ? <CommentKindSwitch paragraph={paragraph} onChange={value => { void chooseKind(value).catch(() => undefined); }} disabled={!editable} /> : null}
@@ -362,9 +382,7 @@ export function EngineCommentWindow({ target, place, context, bible, placeOf, on
           onRestore={restore} onDiscard={() => candidate
             ? void run(() => recovery.discard(() => discardCopy(candidate)))
             : backup.discardRecovered()} /> : null}
-        <CommentPlaceShown where={where} place={place} busy={busy} deciding={!editable}
-          onChooseVerses={onChooseVerses ? (here, moveTo) => onChooseVerses(here, moveTo, kindOffered ? paragraph : undefined) : undefined}
-          versesRefusal={versesRefusal} />
+        <CommentPlaceShown where={where} place={place} refusal={movedRefusal && sayFailure(movedRefusal, t)} busy={busy} deciding={!editable && !placing} />
         {shown || (creating && checkpoint) ? <RichMarkdownEditor ownedBy={ownedBy} placeholder={t('comment.placeholder')} minHeight="11rem" autoFocus editable={editable} /> : null}
         <CommentWayBar text={text} paragraph={heading} />
         {isNote ? <div className="space-y-3">

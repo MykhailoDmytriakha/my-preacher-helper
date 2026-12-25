@@ -1,30 +1,27 @@
 import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
-import { chaptersAround, movedReference, versesAround, verseStep } from '@/utils/scriptureNeighbours';
-
-const spots = (list: { chapter: number; verse: number }[]) => list.map(({ chapter, verse }) => `${chapter}:${verse}`);
+import { chaptersAround, movedReference, passageReference, verseLine } from '@/utils/scriptureNeighbours';
 
 describe('scriptureNeighbours', () => {
-  it('steps across a chapter edge and stops at the book ends', () => {
-    expect(verseStep('rst', 'Isaiah', { chapter: 40, verse: 31 }, 1)).toEqual({ chapter: 41, verse: 1 });
-    expect(verseStep('rst', 'Isaiah', { chapter: 41, verse: 1 }, -1)).toEqual({ chapter: 40, verse: 31 });
-    expect(verseStep('rst', 'Genesis', { chapter: 1, verse: 1 }, -1)).toBeNull();
-    expect(verseStep('rst', 'Isaiah', { chapter: 66, verse: 24 }, 1)).toBeNull();
+  it('puts a book\'s verses in one line, across its chapters, and stops at the book ends', () => {
+    const isaiah = verseLine('rst', 'Isaiah');
+    const seam = isaiah.indexOf({ chapter: 40, verse: 31 });
+    expect(isaiah.at(seam)).toEqual({ chapter: 40, verse: 31 });
+    expect(isaiah.at(seam + 1)).toEqual({ chapter: 41, verse: 1 });
+    expect(isaiah.at(-3)).toEqual({ chapter: 1, verse: 1 });
+    expect(isaiah.at(isaiah.count + 5)).toEqual({ chapter: 66, verse: 24 });
   });
 
-  it('lists five verses up and five down, crossing into the next chapter', () => {
-    expect(spots(versesAround('rst', 'Isaiah', { chapter: 40, verse: 31 }))).toEqual([
-      '40:26', '40:27', '40:28', '40:29', '40:30', '40:31', '41:1', '41:2', '41:3', '41:4', '41:5',
-    ]);
+  it('counts the line in the Bible it is given: Psalm 118 of the Synodal is long, Psalm 118 of the King James short', () => {
+    const after = (bible: 'rst' | 'kjv') => { const line = verseLine(bible, 'Psalms'); return line.at(line.indexOf({ chapter: 118, verse: 29 }) + 1); };
+    expect(after('rst')).toEqual({ chapter: 118, verse: 30 });
+    expect(after('kjv')).toEqual({ chapter: 119, verse: 1 });
   });
 
-  it('gives fewer at the start of a book and in a book of one chapter', () => {
-    expect(spots(versesAround('rst', 'Genesis', { chapter: 1, verse: 2 }))).toEqual(['1:1', '1:2', '1:3', '1:4', '1:5', '1:6', '1:7']);
-    expect(spots(versesAround('rst', 'Jude', { chapter: 1, verse: 25 }))).toEqual(['1:20', '1:21', '1:22', '1:23', '1:24', '1:25']);
-  });
-
-  it('counts the verses in the Bible it is given: Psalm 118 of the Synodal is long, Psalm 118 of the King James short', () => {
-    expect(spots(versesAround('rst', 'Psalms', { chapter: 118, verse: 29 }, 1))).toEqual(['118:28', '118:29', '118:30']);
-    expect(spots(versesAround('kjv', 'Psalms', { chapter: 118, verse: 29 }, 1))).toEqual(['118:28', '118:29', '119:1']);
+  it('writes a passage as a reference: one verse alone, a run in its chapter, a run past it', () => {
+    const of = (fromVerse: number, toChapter: number, toVerse: number) => passageReference({ chapter: 40, fromVerse, toChapter, toVerse }, 'Isaiah', 'rst', 'r');
+    expect(of(31, 40, 31)).toEqual({ id: 'r', bible: 'rst', book: 'Isaiah', chapter: 40, fromVerse: 31 });
+    expect(of(29, 40, 31)).toEqual({ id: 'r', bible: 'rst', book: 'Isaiah', chapter: 40, fromVerse: 29, toVerse: 31 });
+    expect(of(29, 41, 2)).toEqual({ id: 'r', bible: 'rst', book: 'Isaiah', chapter: 40, fromVerse: 29, toVerseChapter: 41, toVerse: 2 });
   });
 
   it('lists the chapters around a chapter inside the book', () => {

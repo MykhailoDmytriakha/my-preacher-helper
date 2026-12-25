@@ -1,26 +1,29 @@
 'use client';
 
 import { PencilSquareIcon } from '@heroicons/react/24/outline';
-import { useLayoutEffect, useRef, useState } from 'react';
-
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { BookNavigator } from '@/components/bible/BiblePicker';
 import { useBookTexts } from '@/components/bible/useBookTexts';
+import { VerseRuler } from '@/components/bible/VerseRuler';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { resolveAppLocale, type AppLocale } from '@/utils/appLocale';
-import { getLocalizedBookName } from '@/utils/bibleBooks';
 import { isBibleId, type BibleId } from '@/utils/bibles';
 import { verseWords, type BookText } from '@/utils/bibleText';
 import { placeLine, placeShown } from '@/utils/placeText';
-import { chaptersAround, movedReference, versesAround } from '@/utils/scriptureNeighbours';
-import { passagesIn, referenceBibleFor, sameScriptureReference, scriptureReferencesOverlap, withStoredBible } from '@/utils/scriptureReferenceNumbering';
+import { chaptersAround, movedReference, passageReference } from '@/utils/scriptureNeighbours';
+import { passagesIn, referenceBibleFor, sameScriptureReference, scriptureReferencesOverlap, versesHeldIn, withStoredBible } from '@/utils/scriptureReferenceNumbering';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { ScriptureReference, StudyNote } from '@/models/models';
+import type { PickedPassage } from '@/utils/passagePick';
 
 /** A place of one book a comment can stand on: a verse, or a whole chapter when `verse` is absent. */
 export type CommentSpot = { book: string; chapter: number; verse?: number };
+
+/** The verses an end was moved to, as the paragraphs' rule lets them stand, and what is said when it changed them. */
+export type FitVerses = (asked: { book: string; bible: BibleId; passage: PickedPassage }, end: 'first' | 'last', before: PickedPassage) => { passage: PickedPassage; said?: string };
 
 const sameSpot = (a: CommentSpot, b: CommentSpot) => a.book === b.book && a.chapter === b.chapter && a.verse === b.verse;
 
@@ -42,7 +45,7 @@ const firstPieceIn = (ref: ScriptureReference, bible: BibleId): ScriptureReferen
  * of the screen under the window, the place chosen to move it to until «Готово», the list of places around it, and the
  * words under the title, which follow the place. The window asks it and writes `moved` on save; nothing here is stored.
  */
-export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bible, placeOf, context, openingPlace, notes, ownId, draftPlace }: {
+export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bible, placeOf, context, openingPlace, notes, ownId, fitVerses, draftPlace }: {
   /** The reference the comment stands on: a written one's first, a new one's own. */
   standing: ScriptureReference | undefined;
   /** A new comment's own place (null while not chosen); undefined for a written one. */
@@ -63,6 +66,8 @@ export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bi
   notes: readonly StudyNote[];
   /** The comment itself, not counted as another one at its place. */
   ownId?: string;
+  /** The paragraphs' rule for an end moved on the ruler (`CommentDialogProps.fitVerses`). */
+  fitVerses?: FitVerses;
   /** The document session owns both the moved reference and the command that saves it. */
   draftPlace?: { moved: ScriptureReference | null; homeChanged?: boolean; change: (reference: ScriptureReference | null) => void };
 }) {
@@ -82,8 +87,19 @@ export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bi
   const spotIn = (ref: ScriptureReference): CommentSpot => (onChapter ? { book: ref.book, chapter: ref.chapter ?? 1 } : spotOf(ref));
   // Where it moves on «Готово», exactly as chosen or brought back — what is saved; null — it stays.
   const [localMoved, setLocalMoved] = useState<ScriptureReference | null>(null);
-  const moved = draftPlace ? draftPlace.moved : localMoved;
-  const setMoved = draftPlace?.change ?? setLocalMoved;
+  // The verses under the finger on the ruler: shown at once, and written to the draft when let go of.
+  const [pulled, setPulled] = useState<ScriptureReference | null>(null);
+  // Why the rule let the end stand elsewhere than pulled, with the passage it was said of: another passage, and it is past.
+  const [fitted, setFitted] = useState<{ said: string; passage: string } | null>(null);
+  const kept = draftPlace ? draftPlace.moved : localMoved;
+  // Back at its own place, read in the Bible the choice was made in. Read in one common Bible two places may fall together —
+  // Synodal Psalm 12:1 and 12:1–2 are both King James 13:1 — and a real change was dropped (Codex review, 2026-12-25).
+  const isHome = (ref: ScriptureReference) => home !== null && sameScriptureReference(ref, home, isBibleId(ref.bible) ? ref.bible : screenBible);
+  const moved = pulled ? (isHome(pulled) ? null : pulled) : kept;
+  const setMoved = (reference: ScriptureReference | null) => {
+    setPulled(null);
+    (draftPlace?.change ?? setLocalMoved)(reference);
+  };
   // When the saved reference changes, name its new place instead of the reader's initial occurrence.
   const namesStoredPlace = draftPlace?.homeChanged;
   const [open, setOpen] = useState(false);
@@ -95,13 +111,14 @@ export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bi
   const texts = useBookTexts(here && (open || moved || namesStoredPlace) ? [here.book] : [], placeBible);
   const text = here ? texts.get(here.book) ?? null : null;
   // The place under the title and its words, in the Bible the screen shows: its text too, where the comment counts in another.
-  const named = moved ?? (namesStoredPlace ? home : null);
+  const named = moved ?? (namesStoredPlace || open ? home : null);
+  const renamed = moved ?? (namesStoredPlace ? home : null);
   const screenTexts = useBookTexts(named && screenBible !== placeBible ? [named.book] : [], screenBible);
   const screenText = named ? (screenBible === placeBible ? texts : screenTexts).get(named.book) : undefined;
   const shownOf = (ref: ScriptureReference) => placeShown(ref, screenBible, { text: screenText, locale, name: placeOf });
   const labelOf = (ref: ScriptureReference) => shownOf(ref).name;
 
-  const moveTo = (ref: ScriptureReference) => setMoved(home && sameScriptureReference(ref, home) ? null : ref);
+  const moveTo = (ref: ScriptureReference) => setMoved(isHome(ref) ? null : ref);
   /**
    * Moves it to a place, covering what it covers now — the verses chosen again in this window too (Codex review r2: the
    * list moved the comment as it was written, and a 1:16–18 just chosen went to 1:19 alone); its own place is no move.
@@ -113,15 +130,26 @@ export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bi
   /** A place chosen in the list or the reader's window: moved there, the list closed, the focus back on its button. */
   const pick = (spot: CommentSpot) => {
     placeAt(spot);
-    setOpen(false);
+    // The verses' ruler stays, standing at the new place: its ends may be changed there at once.
+    if (onChapter) setOpen(false);
     buttonRef.current?.querySelector('button')?.focus();
   };
-  // Another comment stands there: a verse — a comment on that verse; a chapter — one on that whole chapter.
-  const taken = (spot: CommentSpot) => {
-    const there = { bible: placeBible, book: spot.book, chapter: spot.chapter, ...(spot.verse !== undefined ? { fromVerse: spot.verse } : {}) };
-    return notes.some((other) => other.type === 'comment' && other.id !== ownId
-      && other.scriptureRefs.some((ref) => (ref.fromVerse !== undefined) === (spot.verse !== undefined) && scriptureReferencesOverlap(ref, there)));
-  };
+  // Another comment stands there: a verse — a comment on that verse; a chapter — one on that whole chapter. Remembered by
+  // verse: the ruler asks for every verse in sight at each move of the finger.
+  const book = here?.book;
+  const taken = useMemo(() => {
+    const others = notes.filter((other) => other.type === 'comment' && other.id !== ownId).flatMap((other) => other.scriptureRefs.filter((ref) => ref.book === book));
+    const answers = new Map<string, boolean>();
+    return (spot: CommentSpot, countedIn: BibleId = placeBible) => {
+      const key = JSON.stringify([countedIn, spot.book, spot.chapter, spot.verse]);
+      const known = answers.get(key);
+      if (known !== undefined) return known;
+      const there = { bible: countedIn, book: spot.book, chapter: spot.chapter, ...(spot.verse !== undefined ? { fromVerse: spot.verse } : {}) };
+      const answer = others.some((ref) => (ref.fromVerse !== undefined) === (spot.verse !== undefined) && scriptureReferencesOverlap(ref, there));
+      answers.set(key, answer);
+      return answer;
+    };
+  }, [notes, ownId, placeBible, book]);
   // The words under the title follow the place the window names, in the same Bible: the verse says its own, a chapter says it
   // is whole.
   const wordsOf = (ref: ScriptureReference) => {
@@ -144,6 +172,39 @@ export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bi
     // Its numbers are the comment's own Bible's: said where the screen reads another.
     writtenIn: placeBible !== screenBible ? placeBible : undefined,
   } : null;
+
+  // On verses: the passage as it stands on the ruler, its first verse to its last in the Bible it is counted in.
+  // Counted as the title and the text behind the window count it: a King James place read in the Synodal stands on the
+  // Synodal's numbers, and moved there it is written in them, as verses chosen in the text are. Where it is not one run in
+  // that Bible, its own numbers stay, and the panel says whose they are.
+  const onScreen = here && !onChapter ? passagesIn(here, screenBible) : [];
+  // Under the finger the numbers never change: shortened, a place may become one run here in the middle of a pull.
+  const readsAsOne = onScreen.length === 1 && onScreen[0].fromVerse !== undefined;
+  const settledBible = readsAsOne ? screenBible : placeBible;
+  const rulerBible = pulled && isBibleId(pulled.bible) ? pulled.bible : settledBible;
+  const held = here && !onChapter ? versesHeldIn(here, rulerBible) : [];
+  const from = held[0];
+  const to = held[held.length - 1];
+  const passage: PickedPassage | null = from && to ? { chapter: from.chapter, fromVerse: from.verse, toChapter: to.chapter, toVerse: to.verse } : null;
+  const ruler = list && here && passage ? {
+    bible: rulerBible, book: here.book, count: held.length, passage,
+    marked: (at: { chapter: number; verse: number }) => taken({ book: here.book, ...at }, rulerBible),
+    writtenIn: rulerBible !== screenBible ? rulerBible : undefined,
+    said: fitted?.passage === JSON.stringify(passage) ? fitted.said : null,
+    fit: fitVerses && ((asked: PickedPassage, end: 'first' | 'last', before: PickedPassage) => {
+      const answer = fitVerses({ book: here.book, bible: rulerBible, passage: asked }, end, before);
+      setFitted(answer.said ? { said: answer.said, passage: JSON.stringify(answer.passage) } : null);
+      return answer.passage;
+    }),
+    onPull: (passage: PickedPassage) => setPulled(passageReference(passage, here.book, rulerBible, here.id)),
+    // Let go of where it was taken: the reference stays as written, not written anew in other numbers.
+    onChange: (passage: PickedPassage | null) => (passage ? moveTo(passageReference(passage, here.book, rulerBible, here.id)) : setPulled(null)),
+  } : null;
+  // The words of its two ends, each to be shown on lines of its own while the passage changes; the text not here yet — none.
+  const ends = () => {
+    const verses = here && !onChapter ? shownOf(here).verses : [];
+    return verses.length ? { first: verses[0].words, last: verses.length > 1 ? verses[verses.length - 1].words : null } : null;
+  };
 
   return {
     labelOf,
@@ -185,45 +246,49 @@ export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bi
     /** Moves it to a place chosen whole — its verses chosen again in the reader (phase 9); its own place is no move. */
     moveTo,
     /** The words under the title: of the place moved to or taken from another device, else as the screen gave them. */
-    context: named ? wordsOf(named) : context,
+    context: renamed ? wordsOf(renamed) : context,
     /** What the list of places is drawn with; null where the comment stands on no verse or chapter. */
     list,
+    /** What the ruler of its verses is drawn with; null for a comment on whole chapters. */
+    ruler,
+    /** The verses are under the finger: what is shown is not in the draft yet. */
+    pulling: pulled !== null,
+    ends,
   };
 }
 
+const PLACE_BUTTON_CLASS = 'min-h-11 rounded-lg px-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-300 dark:hover:bg-indigo-950/50';
+
 /**
- * The place under the window's title: «Было у Ис 40:31 — перенесётся по «Готово»» with «Вернуть» once it is moved, the
- * list of places while open, and the words of the place it stands on now.
+ * In the window's body: «Было у Ис 40:31 — перенесётся по «Готово»» with «Вернуть» once it is moved, and the words of the
+ * place it stands on now. While its verses are on the ruler, the ruler says where it was, and the words keep one height —
+ * two lines for each end — so the window does not jump under the finger.
  */
-export function CommentPlaceShown({ where, place, busy, deciding, onChooseVerses, versesRefusal }: {
+export function CommentPlaceShown({ where, place, busy, deciding, refusal }: {
   where: ReturnType<typeof useCommentPlace>;
   /** Where it stood when the window opened, as the screen under it names it. */
   place: string;
   busy: boolean;
   /** Words from last time wait for an answer: they may bring their own place back, so no place is chosen meanwhile. */
   deciding: boolean;
-  /**
-   * The reader's «Изменить стихи» (phase 9): the window steps aside and the verses are chosen again in the text — a
-   * comment on one verse becomes a paragraph, and back. Given where it stands now and how to move it; absent where the
-   * screen has no text to choose them in.
-   */
-  onChooseVerses?: (here: ScriptureReference, moveTo: (reference: ScriptureReference) => void) => void;
-  /**
-   * Why its verses cannot be chosen there now — moved to another book, or not one run in this Bible; said where the
-   * button would stand, so its absence is not a riddle. Null — they can.
-   */
-  versesRefusal?: (here: ScriptureReference) => string | null;
+  /** Why it cannot be saved where it stands now — a paragraph across another; said while it can still be moved on. */
+  refusal?: string | null;
 }) {
   const { t } = useTranslation();
-  const { here } = where;
-  const refused = onChooseVerses && here && !deciding ? versesRefusal?.(here) ?? null : null;
-  const choose = refused ? (
-    <p data-testid="comment-verses-why" className="text-sm text-gray-600 dark:text-gray-400">{refused}</p>
-  ) : onChooseVerses && here && !deciding ? (
-    <button type="button" onClick={() => onChooseVerses(here, where.moveTo)} disabled={busy} data-testid="comment-choose-verses" className="min-h-8 rounded-lg bg-indigo-50 px-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-950">
-      {t('comment.changeVerses')}
-    </button>
-  ) : null;
+  const onRuler = where.movable && where.open && where.ruler && !deciding && !busy;
+  const ends = onRuler ? where.ends() : null;
+  if (onRuler) {
+    // What the ruler has to say takes the words' own room, a line of each end left: the ruler never moves from the finger.
+    const said = refusal ?? where.ruler?.said;
+    const lines = said ? 'line-clamp-1' : 'line-clamp-2';
+    return (
+      <div className="h-[6.125rem] font-serif text-[15px] leading-relaxed text-gray-600 dark:text-gray-400" data-testid="comment-passage-ends">
+        {said ? <p role="status" className="mb-1 line-clamp-2 font-sans text-sm font-medium leading-5 text-amber-800 dark:text-amber-300">{said}</p> : null}
+        {ends ? <p className={lines}>{ends.first}</p> : <p className="line-clamp-4">{where.context}</p>}
+        {ends?.last ? <p className={lines}>… {ends.last}</p> : null}
+      </div>
+    );
+  }
   return (
     <>
       {where.moved ? (
@@ -232,30 +297,88 @@ export function CommentPlaceShown({ where, place, busy, deciding, onChooseVerses
           <button type="button" onClick={where.putBack} disabled={busy} className="min-h-8 rounded-lg bg-indigo-50 px-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-950">
             {t('comment.moveBack')}
           </button>
-          {choose}
         </div>
-      ) : choose ? <div className="flex">{choose}</div> : null}
-      {/* Shut while a save is accepted: a place chosen then would show, and the place sent would be saved (Codex review r2). */}
+      ) : null}
       {where.movable && where.open && where.list && !deciding && !busy ? <CommentPlaceList {...where.list} /> : null}
+      {refusal ? <p role="status" className="text-sm font-medium text-amber-800 dark:text-amber-300">{refusal}</p> : null}
       {where.context ? <p className="font-serif text-[15px] leading-relaxed text-gray-600 dark:text-gray-400">{where.context}</p> : null}
     </>
   );
 }
 
 /**
- * THE BUTTON BESIDE A COMMENT'S PLACE (the owner, 2026-10-28: placement A, «карандаш в квадрате»): the sign of «edit the
- * entry», not the reader's pencil of marks. Lit while the list of places is open.
+ * WHAT THE PENCIL BESIDE THE PLACE OPENS, right under it (the owner, 2026-12-25: «сразу под местом, где нажал»): the ruler
+ * of its verses. (For a comment on whole chapters it opens the chapters around, in the window's body.) The one door to its place: its verses chosen
+ * in the text and another book or chapter are reached from here too.
  */
-export function MovePlaceButton({ open, disabled, onToggle }: { open: boolean; disabled?: boolean; onToggle: () => void }) {
+export function CommentPlacePanel({ where, place, onChooseVerses, versesRefusal }: {
+  where: ReturnType<typeof useCommentPlace>;
+  /** Where it stood when the window opened, as the screen under it names it. */
+  place: string;
+  /**
+   * The reader's «Выбрать в тексте» (phase 9): the window steps aside and the verses are chosen again in the text — a
+   * comment on one verse becomes a paragraph, and back. Given where it stands now and how to move it; absent where the
+   * screen has no text to choose them in.
+   */
+  onChooseVerses?: (here: ScriptureReference, moveTo: (reference: ScriptureReference) => void) => void;
+  /** Why its verses cannot be chosen there now — moved to another book, or not one run in this Bible. Null — they can. */
+  versesRefusal?: (here: ScriptureReference) => string | null;
+}) {
   const { t } = useTranslation();
+  const wide = useMediaQuery('(min-width: 640px)', false);
+  const { here, list, ruler } = where;
+  if (!here || !list || !ruler) return null;
+  const refused = onChooseVerses ? versesRefusal?.(here) ?? null : null;
+  return (
+    <div data-testid="comment-place-panel">
+      <VerseRuler
+        // Another place chosen by its book is another ruler.
+        key={`${ruler.bible}:${ruler.book}`}
+        bible={ruler.bible} book={ruler.book} passage={ruler.passage} cell={wide ? 34 : 28}
+        marked={ruler.marked}
+        fit={ruler.fit} onPull={ruler.onPull} onChange={ruler.onChange}
+      />
+      {ruler.writtenIn ? <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">{t('bible.writtenIn', { translation: t(`bible.translations.${ruler.writtenIn}.name`) })}</p> : null}
+      {/* Two lines on a phone, one on a wider window, the same moved or not: nothing shifts under the finger. */}
+      <div className="-mb-2 mt-1 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="flex min-h-11 items-center pl-2 text-sm text-gray-600 dark:text-gray-300">
+        {where.moved ? (
+          <span className="inline-flex items-center" data-testid="comment-moved">
+            {t('comment.ruler.was', { place: where.homeLabel(place) })}
+            <button type="button" onClick={where.putBack} className={PLACE_BUTTON_CLASS}>{t('comment.moveBack')}</button>
+          </span>
+        ) : <span className="tabular-nums">{t('bible.verseCount', { count: ruler.count })}</span>}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-1">
+        {refused ? (
+          <p data-testid="comment-verses-why" className="w-full px-2 text-sm text-gray-600 dark:text-gray-400">{refused}</p>
+        ) : onChooseVerses ? (
+          <button type="button" onClick={() => onChooseVerses(here, where.moveTo)} data-testid="comment-choose-verses" className={PLACE_BUTTON_CLASS}>
+            {t('comment.chooseInText')}
+          </button>
+        ) : null}
+        <AnotherPlace {...list} className={PLACE_BUTTON_CLASS} />
+      </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * THE BUTTON BESIDE A COMMENT'S PLACE (the owner, 2026-10-28: placement A, «карандаш в квадрате»): the sign of «edit the
+ * entry», not the reader's pencil of marks. Lit while what it opens is there.
+ */
+export function MovePlaceButton({ open, disabled, onToggle, verses }: { open: boolean; disabled?: boolean; onToggle: () => void; /** It opens the ruler of its verses, not the list of chapters. */ verses?: boolean }) {
+  const { t } = useTranslation();
+  const label = t(verses ? 'comment.changeVerses' : 'comment.move');
   return (
     <button
       type="button"
       onClick={onToggle}
       disabled={disabled}
       aria-expanded={open}
-      aria-label={t('comment.move')}
-      title={t('comment.move')}
+      aria-label={label}
+      title={label}
       className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-50 ${open
         ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
         : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200'}`}
@@ -265,113 +388,37 @@ export function MovePlaceButton({ open, disabled, onToggle }: { open: boolean; d
   );
 }
 
-type Row = { kind: 'head'; key: string; label: string } | { kind: 'spot'; key: string; spot: CommentSpot; label: string; words: string };
-
-/**
- * THE PLACES A COMMENT MAY MOVE TO (case 2026-10-12-block-diagram; the owner, 2026-10-28: «пять стихов вверх, пять стихов вниз,
- * что можно покручивать, а другое место — книгу, главу и стих, клац-клац-клац»): the verses around the place chosen now,
- * with their words, across a chapter's edge — or the chapters around it for a comment on a chapter. Where it stands and
- * where another comment already is are said on their rows. «Другое место…» opens the reader's own window of books,
- * chapters and verses, choosing instead of opening.
- */
-export function CommentPlaceList({ bible, locale, at, home, text, taken, onPick, onHide, writtenIn }: {
+type PlaceListProps = {
   /** The Bible the places are counted in and shown by. */
   bible: BibleId;
   /** The comment's own Bible, named where the screen under the window reads another. */
   writtenIn?: BibleId;
   locale: AppLocale;
-  /** The place chosen now: the list stands around it. */
+  /** The place chosen now. */
   at: CommentSpot;
   /** Where the comment stands until «Готово». */
   home: CommentSpot;
-  /** The text of `at`'s book, for what each verse says; absent while it comes. */
+  /** The text of `at`'s book, for what each place says; absent while it comes. */
   text: BookText | null;
   /** Whether another comment stands at this place. */
   taken: (spot: CommentSpot) => boolean;
   onPick: (spot: CommentSpot) => void;
   onHide: () => void;
-}) {
+};
+
+/**
+ * «Другое место…»: the reader's own window of books, chapters and verses, choosing instead of opening — «книгу, главу и
+ * стих, клац-клац-клац» (the owner, 2026-10-28). The comment keeps its own length where it moves.
+ */
+function AnotherPlace({ bible, locale, at, text, onPick, className }: Pick<PlaceListProps, 'bible' | 'locale' | 'at' | 'text' | 'onPick'> & { className: string }) {
   const { t } = useTranslation();
   const wide = useMediaQuery('(min-width: 768px)', false);
   const [choosing, setChoosing] = useState(false);
-  const otherRef = useRef<HTMLButtonElement | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const atRef = useRef<HTMLButtonElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const byChapter = at.verse === undefined;
-  const bookName = getLocalizedBookName(at.book, locale);
-  const chapterName = (chapter: number) => t(at.book === 'Psalms' ? 'bible.psalm' : 'bible.chapter', { number: chapter });
-  const said = (chapter: number, verse: number) => {
-    const raw = text?.chapters[chapter - 1]?.[verse - 1];
-    return raw ? verseWords(raw) : '';
-  };
-
-  const rows: Row[] = [];
-  if (byChapter) {
-    for (const chapter of chaptersAround(bible, at.book, at.chapter)) {
-      rows.push({ kind: 'spot', key: `c${chapter}`, spot: { book: at.book, chapter }, label: chapterName(chapter), words: said(chapter, 1) });
-    }
-  } else {
-    let chapter = 0;
-    for (const spot of versesAround(bible, at.book, { chapter: at.chapter, verse: at.verse ?? 1 })) {
-      if (spot.chapter !== chapter) {
-        chapter = spot.chapter;
-        rows.push({ kind: 'head', key: `h${chapter}`, label: `${bookName} · ${chapterName(chapter)}` });
-      }
-      rows.push({ kind: 'spot', key: `${spot.chapter}:${spot.verse}`, spot: { book: at.book, ...spot }, label: `${spot.chapter}:${spot.verse}`, words: said(spot.chapter, spot.verse) });
-    }
-  }
-
-  // Opened with the place chosen now in the middle of the list: five above it are there to scroll to.
-  useLayoutEffect(() => {
-    const box = scrollRef.current;
-    const row = atRef.current;
-    if (box && row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.offsetHeight / 2;
-  }, [at.book, at.chapter, at.verse]);
-
   return (
-    <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900" data-testid="comment-place-list">
-      <div className="flex items-center gap-2 border-b border-gray-100 py-1.5 pl-3 pr-1.5 dark:border-gray-800">
-        <span className="flex-1 text-xs font-semibold text-gray-500 dark:text-gray-400">
-          {t(byChapter ? 'comment.moveToChapter' : 'comment.moveToVerse')}
-          {writtenIn ? ` · ${t('bible.writtenIn', { translation: t(`bible.translations.${writtenIn}.name`) })}` : null}
-        </span>
-        <button type="button" onClick={onHide} className="min-h-8 rounded-lg px-2 text-sm font-semibold text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800">
-          {t('comment.moveHide')}
-        </button>
-      </div>
-      <div ref={scrollRef} className="relative max-h-72 overflow-y-auto">
-        {rows.map((row) => {
-          if (row.kind === 'head') {
-            return <div key={row.key} className={`bg-gray-50 px-3 py-1 text-[11px] font-bold ${NEUTRAL_CAPTION} dark:bg-gray-950`}>{row.label}</div>;
-          }
-          const current = sameSpot(row.spot, at);
-          const note = sameSpot(row.spot, home) ? t('comment.placeHere') : taken(row.spot) ? t('comment.placeTaken') : '';
-          return (
-            <button
-              key={row.key}
-              ref={current ? atRef : undefined}
-              type="button"
-              aria-current={current ? 'true' : undefined}
-              onClick={() => onPick(row.spot)}
-              className={`flex min-h-11 w-full items-center gap-2.5 border-b border-gray-100 px-3 text-left last:border-b-0 dark:border-gray-800 ${current
-                ? 'bg-indigo-50 dark:bg-indigo-900/50'
-                : 'hover:bg-gray-50 dark:hover:bg-gray-800/60'}`}
-            >
-              <span className={`shrink-0 text-xs font-bold tabular-nums ${NEUTRAL_CAPTION} ${byChapter ? '' : 'min-w-10'}`}>{row.label}</span>
-              <span className="min-w-0 flex-1 truncate font-serif text-sm text-gray-700 dark:text-gray-300">{row.words}</span>
-              {note ? <span className="shrink-0 text-[11px] font-semibold text-gray-500 dark:text-gray-400">{note}</span> : null}
-            </button>
-          );
-        })}
-      </div>
-      <button
-        ref={otherRef}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={choosing}
-        onClick={() => setChoosing(true)}
-        className="block min-h-11 w-full border-t border-gray-100 px-3 text-left text-sm font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-gray-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
-      >
+    <>
+      <button ref={buttonRef} type="button" aria-haspopup="dialog" aria-expanded={choosing} onClick={() => setChoosing(true)} className={className}>
         {t(byChapter ? 'comment.moveElsewhereChapter' : 'comment.moveElsewhere')}
       </button>
       {choosing ? (
@@ -384,9 +431,9 @@ export function CommentPlaceList({ bible, locale, at, home, text, taken, onPick,
           text={text}
           locale={locale}
           wide={wide}
-          anchorRef={otherRef}
+          anchorRef={buttonRef}
           choosing={byChapter ? 'chapter' : 'verse'}
-          // The comment keeps its own length where it moves: one verse is chosen, the chapter shows it lit alone.
+          // One verse is chosen, the chapter shows it lit alone.
           chooseOne
           layerClassName="z-[120]"
           centered
@@ -394,7 +441,7 @@ export function CommentPlaceList({ bible, locale, at, home, text, taken, onPick,
           actionLabel={t('comment.moveHere')}
           onClose={() => {
             setChoosing(false);
-            otherRef.current?.focus();
+            buttonRef.current?.focus();
           }}
           onOpen={(book, place) => {
             setChoosing(false);
@@ -402,6 +449,66 @@ export function CommentPlaceList({ bible, locale, at, home, text, taken, onPick,
           }}
         />
       ) : null}
+    </>
+  );
+}
+
+/**
+ * THE CHAPTERS A COMMENT ON A CHAPTER MAY MOVE TO (case 2026-10-12-block-diagram; the owner, 2026-10-28: five up, five down):
+ * the chapters around the one chosen now, with their first words. Where it stands and where another comment already is are
+ * said on their rows. A comment on verses has the ruler instead (`CommentPlacePanel`).
+ */
+function CommentPlaceList({ bible, locale, at, home, text, taken, onPick, onHide, writtenIn }: PlaceListProps) {
+  const { t } = useTranslation();
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const atRef = useRef<HTMLButtonElement | null>(null);
+  const rows = chaptersAround(bible, at.book, at.chapter).map((chapter) => {
+    const raw = text?.chapters[chapter - 1]?.[0];
+    return { spot: { book: at.book, chapter }, words: raw ? verseWords(raw) : '' };
+  });
+
+  // Opened with the chapter chosen now in the middle of the list: five above it are there to scroll to.
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    const row = atRef.current;
+    if (box && row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.offsetHeight / 2;
+  }, [at.book, at.chapter]);
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900" data-testid="comment-place-list">
+      <div className="flex items-center gap-2 border-b border-gray-100 py-1.5 pl-3 pr-1.5 dark:border-gray-800">
+        <span className="flex-1 text-xs font-semibold text-gray-500 dark:text-gray-400">
+          {t('comment.moveToChapter')}
+          {writtenIn ? ` · ${t('bible.writtenIn', { translation: t(`bible.translations.${writtenIn}.name`) })}` : null}
+        </span>
+        <button type="button" onClick={onHide} className="min-h-8 rounded-lg px-2 text-sm font-semibold text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800">
+          {t('comment.moveHide')}
+        </button>
+      </div>
+      <div ref={scrollRef} className="relative max-h-72 overflow-y-auto">
+        {rows.map(({ spot, words }) => {
+          const current = sameSpot(spot, at);
+          const note = sameSpot(spot, home) ? t('comment.placeHere') : taken(spot) ? t('comment.placeTaken') : '';
+          return (
+            <button
+              key={spot.chapter}
+              ref={current ? atRef : undefined}
+              type="button"
+              aria-current={current ? 'true' : undefined}
+              onClick={() => onPick(spot)}
+              className={`flex min-h-11 w-full items-center gap-2.5 border-b border-gray-100 px-3 text-left last:border-b-0 dark:border-gray-800 ${current
+                ? 'bg-indigo-50 dark:bg-indigo-900/50'
+                : 'hover:bg-gray-50 dark:hover:bg-gray-800/60'}`}
+            >
+              <span className={`shrink-0 text-xs font-bold tabular-nums ${NEUTRAL_CAPTION}`}>{t(at.book === 'Psalms' ? 'bible.psalm' : 'bible.chapter', { number: spot.chapter })}</span>
+              <span className="min-w-0 flex-1 truncate font-serif text-sm text-gray-700 dark:text-gray-300">{words}</span>
+              {note ? <span className="shrink-0 text-[11px] font-semibold text-gray-500 dark:text-gray-400">{note}</span> : null}
+            </button>
+          );
+        })}
+      </div>
+      <AnotherPlace bible={bible} locale={locale} at={at} text={text} onPick={onPick}
+        className="block min-h-11 w-full border-t border-gray-100 px-3 text-left text-sm font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-gray-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40" />
     </div>
   );
 }
