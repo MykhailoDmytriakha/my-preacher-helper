@@ -30,8 +30,19 @@ it('moves a fallen verse back into its step from the toolbar, and then offers to
   expect(screen.getByRole('button', { name: 'richText.outdent' })).toBeEnabled();
 });
 
+it('moves a plain line right and offers to move it back', () => {
+  const editor = editorAt('Just a paragraph', 'Just');
+  render(<RichMarkdownToolbar editor={editor as never} />);
+  const left = screen.getByRole('button', { name: 'richText.outdent' });
+  expect(left).toBeDisabled();
+  act(() => { fireEvent.click(screen.getByRole('button', { name: 'richText.indent' })); });
+  expect(markdownOf(editor)).toBe('\u2003\u2003Just a paragraph');
+  act(() => { fireEvent.click(left); });
+  expect(markdownOf(editor)).toBe('Just a paragraph');
+});
+
 it('keeps both buttons off where nothing can move', () => {
-  render(<RichMarkdownToolbar editor={editorAt('Just a paragraph', 'Just') as never} />);
+  render(<RichMarkdownToolbar editor={editorAt('# Just a heading', 'Just') as never} />);
   expect(screen.getByRole('button', { name: 'richText.indent' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'richText.outdent' })).toBeDisabled();
 });

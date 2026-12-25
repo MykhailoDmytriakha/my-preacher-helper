@@ -30,7 +30,8 @@ export function trimMarkdownProseEdges(content: string): string {
   if (first < 0) return '';
   const last = lines.length - 1 - [...lines].reverse().findIndex(line => line.trim() !== '');
   const codeLines = markdownCodeLines(content);
-  const trimmedStart = codeLines.has(first) ? content : content.trimStart();
+  const trimmedStart = codeLines.has(first) ? content : content.replace(/^[^\S\u2003]+/, '');
+  // The first line's own indent is no edge: em spaces stay (`lineIndent.ts`).
   return codeLines.has(last) ? trimmedStart : trimmedStart.trimEnd();
 }
 

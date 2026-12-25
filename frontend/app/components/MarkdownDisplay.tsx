@@ -105,6 +105,12 @@ const MarkdownDisplay = ({ content, className = '', compact = false, pencil = fa
                             {React.Children.map(children, renderHighlighted)}
                         </li>
                     ),
+                    // A line moved right among line breaks (`lineIndent.ts`) is a span of its own.
+                    span: ({ children, ...props }) => (
+                        <span {...props}>
+                            {React.Children.map(children, renderHighlighted)}
+                        </span>
+                    ),
                     strong: ({ children, ...props }) => (
                         <strong {...props}>
                             {React.Children.map(children, renderHighlighted)}

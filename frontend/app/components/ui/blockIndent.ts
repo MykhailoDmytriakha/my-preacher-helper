@@ -1,6 +1,9 @@
+import { closeHistory } from '@tiptap/pm/history';
 import { liftListItem, sinkListItem } from '@tiptap/pm/schema-list';
 import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { canJoin, liftTarget } from '@tiptap/pm/transform';
+
+import { LINE_INDENT_STEP, lineIndentOf, MAX_LINE_INDENT } from '@/utils/lineIndent';
 
 import type { Node as ProseNode } from '@tiptap/pm/model';
 
@@ -26,7 +29,9 @@ function moveIntoListAbove(state: EditorState, dispatch: Dispatch): boolean {
     if (index === 0 || !isList($from.node(depth - 1).child(index - 1))) continue;
     const start = $from.before(depth);
     const sameParent = $to.depth >= depth && $to.start(depth - 1) === $from.start(depth - 1);
-    const end = sameParent ? $to.after(depth) : $from.after(depth);
+    // A selection that ends right before a block's first word has none of it: that block stays where it is.
+    const touches = sameParent && $to.index(depth - 1) > $from.index(depth - 1) && !state.doc.textBetween($to.before(depth), $to.pos);
+    const end = !sameParent ? $from.after(depth) : touches ? $to.before(depth) : $to.after(depth);
     if (!dispatch) return true;
     const content = state.doc.slice(start, end).content;
     // The list above ends at `start`; its last item's content ends two tokens earlier (the item's and the list's close).
@@ -36,7 +41,8 @@ function moveIntoListAbove(state: EditorState, dispatch: Dispatch): boolean {
     const after = tr.doc.resolve(boundary).nodeAfter;
     if (after && before && after.type === before.type && canJoin(tr.doc, boundary)) tr.join(boundary);
     const size = tr.doc.content.size;
-    tr.setSelection(TextSelection.create(tr.doc, Math.min($from.pos - 2, size), Math.min($to.pos - 2, size)));
+    const to = touches ? end - 1 : $to.pos;
+    tr.setSelection(TextSelection.between(tr.doc.resolve(Math.min($from.pos - 2, size)), tr.doc.resolve(Math.min(to - 2, size))));
     dispatch(tr.scrollIntoView());
     return true;
   }
@@ -69,17 +75,62 @@ function countOnAfterSplit(state: EditorState, tr: Transaction): void {
   }
 }
 
-/** Move right: a list item goes one level deeper; a block under a list goes into its last item. */
-export function indentBlock(state: EditorState, dispatch?: Dispatch): boolean {
-  const item = state.schema.nodes.listItem;
-  return (item ? sinkListItem(item)(state, dispatch) : false) || moveIntoListAbove(state, dispatch);
+/** Where the chosen plain lines start, with their em spaces: a paragraph of the text itself, or a line after a break in it. */
+function chosenLines(state: EditorState): Array<{ at: number; indent: number }> {
+  const { from, to, empty } = state.selection;
+  const chosen = (start: number, end: number) => (empty ? start <= from && end >= from
+    // A selection that only touches a line's edge has none of its words; an empty line inside it is chosen.
+    : start < to && (end > from || start === end && start === from));
+  const found: Array<{ at: number; indent: number }> = [];
+  state.doc.forEach((node, offset) => {
+    if (node.type.name !== 'paragraph' || offset + node.nodeSize <= from || offset >= to) return;
+    const lines = [{ at: offset + 1, end: offset + 1, text: '' }];
+    node.forEach((child, childOffset) => {
+      const end = offset + 1 + childOffset + child.nodeSize;
+      if (child.type.name === 'hardBreak') { lines.push({ at: end, end, text: '' }); return; }
+      const line = lines[lines.length - 1];
+      // Anything that is no text (a picture) ends the line's leading spaces.
+      line.text += child.text ?? '\ufffc';
+      line.end = end;
+    });
+    for (const line of lines) if (chosen(line.at, line.end)) found.push({ at: line.at, indent: lineIndentOf(line.text) });
+  });
+  return found;
+}
+
+/** Plain lines go one step right or left, each keeping its place among the others; one already at the edge stays. */
+function moveLines(state: EditorState, dispatch: Dispatch, right: boolean): boolean {
+  const lines = chosenLines(state).filter(({ indent }) => (right ? indent < MAX_LINE_INDENT : indent > 0));
+  if (!lines.length) return false;
+  if (!dispatch) return true;
+  // Its own step for Undo: the words typed a moment before stay.
+  const tr = closeHistory(state.tr);
+  // From the last line to the first: the places before a change stay where they were read.
+  for (const { at, indent } of lines.reverse()) {
+    if (right) tr.insert(at, state.schema.text(LINE_INDENT_STEP));
+    else tr.delete(at, at + Math.min(indent, LINE_INDENT_STEP.length));
+  }
+  dispatch(tr.scrollIntoView());
+  return true;
 }
 
 /**
- * Move left: an item's own line goes one level up (or out of the list). A later block of an item — a step's verse — leaves
+ * Move right: a list item goes one level deeper; a block under a list goes into its last item; a plain line moves right.
+ * A line already moved right stays a plain line: inside an item its em spaces would not be read back.
+ */
+export function indentBlock(state: EditorState, dispatch?: Dispatch): boolean {
+  const item = state.schema.nodes.listItem;
+  return (item ? sinkListItem(item)(state, dispatch) : false) 
+    || (!chosenLines(state).some(({ indent }) => indent > 0) && moveIntoListAbove(state, dispatch))
+    || moveLines(state, dispatch, true);
+}
+
+/**
+ * Move left: a plain line gives back a step of its indent. An item's own line goes one level up (or out of the list). A later block of an item — a step's verse — leaves
  * the item with everything after it in that item; the list splits around it, and its second part counts on from the first.
  */
 export function outdentBlock(state: EditorState, dispatch?: Dispatch): boolean {
+  if (moveLines(state, dispatch, false)) return true;
   const item = state.schema.nodes.listItem;
   if (!item) return false;
   const { $from } = state.selection;

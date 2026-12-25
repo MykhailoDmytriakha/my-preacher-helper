@@ -8,6 +8,7 @@ import ColorPickerModal from '@/components/ColorPickerModal';
 import FormField, { FORM_INPUT_CLASS } from '@/components/ui/FormField';
 import { RichMarkdownEditor } from '@/components/ui/RichMarkdownEditor';
 import Select from '@/components/ui/Select';
+import { trimKeepingIndent } from '@/utils/lineIndent';
 import { SERIES_COLOR_PRESETS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -37,7 +38,7 @@ export function missingSeriesField(values: SeriesFormValues): string | null {
 
 export function seriesFormPatch(values: SeriesFormValues) {
   return {
-    title: values.title.trim(), theme: values.title.trim(), description: values.description.trim() || undefined,
+    title: values.title.trim(), theme: values.title.trim(), description: trimKeepingIndent(values.description) || undefined,
     bookOrTopic: values.bookOrTopic.trim(), color: values.color || undefined, status: values.status,
   };
 }

@@ -1,4 +1,5 @@
 import { alignSequences } from '@/utils/alignSequences';
+import { lineIndentOf } from '@/utils/lineIndent';
 
 import { openAfter, TAKEN, withoutEmptied } from './markdownOpenMarkup';
 
@@ -44,7 +45,8 @@ export function locate(source: string, visible: string): Array<[number, number]>
                 if (entity && (want !== '&' || entity[0] === '&amp;')) { places.push([at, at + entity[0].length]); at += entity[0].length; break; }
             }
             if (ch === ']' && want !== ']') { const tail = LINK_TAIL.exec(rest); if (tail) { at += tail[0].length; continue; } }
-            if (ch === want) { places.push([at, at + 1]); at += 1; break; }
+            // A line of the source that goes on in the next one reads as a space.
+            if (ch === want || (ch === '\n' && want === ' ')) { places.push([at, at + 1]); at += 1; break; }
             if (MARKUP_CHARACTERS.includes(ch) || /\s/.test(ch) || ch === '\\') { at += 1; continue; }
             return null;
         }
@@ -97,6 +99,27 @@ function scatteredChanges(source: string, visible: string, places: Array<[number
     return withoutEmptied(parts.join('') + source.slice(cursor));
 }
 
+/** The source with only its lines' indents changed (`lineIndent.ts`), however many lines moved; null when more than that did. */
+function movedLines(source: string, places: Array<[number, number]>, before: string, after: string): string | null {
+    const old = before.split('\n'), next = after.split('\n');
+    if (old.length !== next.length) return null;
+    let result = '', cursor = 0, start = 0;
+    for (let line = 0; line < old.length; line++) {
+        const was = lineIndentOf(old[line]), now = lineIndentOf(next[line]);
+        if (old[line].slice(was) !== next[line].slice(now)) return null;
+        if (was !== now) {
+            // Ahead of the line's own marks: right after the break before it.
+            const from = start ? places[start - 1][1] : 0, to = was ? places[start + was - 1][1] : from;
+            // Only the bare spaces are taken: a tag or an entity among them is left to the general way.
+            if (source.slice(from, to) !== old[line].slice(0, was)) return null;
+            result += source.slice(cursor, from) + next[line].slice(0, now);
+            cursor = to;
+        }
+        start += old[line].length + 1;
+    }
+    return result + source.slice(cursor);
+}
+
 const PARSES_PER_BLOCK = 8;
 
 /**
@@ -116,6 +139,11 @@ export function spliceBlock(piece: { head: string }, oldKey: string, node: Docum
     const removed = before.length - prefix - suffix, added = after.slice(prefix, after.length - suffix);
     const places = locate(piece.head, before);
     if (!places) return null;
+    const moved = movedLines(piece.head, places, before, after);
+    if (moved !== null && moved !== piece.head) {
+        const read = readHead(moved);
+        if (read.length === 1 && read[0] === expected) return moved;
+    }
     const startOf = (index: number) => places[index]?.[0], endOf = (index: number) => places[index]?.[1];
     // Tight to the changed characters first, then widened over the markup around them.
     // A style-only edit, or a range reaching across hidden source, can be several

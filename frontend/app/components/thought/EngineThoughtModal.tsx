@@ -13,6 +13,7 @@ import { useTextDictation } from '@/hooks/useTextDictation';
 import { sayFailure } from '@/utils/actionFailureMessage';
 import { newClientId } from '@/utils/clientId';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
+import { trimKeepingIndent } from '@/utils/lineIndent';
 import { observeRejection } from '@/utils/observeRejection';
 import { addSermonThought, patchSermonThought } from '@/utils/sermonThoughtEdits';
 import { customTagNameKey, isStructureTag, normalizeStructureTag } from '@/utils/tagUtils';
@@ -149,7 +150,7 @@ export function EngineThoughtModal({ sermonId, thoughtId, boardSection, initialO
       thoughtTagId: thoughtId, thoughtTextId: thoughtId, ...(locationChanged && { thoughtPlacementId: thoughtId }),
     }) : undefined;
     try {
-      const trim = (current: DocumentData) => json(patchSermonThought(current as unknown as Sermon, shown.id, { text: shown.text.trim() }));
+      const trim = (current: DocumentData) => json(patchSermonThought(current as unknown as Sermon, shown.id, { text: trimKeepingIndent(shown.text) }));
       if (metadata) await form.save(trim, metadata);
       else await form.save(trim);
       await dictation.accept().catch(() => undefined);

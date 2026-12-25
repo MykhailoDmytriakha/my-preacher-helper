@@ -1,3 +1,4 @@
+import { trimKeepingIndent } from '@/utils/lineIndent';
 import { formatScriptureReference, formatScriptureReferences, scriptureReferenceSearchText } from '@/utils/scriptureReference';
 
 import type { StudyNote } from '@/models/models';
@@ -57,7 +58,7 @@ export function formatStudyNoteForCopy(
 
   // Add content if exists
   if (note.content && note.content.trim()) {
-    markdown += `${note.content.trim()}\n\n`;
+    markdown += `${trimKeepingIndent(note.content)}\n\n`;
   }
 
   // Add scripture references if exist

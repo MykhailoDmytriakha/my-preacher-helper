@@ -5,6 +5,7 @@ import { Markdown } from 'tiptap-markdown';
 import { MarkdownSourcePaste } from '@/utils/markdownPaste';
 
 import { MarkdownCodeBlock } from './markdownCodeBlock';
+import { MarkdownLineIndent } from './markdownLineIndent';
 import { MarkdownListItem } from './markdownListItem';
 import { MarkdownBlockComment, MarkdownImage, MarkdownInlineComment, MarkdownNonTextBoundaries } from './markdownNonText';
 import { MarkdownRangeEnter } from './markdownRangeEnter';
@@ -34,6 +35,7 @@ export function richMarkdownExtensions() {
         // code block or a source editor also carries a text/html flavour, which makes
         // ProseMirror skip tiptap-markdown entirely — this extension covers that case.
         MarkdownSourcePaste,
+        MarkdownLineIndent,
         // Last: it wraps the parser and serializer that `Markdown` creates.
         MarkdownSourceKeeper,
     ];

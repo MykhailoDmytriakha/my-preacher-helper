@@ -1,3 +1,5 @@
+import { trimKeepingIndent } from '@/utils/lineIndent';
+
 import { orderedSubPoints } from "./planNodes";
 
 import type { PlanExportCell, SermonPoint } from "@/models/models";
@@ -26,7 +28,7 @@ export function buildSectionOutlineCells({
   outlinePointsContentById,
   formatCell,
 }: BuildSectionOutlineMarkdownParams): PlanExportCell[] {
-  const reading = (id: string, raw: string) => (formatCell ? formatCell(id, raw) : raw).trim();
+  const reading = (id: string, raw: string) => trimKeepingIndent(formatCell ? formatCell(id, raw) : raw);
   return orderedOutlinePoints.flatMap((outlinePoint) => {
     const pointText = outlinePointsContentById[outlinePoint.id] ?? "";
     const pointContent = pointText.trim();
