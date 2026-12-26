@@ -1,3 +1,4 @@
+import { pageInsetsFor } from './pageWidth';
 import { clampTooltipCentre } from './tooltipPlacement';
 
 /** Retain the existing two-rem viewport allowance on microphone recovery panels. */
@@ -33,7 +34,9 @@ function panelAxisSpace(panel: HTMLElement, viewportSize: number, axis: 'x' | 'y
 
 export function panelHorizontalSpace(panel: HTMLElement, viewportWidth: number): { left: number; right: number } {
   const space = panelAxisSpace(panel, viewportWidth, 'x');
-  return { left: space.start, right: space.end };
+  const beside = pageInsetsFor(panel);
+  const left = Math.max(space.start, beside.left);
+  return { left, right: Math.max(left, Math.min(space.end, viewportWidth - beside.right)) };
 }
 
 /** The bottom of the bar that sticks to the top of every page: a panel of the page goes under it. Windows stand above it. */

@@ -20,6 +20,7 @@ import { newClientId } from '@/utils/clientId';
 import { projectOutlineAddition, type OutlineAddition } from '@/utils/outlineAddition';
 import { OutlineCapture, type OutlineInputSequence } from '@/utils/outlineCapture';
 import { lockedOutlinePointIds } from '@/utils/outlineLocks';
+import { pageWidth } from '@/utils/pageWidth';
 import { capitalizeFirstLetter, changedCapitalizedTitle, normalizeCapitalizedTitle } from '@/utils/textNormalization';
 import { getSectionStyling } from '@/utils/themeColors';
 import { getPreachOrderedThoughtsBySection } from '@/utils/thoughtOrdering';
@@ -74,7 +75,7 @@ const asOutline = (points: Record<SectionType, SermonPoint[]>): SermonOutline =>
 });
 
 const expandedOutline = (outline?: SermonOutline): Record<SectionType, boolean> => {
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+  const isMobile = typeof window !== 'undefined' && pageWidth() < 640;
   return {
     introduction: !isMobile && Boolean(outline?.introduction?.length),
     mainPart: !isMobile && Boolean(outline?.main?.length),

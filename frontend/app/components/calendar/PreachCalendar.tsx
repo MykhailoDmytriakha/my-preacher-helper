@@ -110,9 +110,10 @@ export default function PreachCalendar({
           --preach-calendar-selected-shadow: rgba(37, 99, 235, 0.24);
           margin: 0;
         }
+        /* The page's width, not the window's, as scripts/postcss-page-width.cjs asks it in the style sheets. */
         @media (min-width: 1280px) {
-          .rdp-root,
-          .rdp {
+          .rdp-root:where(:root:not([data-page-under~="1280px"]) *),
+          .rdp:where(:root:not([data-page-under~="1280px"]) *) {
             --rdp-cell-size: 45px; /* Original size for larger screens */
           }
         }

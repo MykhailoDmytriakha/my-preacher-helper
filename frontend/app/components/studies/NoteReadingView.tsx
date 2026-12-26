@@ -21,6 +21,7 @@ import { useSectionProgress } from '@/hooks/useSectionProgress';
 import { useVisibleScriptureReferences } from '@/hooks/useVisibleScriptureReferences';
 import { sectionDisplayLabel } from '@/utils/markdownSections';
 import { restoreNoteReadingBlock, type NoteReadingStart } from '@/utils/noteReadingAnchor';
+import { pageMatches } from '@/utils/pageWidth';
 import { placeShown, versesPreview } from '@/utils/placeText';
 import { sameScriptureReference } from '@/utils/scriptureReferenceNumbering';
 import { useTranslation } from '@locales/useTranslation';
@@ -193,7 +194,7 @@ export function NoteReadingView({
     // elsewhere, or when the margin does not hold it yet, the page's verse window opens as on the page.
     const openLatest = useRef<(reference: SheetReference) => void>(() => undefined);
     openLatest.current = (reference: SheetReference) => {
-        const wideNow = typeof window !== 'undefined' && window.matchMedia(MARGINS_QUERY).matches;
+        const wideNow = typeof window !== 'undefined' && pageMatches(MARGINS_QUERY);
         const verse = wideNow ? verses.find((candidate) => sameScriptureReference(candidate.reference, reference)) : undefined;
         if (!verse) {
             onOpenReference(reference);

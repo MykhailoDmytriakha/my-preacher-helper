@@ -1,0 +1,91 @@
+import PAGE_WIDTH_STEPS from './pageWidthSteps.json';
+
+/**
+ * HOW WIDE THE PAGE IS — the window, less what stands beside the page (`components/bible/beside`).
+ *
+ * The page keeps scrolling the window and is never moved to another place in the tree: its text, its forms and its
+ * scroll stay. What changes is the answer to "how wide am I": in CSS through `data-page-under` on the root, which every
+ * `min-width` rule asks (`scripts/postcss-page-width.cjs`); in code through `pageMatches` / `watchPageMedia` instead of
+ * `window.matchMedia`, and `pageInsetsFor` where something is placed by hand between the sides of the window.
+ */
+export type PageInsets = { left: number; right: number };
+
+const NOTHING_BESIDE: PageInsets = { left: 0, right: 0 };
+let insets = NOTHING_BESIDE;
+const listeners = new Set<() => void>();
+
+const rem = () => parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
+const inPixels = (amount: string, unit: string) => Number(amount) * (unit === 'rem' ? rem() : 1);
+
+/** The width steps the page is narrower than, as `data-page-under` names them. */
+export function stepsAbove(width: number): string[] {
+  return PAGE_WIDTH_STEPS.filter((step) => inPixels(step.replace(/[a-z]+$/, ''), step.replace(/^[\d.]+/, '')) > width);
+}
+
+/** Says what stands beside the page, in pixels from each side of the window. Call again when the window changes. */
+export function setPageInsets(next: PageInsets): void {
+  const root = document.documentElement;
+  const beside = next.left > 0 || next.right > 0;
+  const changed = next.left !== insets.left || next.right !== insets.right;
+  insets = beside ? { left: next.left, right: next.right } : NOTHING_BESIDE;
+  if (beside) {
+    root.style.setProperty('--page-left', `${next.left}px`);
+    root.style.setProperty('--page-right', `${next.right}px`);
+    const under = stepsAbove(pageWidth()).join(' ');
+    if (root.getAttribute('data-page-under') !== under) root.setAttribute('data-page-under', under);
+  } else {
+    root.style.removeProperty('--page-left');
+    root.style.removeProperty('--page-right');
+    root.removeAttribute('data-page-under');
+  }
+  if (changed) listeners.forEach((listener) => listener());
+}
+
+/** The query as the window must answer it for the page: each width grows by what stands beside. */
+export function pageQuery(query: string): string {
+  const taken = insets.left + insets.right;
+  if (!taken) return query;
+  return query.replace(/((?:min|max)-width:\s*)([\d.]+)(px|rem)/g, (_, name: string, amount: string, unit: string) => `${name}${inPixels(amount, unit) + taken}px`);
+}
+
+/** The page's width in pixels, as a width query counts it. */
+export const pageWidth = (): number => window.innerWidth - insets.left - insets.right;
+
+/** `window.matchMedia(query).matches` for the page. */
+export const pageMatches = (query: string): boolean => typeof window.matchMedia === 'function' && window.matchMedia(pageQuery(query)).matches;
+
+/** Tells when the page's answer to a query changes: the window, or what stands beside the page. Returns the way to stop. */
+export function watchPageMedia(query: string, onChange: (matches: boolean) => void): () => void {
+  if (typeof window.matchMedia !== 'function') return () => undefined;
+  let media = window.matchMedia(pageQuery(query));
+  let last = media.matches;
+  const tell = (matches: boolean) => {
+    if (matches === last) return;
+    last = matches;
+    onChange(matches);
+  };
+  const listener = (event: MediaQueryListEvent) => tell(event.matches);
+  const listen = () => {
+    if (typeof media.addEventListener === 'function') media.addEventListener('change', listener);
+    else media.addListener?.(listener);
+  };
+  const leave = () => {
+    if (typeof media.removeEventListener === 'function') media.removeEventListener('change', listener);
+    else media.removeListener?.(listener);
+  };
+  const moved = () => {
+    leave();
+    media = window.matchMedia(pageQuery(query));
+    listen();
+    tell(media.matches);
+  };
+  listen();
+  listeners.add(moved);
+  return () => {
+    listeners.delete(moved);
+    leave();
+  };
+}
+
+/** What stands beside the page, for an element placed by hand in it; the app's bar has the whole window. */
+export const pageInsetsFor = (element?: Element | null): PageInsets => (element?.closest('[data-whole-window]') ? NOTHING_BESIDE : insets);

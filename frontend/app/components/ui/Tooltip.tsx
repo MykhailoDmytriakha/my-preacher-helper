@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
+import { pageInsetsFor } from '@/utils/pageWidth';
 import { clampTooltipCentre } from '@/utils/tooltipPlacement';
 
 interface TooltipProps {
@@ -91,7 +92,8 @@ export default function Tooltip({ children, content, hoverDelay = 500 }: Tooltip
       const tooltipRect = tooltipRef.current?.getBoundingClientRect();
       if (!triggerRect || !tooltipRect) return;
 
-      const left = clampTooltipCentre(triggerRect.left + triggerRect.width / 2, tooltipRect.width, window.innerWidth);
+      const beside = pageInsetsFor(wrapperRef.current);
+      const left = beside.left + clampTooltipCentre(triggerRect.left + triggerRect.width / 2 - beside.left, tooltipRect.width, window.innerWidth - beside.left - beside.right);
       const top = triggerRect.top >= tooltipRect.height + 8
         ? triggerRect.top - tooltipRect.height - 8
         : triggerRect.bottom + 8;

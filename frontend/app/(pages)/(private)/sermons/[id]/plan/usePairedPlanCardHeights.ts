@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 
+import { pageMatches } from "@/utils/pageWidth";
+
 import type { RegisterPairedCardRef, SermonSectionKey } from "./types";
 import type { Sermon } from "@/models/models";
 
@@ -64,7 +66,7 @@ export default function usePairedPlanCardHeights({
 
   const isLargeViewport = useCallback(() => {
     if (typeof window === "undefined") return false;
-    return window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
+    return pageMatches(DESKTOP_MEDIA_QUERY);
   }, []);
 
   const applyPairHeight = useCallback((left: HTMLDivElement, right: HTMLDivElement, height: number) => {

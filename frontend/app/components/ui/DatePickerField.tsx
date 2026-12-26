@@ -12,6 +12,7 @@ import { useUserSettings } from "@/hooks/useUserSettings";
 import { useAuth } from "@/providers/AuthProvider";
 import { formatDay } from "@/utils/appLocale";
 import { getTodayDateOnlyKey, isDateOnlyKey, isMissingDay, parseDateOnlyAsLocalDate, shownDayOf } from "@/utils/dateOnly";
+import { pageInsetsFor, pageMatches, watchPageMedia } from "@/utils/pageWidth";
 import { getWeekStartsOn } from "@/utils/weekStart";
 import { useTranslation } from "@locales/useTranslation";
 
@@ -144,12 +145,8 @@ export default function DatePickerField({
       return;
     }
 
-    const mediaQuery = window.matchMedia("(max-width: 767px)");
-    const updateViewportMode = () => setIsCompactViewport(mediaQuery.matches);
-    updateViewportMode();
-
-    mediaQuery.addEventListener?.("change", updateViewportMode);
-    return () => mediaQuery.removeEventListener?.("change", updateViewportMode);
+    setIsCompactViewport(pageMatches("(max-width: 767px)"));
+    return watchPageMedia("(max-width: 767px)", setIsCompactViewport);
   }, []);
 
   const updatePopoverPosition = useCallback(() => {
@@ -162,11 +159,10 @@ export default function DatePickerField({
       return;
     }
 
-    const maxLeft = window.innerWidth - DESKTOP_POPOVER_WIDTH - VIEWPORT_PADDING;
-    const left = Math.max(
-      VIEWPORT_PADDING,
-      Math.min(rect.left, Math.max(VIEWPORT_PADDING, maxLeft))
-    );
+    const beside = pageInsetsFor(wrapperRef.current);
+    const minLeft = beside.left + VIEWPORT_PADDING;
+    const maxLeft = window.innerWidth - beside.right - DESKTOP_POPOVER_WIDTH - VIEWPORT_PADDING;
+    const left = Math.max(minLeft, Math.min(rect.left, maxLeft));
     const hasSpaceBelow = window.innerHeight - rect.bottom >= DESKTOP_POPOVER_HEIGHT;
     const top = hasSpaceBelow
       ? rect.bottom + 8

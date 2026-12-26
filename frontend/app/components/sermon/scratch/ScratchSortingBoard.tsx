@@ -15,6 +15,7 @@ import { resolveNoteSlot, type Point } from '@/utils/boardDnd';
 import { newClientId } from '@/utils/clientId';
 import { deviceChoice } from '@/utils/deviceChoice';
 import { SECTION_KEYS, type SectionKey } from '@/utils/outlineDnd';
+import { watchPageMedia } from '@/utils/pageWidth';
 import { scratchIdentityAfterMove, scratchLandingAnchor, scratchLandingCardReader, type PlaceScratchNotes, type ScratchLanding } from '@/utils/scratchMoveUndo';
 import { outlineNoteSketches, POOL_PLACE, resolveScratchDestination, sameScratchPlace, sortScratch, type ScratchEditLocation, type ScratchNoteIdentity, type ScratchPlace } from '@/utils/scratchPlacement';
 import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
@@ -372,10 +373,7 @@ export default function ScratchSortingBoard({
   // A panel from below is a phone's; a screen that turns wide closes it, so it never holds the page hidden.
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia(WIDE);
-    const close = () => { if (query.matches) setSheet(null); };
-    query.addEventListener?.('change', close);
-    return () => query.removeEventListener?.('change', close);
+    return watchPageMedia(WIDE, (wide) => { if (wide) setSheet(null); });
   }, []);
 
   const targets = useMemo<ScratchMoveTarget[]>(() => {
