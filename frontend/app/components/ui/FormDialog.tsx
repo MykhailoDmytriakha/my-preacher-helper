@@ -210,9 +210,9 @@ export default function FormDialog({ title, titleAction, titlePanel, cornerActio
   if (banded) {
     const bands = (
       <div className="flex min-h-0 flex-col">
-        <div className={`shrink-0 border-b border-gray-200 ${CARD_SIDE[5]} py-4 dark:border-gray-800`}>{head}</div>
-        <div ref={bodyRef} className={`${bodyHeight} flex-1 space-y-6 overflow-y-auto ${CARD_SIDE[5]} py-5`}>{children}</div>
-        <div className={`shrink-0 border-t border-gray-200 ${CARD_SIDE[5]} py-4 dark:border-gray-800`}>{footer}</div>
+        <div className={`shrink-0 border-b border-gray-200 ${CARD_SIDE[5]} py-3 dark:border-gray-800 sm:py-4`}>{head}</div>
+        <div ref={bodyRef} className={`${bodyHeight} flex-1 space-y-6 overflow-y-auto ${CARD_SIDE[5]} py-4 sm:py-5`}>{children}</div>
+        <div className={`shrink-0 border-t border-gray-200 ${CARD_SIDE[5]} py-3 dark:border-gray-800 sm:py-4`}>{footer}</div>
       </div>
     );
     return createPortal(
@@ -297,7 +297,11 @@ export function FormActions({ onCancel, cancelLabel, submitLabel, saving, submit
   const { t } = useTranslation();
   const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
   return (
-    <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:justify-end">
+    /*
+     * One line on a phone too: one under the other, the two buttons took a sixth of the screen from the fields. The
+     * columns are fixed there, so a longer word moves nothing; the wider one is for the action.
+     */
+    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 sm:flex sm:justify-end sm:pt-2">
       {/*
         CANCEL STAYS LIVE WHILE A SAVE RUNS, on purpose (frozen by `FormDialog.test.tsx`): the
         person may always walk away from a dialog, and the write has its own recovery if it
@@ -315,7 +319,7 @@ export function FormActions({ onCancel, cancelLabel, submitLabel, saving, submit
         tone={tone}
         disabled={saving || submitDisabled}
         aria-busy={saving}
-        className="min-w-[9.5rem]"
+        className="sm:min-w-[9.5rem]"
       >
         {saving && (
           <span

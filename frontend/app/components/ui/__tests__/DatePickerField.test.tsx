@@ -40,3 +40,46 @@ describe('a date field the person types into', () => {
     expect(field.validity.patternMismatch).toBe(true);
   });
 });
+
+/** BUG-20261226-preached-window-does-not-fit-phone: the day is read in words, and typed in digits. */
+describe('a date field at rest', () => {
+  function Form({ initial }: { initial: string }) {
+    const [value, setValue] = useState(initial);
+    return <DatePickerField id="day" value={value} onChange={setValue} />;
+  }
+
+  it('says the day in words over its digits, which stay the value of the field', () => {
+    render(<Form initial="2026-12-20" />);
+    expect(screen.getByTestId('day-day').textContent).toBe('20 Dec 2026');
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('2026-12-20');
+  });
+
+  it('gives the digits back to the person who types, until they leave the field', () => {
+    render(<Form initial="2026-12-20" />);
+    const field = screen.getByRole('textbox');
+    fireEvent.keyDown(field, { key: 'Tab' });
+    expect(screen.queryByTestId('day-day')).not.toBeNull();
+    fireEvent.keyDown(field, { key: 'Backspace' });
+    expect(screen.queryByTestId('day-day')).toBeNull();
+    fireEvent.change(field, { target: { value: '2026-12-21' } });
+    expect(screen.queryByTestId('day-day')).toBeNull();
+    fireEvent.blur(field);
+    expect(screen.getByTestId('day-day').textContent).toBe('21 Dec 2026');
+  });
+
+  it.each(['Tab', 'Escape'])('shows the digits before the first edit to a person who arrives by %s', (key) => {
+    render(<Form initial="2026-12-20" />);
+    const field = screen.getByRole('textbox');
+    fireEvent.focus(field);
+    expect(screen.queryByTestId('day-day')).not.toBeNull();
+    fireEvent.keyUp(field, { key });
+    expect(screen.queryByTestId('day-day')).toBeNull();
+    fireEvent.blur(field);
+    expect(screen.queryByTestId('day-day')).not.toBeNull();
+  });
+
+  it.each(['', '2026-12', '2026-02-31'])('leaves %j as it is: it names no day', (value) => {
+    render(<Form initial={value} />);
+    expect(screen.queryByTestId('day-day')).toBeNull();
+  });
+});

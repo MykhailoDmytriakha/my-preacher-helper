@@ -395,7 +395,7 @@ function CouncilDetailContent({ source, engineCouncilId }: { source: CouncilDeta
                         return next;
                       }, 'date')
                     }
-                    inputClassName="w-40 rounded-lg border border-gray-300 bg-white px-2 py-1 pr-9 text-sm font-normal text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                    inputClassName="w-44 rounded-lg border border-gray-300 bg-white px-2 py-1 pr-9 text-sm font-normal text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
                   />
                 </span>
               )}

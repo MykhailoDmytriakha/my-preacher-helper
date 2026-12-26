@@ -6,8 +6,7 @@ import TextareaAutosize from 'react-textarea-autosize';
 import ChurchField from '@/components/church/ChurchField';
 import { SeriesPickerField } from '@/components/series/SeriesPickerField';
 import { FIELD_INPUT, FIELD_LABEL, FIELD_ROW, GROUP_CARD, GROUP_HINT, GROUP_TITLE } from '@/components/ui/formCardClasses';
-import FormDialog from '@/components/ui/FormDialog';
-import { useDiscardQuestion } from '@/hooks/useConfirm';
+import FormDialog, { FormActions } from '@/components/ui/FormDialog';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import DatePickerField from '@components/ui/DatePickerField';
 import { useTranslation } from '@locales/useTranslation';
@@ -49,7 +48,7 @@ interface SermonFormDialogProps {
    * beside is a cancel too (the owner, 2026-10-31); a window closed any way keeps no draft behind.
    */
   onCancel: () => void;
-  /** Cancel would throw away changes made here: it asks first (`useDiscardQuestion`). */
+  /** Cancel would throw away changes made here: it asks first (`FormActions`). */
   unsaved?: boolean;
   submitLabel: string;
   saving: boolean;
@@ -117,7 +116,6 @@ export default function SermonFormDialog({
   layerClassName,
 }: SermonFormDialogProps) {
   const { t } = useTranslation();
-  const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
   const locked = saving || readOnly;
   const fieldId = (name: string) => `sermon-form-${name}`;
 
@@ -166,42 +164,10 @@ export default function SermonFormDialog({
   /** The caller's own error (a refused write) and this form's complaint share one place. */
   const notice = error || (missingField ? sayFailure(missingField, t) : null);
 
-  const footer = (
-    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-      <button
-        type="button"
-        onClick={() => { void askBeforeDiscard(unsaved, onCancel); }}
-        disabled={saving}
-        className="rounded-xl px-4 py-2.5 font-medium text-gray-600 transition hover:bg-gray-200/70 disabled:cursor-not-allowed disabled:opacity-60 dark:text-gray-300 dark:hover:bg-gray-800"
-      >
-        {t('addSermon.cancel')}
-      </button>
-      {/*
-        A BUTTON THAT CHANGES SIZE PUSHES ITS NEIGHBOUR. "Save" becoming "Saving…" grew this
-        button by a third, sliding Cancel out from under the finger already moving towards it,
-        and a screenshot caught mid-repaint showed the two states printed over each other.
-        The room for the longer wording is reserved from the start, so only the contents change.
-      */}
-      <button
-        type="submit"
-        disabled={locked || submitDisabled}
-        aria-busy={saving || undefined}
-        className="inline-flex min-w-[9.5rem] items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {saving && (
-          <span
-            className="h-4 w-4 animate-spin rounded-full border-2 border-white/80 border-b-transparent"
-            aria-hidden="true"
-          />
-        )}
-        <span>{saving ? t('common.saving', { defaultValue: 'Saving...' }) : submitLabel}</span>
-      </button>
-      {discardDialog}
-    </div>
-  );
-
   return (
-    <FormDialog title={heading} dismissOnBackdrop onClose={onCancel} unsaved={unsaved} showCloseButton onSubmit={handleSubmit} footer={footer} closeDisabled={saving} layerClassName={layerClassName}>
+    <FormDialog title={heading} dismissOnBackdrop onClose={onCancel} unsaved={unsaved} showCloseButton onSubmit={handleSubmit} closeDisabled={saving} layerClassName={layerClassName}
+      footer={<FormActions onCancel={onCancel} cancelLabel={t('addSermon.cancel')} cancelDisabled={saving} unsaved={unsaved}
+        submitLabel={submitLabel} savingLabel={t('common.saving', { defaultValue: 'Saving...' })} saving={saving} submitDisabled={locked || submitDisabled} />}>
       {notice && (
         <div
           role="alert"
@@ -288,7 +254,7 @@ export default function SermonFormDialog({
                   onChange={(plannedDate) => onChange({ plannedDate })}
                   refuseMissingDays
                   wrapperClassName="w-full"
-                  inputClassName={`${FIELD_INPUT} mt-0 pr-12`}
+                  inputClassName={`${FIELD_INPUT} !mt-0 pr-12`}
                   disabled={locked}
                 />
                 {/* Only offered once there IS a date: an always-present Clear next to an

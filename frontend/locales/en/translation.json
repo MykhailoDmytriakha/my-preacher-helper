@@ -3520,7 +3520,7 @@
       "historyCount": "Churches in history: {{count}}"
     },
     "noPreachDatesWarning": "Marked as preached, but no dates added",
-    "audiencePlaceholder": "e.g. Youth, General Service, Wedding",
+    "audiencePlaceholder": "e.g. Youth, General Service",
     "notesPlaceholder": "Any specific feedback or things to improve...",
     "totalCouncilsWord_one": "council",
     "totalCouncilsWord_other": "councils",

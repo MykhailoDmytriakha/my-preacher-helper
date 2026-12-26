@@ -3566,7 +3566,7 @@
       "historyCount": "Церквей в истории: {{count}}"
     },
     "noPreachDatesWarning": "Отмечено как проповеданное, но даты не добавлены",
-    "audiencePlaceholder": "например: молодёжь, общее служение, венчание",
+    "audiencePlaceholder": "например: молодёжь, общее служение",
     "notesPlaceholder": "Замечания или что стоит улучшить...",
     "totalCouncilsWord_one": "совет",
     "totalCouncilsWord_few": "совета",

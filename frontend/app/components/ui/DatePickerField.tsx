@@ -10,6 +10,7 @@ import { useAppLocale } from '@/hooks/useAppLocale';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { useUserSettings } from "@/hooks/useUserSettings";
 import { useAuth } from "@/providers/AuthProvider";
+import { formatDay } from "@/utils/appLocale";
 import { getTodayDateOnlyKey, isDateOnlyKey, isMissingDay, parseDateOnlyAsLocalDate, shownDayOf } from "@/utils/dateOnly";
 import { getWeekStartsOn } from "@/utils/weekStart";
 import { useTranslation } from "@locales/useTranslation";
@@ -20,6 +21,10 @@ const DATE_KEY_FORMAT = "yyyy-MM-dd";
 const DESKTOP_POPOVER_WIDTH = 320;
 const DESKTOP_POPOVER_HEIGHT = 390;
 const VIEWPORT_PADDING = 16;
+/** Keys that edit nothing: the day stays in words. */
+const KEYS_THAT_DO_NOT_EDIT = ["Tab", "Shift", "Enter", "Escape", "Control", "Alt", "Meta"];
+/** Let go in the field, they say how the person came to it: from another field, or back from the closed calendar. */
+const KEYS_THAT_BRING_INTO_THE_FIELD = ["Tab", "Escape"];
 
 interface DatePickerFieldProps {
   id?: string;
@@ -76,7 +81,7 @@ export default function DatePickerField({
   const generatedId = useId();
   const inputId = id || generatedId;
   const { t } = useTranslation();
-  const { dayPickerLocale } = useAppLocale();
+  const { dayPickerLocale, dateLocale } = useAppLocale();
   const { user } = useAuth();
   const { settings } = useUserSettings(user?.uid);
   const selectedDate = parseDateOnlyAsLocalDate(value);
@@ -100,6 +105,9 @@ export default function DatePickerField({
   // True while the field holds typed text that was not handed over.
   const unsentRef = useRef(false);
   const shown = finishedDatesOnly ? text : value;
+  // A finished day is read as a day of the interface's language; its digits come back with the first key pressed.
+  const [typing, setTyping] = useState(false);
+  const dayInWords = !typing && isDateOnlyKey(shown) ? formatDay(shown, dateLocale) : null;
   const missingDayMessage = t("common.dateDoesNotExist", { defaultValue: "There is no such day in the calendar" });
 
   useEffect(() => {
@@ -206,6 +214,7 @@ export default function DatePickerField({
   // A day picked in the calendar replaces anything half-typed. The field then shows the saved value
   // until the caller takes the new one, so a refused pick does not look accepted.
   const hand = (next: string) => {
+    setTyping(false);
     unsentRef.current = false;
     // A picked day is not typing: what the person typed before is no longer in the field.
     emittedRef.current = null;
@@ -214,6 +223,7 @@ export default function DatePickerField({
   };
 
   const handleType = (raw: string) => {
+    setTyping(true);
     if (!finishedDatesOnly) {
       emittedRef.current = raw;
       onChange(raw);
@@ -230,6 +240,7 @@ export default function DatePickerField({
   // Leaving the field shows what is saved: half-typed text was never handed over, and a handed-over
   // day the caller refused was never saved.
   const handleBlur = () => {
+    setTyping(false);
     if (!finishedDatesOnly) {
       return;
     }
@@ -379,13 +390,31 @@ export default function DatePickerField({
           value={shown}
           onChange={(event) => handleType(event.target.value)}
           onBlur={handleBlur}
+          onKeyDown={(event) => {
+            if (!KEYS_THAT_DO_NOT_EDIT.includes(event.key)) setTyping(true);
+          }}
+          // Arrived by Tab, or back from the calendar by Escape: the next key edits, so its digits and caret are in sight.
+          onKeyUp={(event) => {
+            if (KEYS_THAT_BRING_INTO_THE_FIELD.includes(event.key)) setTyping(true);
+          }}
           onClick={openCalendar}
           placeholder={resolvedPlaceholder}
           required={required}
           disabled={disabled}
           pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}"
-          className={`${inputClassName || getDefaultInputClassName()} pr-12`}
+          className={`${inputClassName || getDefaultInputClassName()} pr-12 ${dayInWords ? "selection:bg-transparent" : ""}`}
+          style={dayInWords ? { color: "transparent", caretColor: "transparent" } : undefined}
         />
+        {dayInWords && (
+          <span
+            aria-hidden="true"
+            data-testid={`${inputId}-day`}
+            className={`pointer-events-none truncate ${inputClassName || getDefaultInputClassName()} pr-12 ${disabled ? "opacity-60" : ""}`}
+            style={{ position: "absolute", inset: 0, margin: 0, background: "none", borderColor: "transparent", boxShadow: "none" }}
+          >
+            {dayInWords}
+          </span>
+        )}
         <button
           type="button"
           onClick={openCalendar}
