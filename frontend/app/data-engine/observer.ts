@@ -245,6 +245,7 @@ export class ResourceObserver {
     entry.active = true;
     entry.startedAt = this.now();
     const epoch = entry.epoch;
+    let lost = false;
     try {
       const stop = this.options.source.listen(entry.owner, entry.resource, (event) => {
         if (!entry.active || entry.epoch !== epoch) return;
@@ -277,18 +278,28 @@ export class ResourceObserver {
         this.schedule(entry);
       }, () => {
         if (!entry.active || entry.epoch !== epoch) return;
-        entry.healthy = false;
-        entry.state = { ...entry.state, readiness: 'unknown', error: true };
-        this.emit(entry);
+        lost = true;
+        this.listenerLost(entry);
         this.schedule(entry, true);
       });
       if (entry.active && entry.epoch === epoch) entry.stop = stop;
       else stop();
     } catch {
-      entry.state = { ...entry.state, readiness: 'unknown', error: true };
-      this.emit(entry);
+      lost = true;
+      this.listenerLost(entry);
     }
-    this.schedule(entry, returning || entry.state.error);
+    this.schedule(entry, returning || lost);
+  }
+
+  /**
+   * The rules refuse a listener on every document that does not exist yet. With no document held here that refusal is
+   * ordinary, and only the server's own read can fail (BUG-20261226-unmarked-book-says-check-failed). A document already
+   * on screen that stops being readable is trouble: its access or the document itself is gone.
+   */
+  private listenerLost(entry: Entry): void {
+    entry.healthy = false;
+    entry.state = { ...entry.state, readiness: 'unknown', error: entry.state.error || Boolean(entry.state.snapshot?.value) };
+    this.emit(entry);
   }
 
   private clearTimer(entry: Entry): void {

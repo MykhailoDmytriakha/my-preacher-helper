@@ -14,13 +14,14 @@ const deferred = <T,>() => {
   return { promise, resolve, reject };
 };
 
-function harness(options: { throwOnListen?: boolean } = {}) {
+function harness(options: { throwOnListen?: boolean; refuseOnListen?: boolean } = {}) {
   const callbacks: { next: (event: SnapshotEvent) => void; error: () => void; stop: jest.Mock }[] = [];
   const source = {
     listen: jest.fn((_owner, _resource, next, error) => {
       if (options.throwOnListen) throw new Error('Listener initialization failed.');
       const stop = jest.fn();
       callbacks.push({ next, error, stop });
+      if (options.refuseOnListen) error();
       return stop;
     }),
   };
@@ -467,12 +468,46 @@ describe('ResourceObserver', () => {
     h.observer.dispose();
   });
 
-  it('uses fallback when listener initialization throws', async () => {
-    const h = harness({ throwOnListen: true }); h.watch();
-    expect(h.state().error).toBe(true);
+  // BUG-20261226-unmarked-book-says-check-failed: the rules refuse a listener on a document that does not exist yet
+  // (a Bible book without marks). The server's own answer clears it, but after the tab returns that answer waits for
+  // its turn, up to two minutes, and the refused listener alone stood on screen as a failed check.
+  it('does not call a refused listener a failed check while the server answers', async () => {
+    const h = harness(); h.read.mockResolvedValue(absent()); h.watch(); h.callbacks[0].error();
+    await jest.advanceTimersByTimeAsync(600_000);
+    expect(h.state()).toMatchObject({ readiness: 'server', error: false });
+    const reads = h.read.mock.calls.length;
+    h.observer.setVisible(false); h.observer.setVisible(true);
+    h.callbacks[1].error();
+    await jest.advanceTimersByTimeAsync(15_000);
+    expect(h.read).toHaveBeenCalledTimes(reads);
+    expect(h.state()).toMatchObject({ readiness: 'unknown', error: false });
+    // The check itself failing is still said.
+    h.read.mockRejectedValue(new Error('Server refused the read'));
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(h.state()).toMatchObject({ readiness: 'unknown', error: true });
+    h.observer.dispose();
+  });
+
+  it('still reports a refused listener when a document is held', () => {
+    const h = harness(); h.watch(); h.next(snapshot());
+    h.callbacks[0].error();
+    expect(h.state()).toMatchObject({ snapshot: snapshot(), readiness: 'unknown', error: true });
+    h.observer.dispose();
+  });
+
+  it('asks the server at once when the listener is refused before it is even attached', async () => {
+    const h = harness({ refuseOnListen: true }); h.watch();
     await jest.advanceTimersByTimeAsync(0);
     expect(h.read).toHaveBeenCalledTimes(1);
-    expect(h.state().error).toBe(false);
+    h.observer.dispose();
+  });
+
+  it('uses fallback when listener initialization throws', async () => {
+    const h = harness({ throwOnListen: true }); h.watch();
+    expect(h.state()).toMatchObject({ readiness: 'unknown', error: false });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(h.read).toHaveBeenCalledTimes(1);
+    expect(h.state()).toMatchObject({ readiness: 'server', error: false });
     h.observer.dispose();
   });
 
