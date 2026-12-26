@@ -3,6 +3,7 @@ import React from 'react';
 
 import '@testing-library/jest-dom';
 import FeedbackForm from '@/components/navigation/FeedbackForm';
+import { buildDiagnosticReport } from '@/utils/appDiagnostics';
 
 /**
  * GETTING THE TECHNICAL REPORT TO THE DEVELOPER WAS THE PERSON'S JOB.
@@ -54,6 +55,42 @@ describe('the app attaches the technical report, the person does not', () => {
     const [message, , , report] = onSubmit.mock.calls[0] as unknown as Sent;
     expect(message).toBe('the icon did not appear');
     expect(report).toEqual({ schema: 1, route: '/sermons/:id' });
+  });
+
+  it('copies the same report for a chat without sending the form, ticked or not', async () => {
+    const writeText = jest.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+    const onSubmit = jest.fn(async () => true);
+    render(<FeedbackForm onSubmit={onSubmit} onCancel={jest.fn()} />);
+
+    fireEvent.click(screen.getByTestId('attach-diagnostics'));
+    fireEvent.click(screen.getByRole('button', { name: 'diagnostics.copy' }));
+
+    await screen.findByRole('button', { name: 'diagnostics.copied' });
+    expect(JSON.parse((writeText.mock.calls[0] as unknown as [string])[0])).toEqual({ schema: 1, route: '/sermons/:id' });
+    expect(screen.getByTestId('attach-diagnostics')).not.toBeChecked();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('says so when the browser refuses the copy', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: jest.fn(async () => { throw new Error('refused'); }) } });
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+    render(<FeedbackForm onSubmit={jest.fn()} onCancel={jest.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'diagnostics.copy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('feedback.copyDiagnosticsFailed');
+  });
+
+  it('does not say "copied" when the report could not be collected', async () => {
+    const writeText = jest.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    jest.mocked(buildDiagnosticReport).mockImplementationOnce(() => { throw new Error('refused API'); });
+    render(<FeedbackForm onSubmit={jest.fn()} onCancel={jest.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'diagnostics.copy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('feedback.copyDiagnosticsFailed');
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   it('is ticked to begin with, because whoever opens this form already hit something', () => {

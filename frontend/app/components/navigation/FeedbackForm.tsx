@@ -7,6 +7,7 @@ import "@locales/i18n";
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import Select from '@/components/ui/Select';
 import { UnsavedDraftOffer } from '@/components/UnsavedDraftOffer';
+import { useClipboard } from '@/hooks/useClipboard';
 import { useWindowDraft } from '@/hooks/useWindowDraft';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { buildDiagnosticReport, refreshBrowserStorage } from '@/utils/appDiagnostics';
@@ -22,6 +23,7 @@ import {
 } from '@/utils/feedbackPayload';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { writeFailureTranslationKey } from '@/utils/writeRecovery';
+import { CheckIcon, CopyIcon } from '@components/Icons';
 import { useTranslation } from "@locales/useTranslation";
 
 import type React from 'react';
@@ -218,6 +220,15 @@ export default function FeedbackForm({ onSubmit, onCancel, controller }: Feedbac
       return { ...DIAGNOSTICS_UNAVAILABLE };
     }
   };
+
+  // The same report the letter carries, for the person who pastes it into a chat instead of sending the form (owner, 2026-12-26).
+  const { isCopied, error: copyFailed, copyToClipboard } = useClipboard({ successDuration: 2000 });
+  // A report that could not be collected is not "Copied": an empty text is the hook's own failure.
+  const copyDiagnostics = () => {
+    const report = collectDiagnostics();
+    void copyToClipboard('unavailable' in report ? '' : JSON.stringify(report));
+  };
+  const copyLabel = t(isCopied ? 'diagnostics.copied' : 'diagnostics.copy');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -416,22 +427,36 @@ export default function FeedbackForm({ onSubmit, onCancel, controller }: Feedbac
           getting the data to the developer meant reading it, copying it, and pasting it
           back into your own message by hand.
         */}
-        <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
-          <input
-            type="checkbox"
-            checked={attachDiagnostics}
-            onChange={(e) => setAttachDiagnostics(e.target.checked)}
-            disabled={isSubmitting}
-            data-testid="attach-diagnostics"
-            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600"
-          />
-          <span>
-            <span suppressHydrationWarning={true}>{t('feedback.attachDiagnostics')}</span>
-            <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400" suppressHydrationWarning={true}>
-              {t('feedback.attachDiagnosticsNote')}
+        <div className="mt-3 flex items-start gap-2">
+          <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <input
+              type="checkbox"
+              checked={attachDiagnostics}
+              onChange={(e) => setAttachDiagnostics(e.target.checked)}
+              disabled={isSubmitting}
+              data-testid="attach-diagnostics"
+              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600"
+            />
+            <span>
+              <span suppressHydrationWarning={true}>{t('feedback.attachDiagnostics')}</span>
+              <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400" suppressHydrationWarning={true}>
+                {t('feedback.attachDiagnosticsNote')}
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+          <button
+            type="button"
+            onClick={copyDiagnostics}
+            title={copyLabel}
+            aria-label={copyLabel}
+            data-testid="copy-diagnostics"
+            className="inline-flex -my-2 h-10 w-10 shrink-0 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+          >
+            {isCopied ? <CheckIcon className="h-4 w-4 text-green-600 dark:text-green-400" /> : <CopyIcon className="h-4 w-4" />}
+          </button>
+        </div>
+        <span className="sr-only" role="status">{isCopied ? t('diagnostics.copied') : ''}</span>
+        {copyFailed && <p className="mt-1 text-xs text-red-500" role="alert">{t('feedback.copyDiagnosticsFailed')}</p>}
 
         {imageError && (
           <p className="mt-1 text-xs text-red-500" role="alert" data-testid="image-error">

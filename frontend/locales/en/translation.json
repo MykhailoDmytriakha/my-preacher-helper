@@ -3015,6 +3015,7 @@
     "pasteHint": "Or paste a screenshot straight from the clipboard — Ctrl+V / ⌘V",
     "attachDiagnostics": "Attach technical details for the developer",
     "attachDiagnosticsNote": "App state and recent events. No note text, passwords or tokens.",
+    "copyDiagnosticsFailed": "Couldn't copy the technical details. Try again.",
     "attachmentAlt": "Attachment {{number}}"
   },
   "planEditor": {
