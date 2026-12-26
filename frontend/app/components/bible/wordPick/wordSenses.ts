@@ -23,7 +23,7 @@ import type { BibleSearchIndex } from '@/utils/bibleSearch/searchIndex';
  */
 
 /** Two spellings of one word or one root: an answer about «ревностен» may speak of «ревность», never of another word of the verse. */
-function sameRoot(one: string, other: string, bible: BibleId): boolean {
+export function sameRoot(one: string, other: string, bible: BibleId): boolean {
   if (one === other) return true;
   const { language } = BIBLES[bible];
   // Roots are compared by the word forms: until they are here, only the same spelling is known to be the same word.

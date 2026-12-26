@@ -534,7 +534,7 @@ describe('the words a verse offers', () => {
 
 // The owner, 2026-12-25: «сам спасется, но так, как бы из огня» stood three hundredth beside «головня из огня».
 it('several words are searched by what they say together: those verses first, though they have none of the words', async () => {
-  askThought.mockResolvedValue({ thought: 'Бог очищает людей для добра.', shades: [{ says: 'Очищенный народ', places: ['Ephesians 2:10', 'Titus 2:14'] }], close: [{ of: 'ревностный', words: ['усердный'] }] });
+  askThought.mockResolvedValue({ thought: 'Бог очищает людей для добра.', shades: [{ says: 'Очищенный народ', places: ['Ephesians 2:10', 'Titus 2:14'] }], ideas: [{ name: 'Ревность', words: ['ревностный', 'усердный'] }], sets: [] });
   const bar = await takeWords();
   press('ревностный');
   press('делам');
@@ -542,7 +542,7 @@ it('several words are searched by what they say together: those verses first, th
   const list = await screen.findByRole('navigation', { name: '«ревностный делам»' });
   expect(await within(list).findByText('Бог очищает людей для добра.', {}, { timeout: 20000 })).toBeInTheDocument();
   expect(rows(list).slice(0, 2)).toEqual(['Titus 2:14', 'Ephesians 2:10']);
-  expect(askThought.mock.calls).toEqual([[expect.objectContaining({ bible: 'rst', phrase: 'ревностный делам', found: ['Titus 2:14'] })]]);
+  expect(askThought.mock.calls).toEqual([[expect.objectContaining({ bible: 'rst', phrase: 'ревностный делам', found: ['Titus 2:14'] }), 'owner']]);
   expect(within(list).getByText(/^bible\.wordPick\.thoughtFirst/)).toBeInTheDocument();
 }, 30000);
 

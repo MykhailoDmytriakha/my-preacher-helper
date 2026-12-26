@@ -91,7 +91,8 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - поиск, имя книги — a book name that is also an ordinary word → `utils/bibleSearch/lineChoice.ts` · search-the-bible
 - слово из стиха, карта слов — searching the words pressed in a verse → `utils/bibleSearch/verseWords.ts` · search-the-bible
 - поиск, похожее, опечатка — verses like a line remembered loosely → `utils/bibleSearch/similar.ts` · search-the-bible
-- поиск по смыслу, мысль фразы — verses that say what a phrase says; what a model names is checked against the text → `components/bible/search/thoughts.ts`, `api/bible/thought`, `api/bible/thought/saying` · search-the-bible
+- поиск кругами, мысль фразы, словарь синонимов — what a phrase means, its words and verses; kept per person in `bibleThoughts` → `components/bible/search/thoughts.ts`, `utils/bibleThought.ts`, `api/bible/thought` · search-the-bible
+- близкие слова по всей Библии — the whole Bible walked by sets of words → `utils/bibleSearch/wordSets.ts`; words that stand beside a word → `utils/bibleSearch/companions.ts` · search-the-bible
 - меню стиха — hold, right click, menu key → `components/bible/verseCopy/VerseHoldSurface.tsx`; what the menu holds, its button for the keyboard → `components/bible/verseCopy/useVerseCopy.ts` · copy-verses
 - скопировать стих, цитата, кавычки — the text of a copied verse → `utils/verseCopy.ts` · copy-verses
 - маркер, карандаш, ластик — what is marked and what a stroke does → `utils/bibleMarks.ts` · paint-marks-over-bible-text

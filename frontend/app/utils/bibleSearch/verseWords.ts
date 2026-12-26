@@ -77,7 +77,7 @@ type Known = { own: WordMatcher; kin: WordMatcher | null; close: Map<string, Wor
  * is of «дорога», though «дорогой» has that form too (the owner's picture, 2026-12-20). In all of those: named as a dictionary has it,
  * «сжалиться» was not found as «сжалился» (the owner, 2026-12-25).
  */
-function onlyItself(name: string, language: SearchLanguage): WordMatcher {
+export function onlyItself(name: string, language: SearchLanguage): WordMatcher {
   const matcher = matcherOf(normalizeWord(name), language);
   if (language === 'en') return matcher;
   const readings = lexicalIdsOf(matcher.term, language);

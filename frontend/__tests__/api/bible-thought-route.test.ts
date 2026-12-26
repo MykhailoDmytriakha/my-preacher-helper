@@ -14,8 +14,8 @@ const mockCall = callWithStructuredOutput as jest.Mock;
 const request = (body: unknown) => ({ headers: new Headers(), json: jest.fn().mockResolvedValue(body) }) as unknown as Request;
 /** The real Synodal text stands behind the route. */
 const question = { bible: 'rst', phrase: 'головня из огня', found: ['Amos 4:11'], beside: ['Jude 1:23', 'Isaiah 9:13'] };
-type Named = { book: string; chapter: number; verse: number; words: string };
-const answered = (...places: Named[]) => mockCall.mockResolvedValue({ success: true, data: { thought: ' Бог спасает от гибели. ', shades: [{ says: ' Спасенный ', places }, { says: 'Повтор', places }], close: [{ of: 'Головня', words: ['Уголь', 'уголь', 'два слова', 'пень'] }, { of: 'полено', words: ['дрова'] }, { of: 'из', words: [] }] } });
+type Named = { book: string; chapter: number; verse: number; words: string; last?: number };
+const answered = (...places: Named[]) => mockCall.mockResolvedValue({ success: true, data: { heard: 'Головня из огня.', meant: [], pictures: [], thought: ' Бог спасает от гибели. ', shades: [{ says: ' Спасенный ', places }, { says: 'Повтор', places }], ideas: [{ name: ' Гибель ', of: 'огня', sense: ' суд, а не тепло ', words: ['Уголь', 'уголь', 'два слова', 'пень'] }, { name: 'Пусто', of: '', sense: '', words: [] }], sets: [['Огонь', 'спасти'], ['огонь', 'два слова'], ['а', 'б', 'в', 'г'], []] } });
 const places = async (...named: Named[]) => { answered(...named); return (await (await POST(request(question))).json()).shades.flatMap((shade: { places: string[] }) => shade.places); };
 
 beforeEach(() => {
@@ -51,13 +51,56 @@ describe('POST /api/bible/thought', () => {
   it('asks with the words of its own Bible and gives the thought and the verses back in the model’s order', async () => {
     answered({ book: 'Amos', chapter: 4, verse: 11, words: 'как головня из огня' }, { book: '1 Corinthians', chapter: 3, verse: 15, words: 'так, как бы из огня' });
     const response = await POST(request(question));
-    expect(await response.json()).toEqual({ thought: 'Бог спасает от гибели.', shades: [{ says: 'Спасенный', places: ['Amos 4:11', '1 Corinthians 3:15'] }], close: [{ of: 'головня', words: ['уголь', 'пень'] }] });
+    expect(await response.json()).toEqual({ thought: 'Бог спасает от гибели.', shades: [{ says: 'Спасенный', places: ['Amos 4:11', '1 Corinthians 3:15'] }], ideas: [{ name: 'Гибель', of: 'огня', sense: 'суд, а не тепло', words: ['уголь', 'пень'] }], sets: [['огонь', 'спасти']] });
     const [, prompt, , options] = mockCall.mock.calls[0];
     expect(prompt).toContain('Phrase: головня из огня');
     expect(prompt).toMatch(/Found by the words:\nAmos 4:11 .*выхвачены, как головня из огня/);
     // Linked with the verse, but by another part of it: without a word of the phrase it is not shown.
     expect(prompt).toMatch(/Linked with them:\nJude 1:23 .*исторгая из огня[^\n]*$/);
     expect(options).toMatchObject({ userId: 'owner', promptName: 'bible.thought' });
+  });
+
+  it('asked for more, shows the model what is known', async () => {
+    answered();
+    const known = { ideas: [{ name: 'Гибель', words: ['уголь'] }], places: ['Amos 4:11', 'Jude 1:23'] };
+    expect((await POST(request({ ...question, known }))).status).toBe(200);
+    expect(mockCall.mock.calls[0][1]).toMatch(/ALREADY KNOWN[\s\S]*Гибель: уголь\nVerses: Amos 4:11; Jude 1:23$/);
+    for (const wrong of [null, { ideas: 'а', places: [] }, { ideas: [{ name: 'а' }], places: [] }, { ideas: [], places: ['Enoch 1:1'] }]) expect((await POST(request({ ...question, known: wrong }))).status).toBe(400);
+  });
+
+  it('shows the model what earlier searches gave for the words, each in its sense', async () => {
+    answered();
+    const dictionary = [{ of: 'Огня', sense: 'гнев  Божий', words: ['пламя', 'два слова'], out: ['уголь'] }];
+    expect((await POST(request({ ...question, dictionary }))).status).toBe(200);
+    expect(mockCall.mock.calls[0][1]).toMatch(/FROM HIS DICTIONARY[^\n]*\nогня \(гнев Божий\): пламя; he left out: уголь$/);
+    for (const wrong of ['а', [null], [{ of: '', sense: 'а', words: [] }], Array.from({ length: 25 }, () => dictionary[0])]) expect((await POST(request({ ...question, dictionary: wrong }))).status).toBe(400);
+  });
+
+  it('tells the phrase as it was said and the verse meant, checked against the text; nothing when there is nothing to tell', async () => {
+    const answer = (meant: Named[], heard: string) => mockCall.mockResolvedValue({ success: true, data: { heard, meant: meant.map((one) => ({ last: one.verse, ...one })), thought: 'а', ideas: [], sets: [], shades: [], pictures: [] } });
+    const told = async () => { const { heard, meant } = await (await POST(request({ ...question, phrase: 'Скинь я Молоха' }))).json(); return { heard, meant }; };
+    answer([{ book: 'Amos', chapter: 5, verse: 26, words: 'Вы носили скинию Молохову' }], ' скиния Молоха ');
+    expect(await told()).toEqual({ heard: 'скиния Молоха', meant: 'Amos 5:26' });
+    answer([{ book: 'John', chapter: 3, verse: 16, words: 'Вы носили скинию Молохову' }], 'скинь я молоха');
+    expect(await told()).toEqual({});
+  });
+
+  it('a passage meant is told with its last verse, never longer than six; the pictures stand after the sides', async () => {
+    const eunuchs = { book: 'Isaiah', chapter: 56, verse: 3, words: 'да не говорит евнух' };
+    const told = async (last: number) => {
+      mockCall.mockResolvedValue({ success: true, data: { heard: '', meant: [{ ...eunuchs, last }], thought: 'а', ideas: [], sets: [], shades: [{ says: 'Сторона', places: [eunuchs] }], pictures: [{ picture: 'Имя вечное', places: [{ ...eunuchs, verse: 5, words: 'дам им вечное имя' }] }] } });
+      return (await POST(request({ ...question, phrase: 'обетование евнухам' }))).json();
+    };
+    expect(await told(5)).toMatchObject({ meant: 'Isaiah 56:3', meantTo: 5, shades: [{ says: 'Сторона' }, { says: 'Имя вечное', places: ['Isaiah 56:5'] }] });
+    expect((await told(12)).meantTo).toBe(8);
+    expect((await told(3)).meantTo).toBeUndefined();
+  });
+
+  it('shows the model the words this Bible sets beside his', async () => {
+    answered();
+    expect((await POST(request({ ...question, companions: [{ of: 'вино', words: ['сикера', 'два слова'] }] }))).status).toBe(200);
+    expect(mockCall.mock.calls[0][1]).toMatch(/OFTEN BESIDE HIS WORDS[^\n]*\nвино: сикера$/);
+    for (const wrong of ['а', [null], [{ of: 'а б', words: [] }], Array.from({ length: 7 }, () => ({ of: 'вино', words: [] }))]) expect((await POST(request({ ...question, companions: wrong }))).status).toBe(400);
   });
 
   it('gives a verse only where the words quoted stand', async () => {

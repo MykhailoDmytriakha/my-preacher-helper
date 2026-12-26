@@ -98,6 +98,8 @@ const fields: Record<string, readonly string[]> = {
   occasionTopics: ['name'],
   // A word of his own beside a word of a Bible verse (`useOwnWords`): made and removed, never edited.
   bibleOwnWords: ['bible', 'verse', 'term', 'word', 'removedKey', 'afterRemovals', 'actedAt'],
+  // What is known of a phrase searched by its thought (`thoughts.ts`): one document per part, made and never edited.
+  bibleThoughts: ['bible', 'phrase', 'part'],
   // Hard questions (`/care/questions`): a theme with its groups and bases, and one document per question.
   hardQuestionThemes: ['title', 'intro', 'rank', 'groups', 'bases'],
   hardQuestions: ['title', 'themeId', 'groupId', 'rank', 'alternates', 'short', 'detail', 'differ', 'scriptureRefs', 'basisIds'],

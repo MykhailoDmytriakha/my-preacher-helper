@@ -12,10 +12,10 @@ import { JUDGED_MOST, LONGEST_PHRASE, LONGEST_THOUGHT } from '@/utils/bibleThoug
 import { askWhichSay } from '@clients/bibleSaying.structured';
 
 /**
- * POST /api/bible/thought/saying — which of the verses found by close words say the thought of the phrase.
+ * POST /api/bible/thought/saying — which of the verses found by the words say the thought of the phrase.
  *
  * Body: `{ bible, phrase, thought, verses }`: the phrase, its thought as `/api/bible/thought` told it, and the verses («John 3:16»).
- * Answer: `{ saying }` — those of them that say it. Auth first, as there.
+ * Answer: `{ yes, no }`: those that say it and those that say something else; one the model passed over is in neither. Auth first, as there.
  */
 const refused = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const lineOf = (value: unknown, longest: number): string | null => {
@@ -40,11 +40,12 @@ export async function POST(request: Request) {
     const verses = (await Promise.all(places.map(async (place) => ({ name: verseNameOf(place), text: await verseTextOf(place, bible) }))))
       .flatMap(({ name, text }) => (text ? [{ name, text }] : []));
     if (!verses.length) return refused('The verses must stand in this Bible');
-    const numbers = await askWhichSay({ bible, phrase, thought, verses }, uid);
-    return NextResponse.json({ saying: [...new Set(numbers.flatMap((number) => verses[number - 1]?.name ?? []))] });
+    const { yes, no } = await askWhichSay({ bible, phrase, thought, verses }, uid);
+    const named = (numbers: readonly number[]) => numbers.map((number) => verses[number - 1].name);
+    return NextResponse.json({ yes: named(yes), no: named(no) });
   } catch (error) {
     if (isUsageCapReachedError(error)) return usageCapResponse(error);
-    console.error('The verses found by close words could not be read for the thought', error);
+    console.error('The verses found by the words could not be read for the thought', error);
     return refused('Could not read the verses for the thought', 502);
   }
 }

@@ -7,10 +7,11 @@ import { usageCapResponse } from '@/api/errors/usageCapResponse';
 import { verseNameOf, versePlacesOf, verseTextOf } from '@/services/bibleVerse.server';
 import { isUsageCapReachedError } from '@/services/usageLimits';
 import { isBibleId, type BibleId } from '@/utils/bibles';
+import { lettersApart } from '@/utils/bibleSearch/similar';
 import { wordsOfText } from '@/utils/bibleSearch/words';
-import { BESIDE_ASKED, FOUND_ASKED, LONGEST_PHRASE, type BibleThought, type CloseOf, type ThoughtShade } from '@/utils/bibleThought';
+import { BESIDE_ASKED, ENTRIES_MOST, FOUND_ASKED, IDEAS_MOST, LONGEST_PHRASE, LONGEST_THOUGHT, MEANT_MOST, PLACES_MOST, SETS_MOST, WORDS_MOST, WORDS_OF_SET, type DictionaryEntry, type ThoughtAnswer, type ThoughtShade } from '@/utils/bibleThought';
 import { placesIn, type VersePlace } from '@/utils/versification';
-import { askBibleThought, type ThoughtVerse } from '@clients/bibleThought.structured';
+import { askBibleThought, type Companions, type KnownThought, type ThoughtVerse } from '@clients/bibleThought.structured';
 import { singleWords } from '@clients/wordSense.structured';
 
 import type { BibleThoughtResponse } from '@/config/schemas/zod';
@@ -18,8 +19,9 @@ import type { BibleThoughtResponse } from '@/config/schemas/zod';
 /**
  * POST /api/bible/thought — the verses that say what a phrase says, in this Bible.
  *
- * Body: `{ bible, phrase, found, beside }`: the phrase, the verses its words were found in («Amos 4:11») and those the cross
- * references link with them. Answer: `BibleThought`. The words of every verse are read here, from the app's own Bible, and a verse
+ * Body: `{ bible, phrase, found, beside, known?, dictionary?, companions? }`: the phrase, the verses its words were found in («Amos 4:11») and those the cross
+ * references link with them. `known` — what he has already, when he asks for more; `dictionary` — the synonyms earlier searches
+ * gave for its words, `companions` — the words this Bible sets beside them. Answer: `ThoughtAnswer`. The words of every verse are read here, from the app's own Bible, and a verse
  * the model names is given back only when the words it quotes stand there. Nothing is kept for others: a line typed is the person's,
  * its answer lives on his device (`components/bible/search/thoughts.ts`). The AI telemetry logs the question as it logs every AI
  * call (`api/clients/aiTelemetry.server.ts`), for the prompt review the project runs.
@@ -66,17 +68,65 @@ async function shadesOf(named: BibleThoughtResponse['shades'], bible: BibleId): 
   });
 }
 
-const CLOSE_OF_ONE = 12;
-/** The close words of the words the phrase really has, each word once. */
-function closeOf(named: readonly CloseOf[], phrase: string): CloseOf[] {
-  const own = new Set(wordsOfText(phrase));
-  const close = new Map<string, string[]>();
-  named.forEach(({ of, words }) => {
-    const [term] = wordsOfText(of);
-    const near = singleWords(words, CLOSE_OF_ONE);
-    if (term && own.has(term) && near.length && !close.has(term)) close.set(term, near);
+const WORDS_OF_IDEA = 20;
+const LONGEST_NAME = 80;
+/** The parts of the idea with their words, each single and once; and the sets of them. */
+function mapOf({ ideas, sets }: Pick<BibleThoughtResponse, 'ideas' | 'sets'>): Pick<ThoughtAnswer, 'ideas' | 'sets'> {
+  return {
+    ideas: ideas.flatMap(({ name, of, sense, words }) => {
+      const single = singleWords(words, WORDS_OF_IDEA);
+      return single.length && name.trim() ? [{ name: name.trim().slice(0, LONGEST_NAME), of: of.trim().slice(0, LONGEST_NAME), sense: sense.trim().slice(0, LONGEST_PHRASE), words: single }] : [];
+    }).slice(0, IDEAS_MOST),
+    sets: sets.flatMap((set) => {
+      const single = singleWords(set, WORDS_OF_SET + 1);
+      // A set with a word lost would find far more than it says.
+      return single.length && single.length === set.length && single.length <= WORDS_OF_SET ? [single] : [];
+    }).slice(0, SETS_MOST),
+  };
+}
+
+/** The entries of his dictionary for the words of the phrase; null — not in their form. */
+function dictionaryOf(value: unknown): DictionaryEntry[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > ENTRIES_MOST) return null;
+  const read = value.map((one: Partial<Record<keyof DictionaryEntry, unknown>> | null) => {
+    const [of] = singleWords(typeof one?.of === 'string' ? [one.of] : [], 1);
+    return of && typeof one?.sense === 'string' && one.sense.length <= LONGEST_PHRASE && Array.isArray(one.words) && one.words.length <= WORDS_MOST
+      ? { of, sense: one.sense.trim().replace(/\s+/g, ' '), words: singleWords(one.words.filter((word) => typeof word === 'string'), WORDS_MOST), out: singleWords(Array.isArray(one.out) ? one.out.slice(0, WORDS_MOST).filter((word) => typeof word === 'string') : [], WORDS_MOST) } : null;
   });
-  return [...close].map(([of, words]) => ({ of, words }));
+  return read.every((one) => one !== null) ? read : null;
+}
+
+const COMPANIONS_OF = 6;
+const COMPANIONS_MOST = 12;
+/** The words this Bible sets beside the words of the phrase; null — not in their form. */
+function companionsOf(value: unknown): Companions[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > COMPANIONS_OF) return null;
+  const read = value.map((one: { of?: unknown; words?: unknown } | null) => {
+    const [of] = singleWords(typeof one?.of === 'string' ? [one.of] : [], 1);
+    return of && Array.isArray(one?.words) ? { of, words: singleWords(one.words.slice(0, COMPANIONS_MOST).filter((word) => typeof word === 'string'), COMPANIONS_MOST) } : null;
+  });
+  return read.every((one) => one !== null) ? read : null;
+}
+
+/** So much of the letters dictation may have got wrong; more — the model reworded the phrase as the Bible has it, and his own words are lost. */
+const MISHEARD_MOST = 0.3;
+function isMisheard(phrase: string, said: string): boolean {
+  const [written, heard] = [phrase, said].map((line) => wordsOfText(line).join(''));
+  const most = Math.ceil(written.length * MISHEARD_MOST);
+  return wordsOfText(phrase).join(' ') !== wordsOfText(said).join(' ') && heard.length > 0 && lettersApart(written, heard, most) <= most;
+}
+
+/** What the person has already, when he asks for more; undefined — a first question, null — not in its form. */
+function knownOf(value: unknown): KnownThought | null | undefined {
+  if (value === undefined) return undefined;
+  const { ideas, places: named } = (value ?? {}) as { ideas?: unknown; places?: unknown };
+  const places = versePlacesOf(named, PLACES_MOST);
+  if (!places || !Array.isArray(ideas) || ideas.length > IDEAS_MOST) return null;
+  const read = ideas.map((idea: { name?: unknown; words?: unknown } | null) => (typeof idea?.name === 'string' && idea.name.length <= LONGEST_PHRASE && Array.isArray(idea.words) && idea.words.length <= WORDS_MOST
+    ? { name: idea.name.trim(), words: singleWords(idea.words.filter((word) => typeof word === 'string'), WORDS_MOST) } : null));
+  return read.every((idea) => idea !== null) ? { ideas: read, places: places.map(verseNameOf) } : null;
 }
 
 export async function POST(request: Request) {
@@ -85,19 +135,31 @@ export async function POST(request: Request) {
 
   const body: unknown = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') return refused('The body must be a JSON object');
-  const { bible, phrase: typed, found, beside } = body as Record<string, unknown>;
+  const { bible, phrase: typed, found, beside, known: had, dictionary: entries, companions: near } = body as Record<string, unknown>;
   const phrase = typeof typed === 'string' ? typed.trim().replace(/\s+/g, ' ') : '';
   if (!isBibleId(bible) || !wordsOfText(phrase).length || phrase.length > LONGEST_PHRASE) return refused(`The Bible and a phrase of 1 to ${LONGEST_PHRASE} characters are required`);
   const foundPlaces = versePlacesOf(found, FOUND_ASKED);
   const besidePlaces = versePlacesOf(beside, BESIDE_ASKED);
   if (!foundPlaces || !besidePlaces) return refused(`At most ${FOUND_ASKED} verses found and ${BESIDE_ASKED} beside them, each a place`);
 
+  const known = knownOf(had);
+  const dictionary = dictionaryOf(entries);
+  const companions = companionsOf(near);
+  if (!companions) return refused(`At most ${COMPANIONS_OF} words, each with those beside it`);
+  if (!dictionary) return refused(`At most ${ENTRIES_MOST} entries of the dictionary, each a word, its sense and its synonyms`);
+  if (known === null) return refused('What is known must be the ideas with their words and the verses');
+
   try {
     if ((await Promise.all(foundPlaces.map((place) => verseTextOf(place, bible)))).some((text) => text === null)) return refused('A verse found must stand in this Bible');
     const read = async (places: readonly VersePlace[]) => (await Promise.all(places.map(async (place) => ({ name: verseNameOf(place), text: await verseTextOf(place, bible) }))))
       .flatMap(({ name, text }) => (text ? [{ name, text }] : []));
-    const answer = await askBibleThought({ bible, phrase, found: await read(foundPlaces), beside: sharingWord(await read(besidePlaces), phrase) }, uid);
-    const thought: BibleThought = { thought: answer.thought.trim(), shades: await shadesOf(answer.shades, bible), close: closeOf(answer.close, phrase) };
+    const answer = await askBibleThought({ bible, phrase, found: await read(foundPlaces), beside: sharingWord(await read(besidePlaces), phrase), known, dictionary, companions }, uid);
+    const [first] = answer.meant;
+    const meant = first && await placeOfWords(first, first.words, bible);
+    const said = answer.heard.trim().slice(0, LONGEST_PHRASE);
+    // Told only when it is another phrase than the one written.
+    const heard = isMisheard(phrase, said) ? said : '';
+    const thought: ThoughtAnswer = { thought: wordsOfText(answer.thought).length ? answer.thought.trim().slice(0, LONGEST_THOUGHT) : phrase, ...(heard && { heard }), ...(meant && { meant: verseNameOf(meant), ...(first.last > first.verse && { meantTo: Math.min(meant.verse + (first.last - first.verse), meant.verse + MEANT_MOST - 1) }) }), ...mapOf(answer), shades: await shadesOf([...answer.shades, ...answer.pictures.map(({ picture, places }) => ({ says: picture, places }))], bible) };
     return NextResponse.json(thought);
   } catch (error) {
     if (isUsageCapReachedError(error)) return usageCapResponse(error);

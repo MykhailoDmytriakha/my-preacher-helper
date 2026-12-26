@@ -149,6 +149,8 @@ const shapes: Record<string, z.ZodRawShape> = {
     word: id.max(40).optional(), removedKey: id.uuid().optional(), afterRemovals: z.array(id.max(200)).max(500).optional(),
     actedAt: z.object({ earliestMs: number, latestMs: number }).strict().refine(time => Boolean(boundedActionTime(time))).optional(),
   },
+  // `part` — one part of what is known (`ThoughtPart`), as text: Firestore keeps no array inside an array.
+  bibleThoughts: { ...owner, ...timestamps, bible: id.max(20), phrase: id.max(500), part: id.max(60_000) },
   hardQuestionThemes: { ...owner, ...timestamps, title: id, intro: text.optional(), rank: number, groups: children(hardQuestionGroup).optional(), bases: children(hardQuestionBasis).optional() },
   hardQuestions: { ...owner, ...timestamps, title: id, themeId: text.optional(), groupId: text.optional(), rank: number, alternates: strings.optional(), short: text.optional(), detail: text.optional(), differ: text.optional(), scriptureRefs: strings.optional(), basisIds: strings.optional() },
   users: { lastSeenAt: text.optional(), language: text.optional(), email: text.optional(), displayName: text.optional(), firstDayOfWeek: z.enum(['sunday', 'monday']).optional(), enablePrepMode: boolean.optional(), enableAudioGeneration: boolean.optional(), enableStructurePreview: boolean.optional(), enableGroups: boolean.optional(), showAppVersion: boolean.optional(), reading: reading.optional(), preferredProviderId: z.enum(providerIds).optional(), preferredModelId: id.optional(), preferredTranscription: preference.optional(), preferredText: preference.optional(), preferredTts: preference.optional(), createdAt: text.optional(), updatedAt: text.optional() },

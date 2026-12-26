@@ -21,6 +21,8 @@ const TWO_LETTERS = 0.7;
 const SHORTEST_MISTYPED = 4;
 const SHORTEST_TWO_LETTERS = 7;
 const SHORTEST_BEGINNING = 5;
+/** Dictation splits a word it does not know: «Скинь я Молоха» for «скиния Молоха» (the owner, 2026-12-25). A piece so short may be a part of its neighbour. */
+const PIECE = 3;
 
 /** A word that stands in a tenth of the verses joins others: it is not lit, and two of them side by side say nothing. */
 const TELLING = 2.5;
@@ -31,8 +33,10 @@ export const SIMILAR_SHOWN = 12;
 /** Words of a line looked at: a page pasted into it must not hold the phone. */
 const MOST_WORDS = 12;
 
-export type SimilarVerses = { hits: VerseHit[]; matchers: WordMatcher[] };
-const NONE: SimilarVerses = { hits: [], matchers: [] };
+/** `share` — how much of the line's weight the nearest verse holds, from 0 to 1. */
+export type SimilarVerses = { hits: VerseHit[]; matchers: WordMatcher[]; share: number };
+type Read = SimilarVerses & { best: number };
+const NONE: Read = { hits: [], matchers: [], best: 0, share: 0 };
 
 /** Whether two words are at most `most` letters apart: one put in, left out, changed, or two neighbours swapped. */
 export function lettersApart(one: string, other: string, most: number): number {
@@ -73,23 +77,44 @@ function nearnessOf(term: string, index: BibleSearchIndex, language: SearchLangu
     if (weights[id] > 0) known = true;
   });
   const most = term.length >= SHORTEST_TWO_LETTERS ? 2 : 1;
+  const doubted: { word: string; apart: number }[] = [];
   index.words.forEach((word, id) => {
     if (weights[id] > 0) return;
     if (beginsAlike(term, word)) weights[id] = BEGINNING;
     if (known || term.length < SHORTEST_MISTYPED || word.length < SHORTEST_MISTYPED) return;
     const apart = lettersApart(term, word, most);
-    if (apart <= most) weights[id] = apart === 1 ? ONE_LETTER : TWO_LETTERS;
+    if (apart > most) return;
+    weights[id] = apart === 1 ? ONE_LETTER : TWO_LETTERS;
+    doubted.push({ word, apart });
   });
+  // The word it was meant to be has other forms too, farther from the letters written: «скинию» of «скинья».
+  const nearest = Math.min(...doubted.map(({ apart }) => apart));
+  const meant = language === 'en' ? [] : doubted.filter(({ apart }) => apart === nearest).map(({ word }) => lexicalFormsOf(word, language)?.words);
+  if (meant.length) index.words.forEach((word, id) => { if (!weights[id] && meant.some((all) => all?.has(word))) weights[id] = nearest === 1 ? ONE_LETTER : TWO_LETTERS; });
   return weights;
 }
 
+type Asked = { except?: ReadonlySet<string>; within?: (hit: VerseHit) => boolean };
+
+/** The line with two neighbours read as one word, for each pair with a piece in it. */
+const joinedReadings = (terms: readonly string[]): string[][] => terms.slice(0, -1).flatMap((term, at) => {
+  const next = terms[at + 1];
+  return Math.min(term.length, next.length) <= PIECE && term.length + next.length >= SHORTEST_BEGINNING ? [[...terms.slice(0, at), term + next, ...terms.slice(at + 2)]] : [];
+});
+
 /** The verses like the words `terms`, nearest first, without those in `except` («John 6:35»). */
-export function similarVerses(index: BibleSearchIndex, terms: readonly string[], language: SearchLanguage, { except, within }: {
-  except?: ReadonlySet<string>; within?: (hit: VerseHit) => boolean;
-} = {}): SimilarVerses {
-  const asked = [...new Set(terms.map(normalizeWord))].filter((term) => /^[\p{L}\p{N}]+$/u.test(term)).slice(0, MOST_WORDS);
-  if (!asked.length || !index.words.length) return NONE;
-  const weights = asked.map((term) => nearnessOf(term, index, language));
+export function similarVerses(index: BibleSearchIndex, terms: readonly string[], language: SearchLanguage, options: Asked = {}): SimilarVerses {
+  const line = terms.map(normalizeWord).filter((term) => /^[\p{L}\p{N}]+$/u.test(term)).slice(0, MOST_WORDS);
+  if (!line.length || !index.words.length) return NONE;
+  const known = new Map<string, Float32Array>();
+  const nearness = (term: string) => { const weights = known.get(term) ?? nearnessOf(term, index, language); known.set(term, weights); return weights; };
+  const read = [line, ...joinedReadings(line)].map((words) => readAs(index, [...new Set(words)], nearness, language, options));
+  const { hits, matchers, share } = read.reduce((best, one) => (one.best > best.best ? one : best));
+  return { hits, matchers, share };
+}
+
+function readAs(index: BibleSearchIndex, asked: readonly string[], nearness: (term: string) => Float32Array, language: SearchLanguage, { except, within }: Asked): Read {
+  const weights = asked.map(nearness);
 
   type Found = { hit: VerseHit; near: Float32Array; at: Int32Array; length: number };
   const found: Found[] = [];
@@ -123,7 +148,7 @@ export function similarVerses(index: BibleSearchIndex, terms: readonly string[],
   const matchers = asked.flatMap((term, n): WordMatcher[] => (telling[n]
     ? [{ term, pattern: false, tooShort: false, key: `similar:${language}:${term}`, test: (word) => { const id = numbers.get(word); return id !== undefined && weights[n][id] > 0; } }]
     : []));
-  return { hits, matchers };
+  return { hits, matchers, best, share: scored[0].share };
 }
 
 export const similarTo = (index: BibleSearchIndex, line: string, language: SearchLanguage): SimilarVerses => similarVerses(index, wordsOfText(line), language);

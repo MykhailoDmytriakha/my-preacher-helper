@@ -103,7 +103,7 @@ export const FoundWordsLead = memo(function FoundWordsLead({ words, senses, thou
         {asking ? <p className="motion-safe:animate-pulse">{t('bible.wordPick.asking')}</p> : null}
         {refused.length || thought?.refused ? (
           <p>
-            {refused.length ? t('bible.wordPick.refused', { words: refused.map(({ word }) => `«${word.shown}»`).join(', ') }) : `${t('bible.search.meaning.refusedTitle')}.`}{' '}
+            {refused.length ? t('bible.wordPick.refused', { words: refused.map(({ word }) => `«${word.shown}»`).join(', ') }) : t('bible.search.meaning.refusedTitle')}{' '}
             <button type="button" onClick={askAgain} className={`inline-flex min-h-8 items-center rounded-lg px-1.5 font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/60 ${FOCUS}`}>{t('bible.wordPick.again')}</button>
           </p>
         ) : null}

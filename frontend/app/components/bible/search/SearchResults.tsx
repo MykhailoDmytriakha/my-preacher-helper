@@ -7,6 +7,7 @@ import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
 import { HOVER_ROW, KEYCAP, SELECTED_ROW } from './searchStyles';
+import { FindMoreRow, ThoughtMap } from './ThoughtMap';
 
 import type { Intent, ModelRow, SearchModel } from './searchModel';
 
@@ -254,7 +255,7 @@ function FixRow({ row, touch, showHowTo, onRun, onHowTo }: { row: Extract<ModelR
 }
 
 /** What stands outside the list: headings, fixes, chapter tiles, notes. */
-function OtherRow({ row, touch, showHowTo, onRun, onHowTo }: { row: Exclude<ModelRow, OptionRow>; touch: boolean; showHowTo: boolean; onRun: (intent: Intent) => void; onHowTo: () => void }) {
+function OtherRow({ row, touch, textLang, showHowTo, onRun, onHowTo }: { row: Exclude<ModelRow, OptionRow>; touch: boolean; textLang: string; showHowTo: boolean; onRun: (intent: Intent) => void; onHowTo: () => void }) {
   switch (row.type) {
     case 'head':
       return <p className="px-4 pb-1.5 pt-3.5 text-xs font-semibold text-gray-500 dark:text-gray-400">{row.title}</p>;
@@ -266,6 +267,10 @@ function OtherRow({ row, touch, showHowTo, onRun, onHowTo }: { row: Exclude<Mode
           <span className="mr-1.5 text-[13px] text-gray-500 dark:text-gray-400">{row.label}</span>{row.text}
         </p>
       );
+    case 'map':
+      return <ThoughtMap row={row} touch={touch} textLang={textLang} onRun={onRun} />;
+    case 'findMore':
+      return <FindMoreRow row={row} touch={touch} onRun={onRun} />;
     case 'fix':
       return <FixRow row={row} touch={touch} showHowTo={showHowTo} onRun={onRun} onHowTo={onHowTo} />;
     default:
@@ -273,25 +278,28 @@ function OtherRow({ row, touch, showHowTo, onRun, onHowTo }: { row: Exclude<Mode
   }
 }
 
-/** By the line's words, which finds as one types, or by its thought, which asks a model: only pressed, never by itself. */
-function SearchBySwitch({ by, touch, wide, onRun }: { by: 'words' | 'meaning'; touch: boolean; wide: boolean; onRun: (intent: Intent) => void }) {
+/**
+ * Over the verses with his words: to look wider, by the words near them and by the thought. It asks a model, so only a press does it;
+ * the verses stay where they are meanwhile, and when it does not answer.
+ */
+function WidenBar({ widen, touch, wide, onRun }: { widen: NonNullable<SearchModel['widen']>; touch: boolean; wide: boolean; onRun: (intent: Intent) => void }) {
   const { t } = useTranslation();
+  const failed = widen === 'refused' || widen === 'offline';
   return (
-    <div className="border-b border-gray-100 px-4 py-2 dark:border-gray-800">
-      <div role="group" aria-label={t('bible.search.meaning.by')} className="inline-flex rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800">
-        {(['words', 'meaning'] as const).map((one) => (
-          <button key={one} type="button" aria-pressed={by === one}
-            // A mouse keeps the line its keys; a finger lets the phone's keyboard down.
-            onMouseDown={(event) => { if (wide || !touch) event.preventDefault(); }}
-            onClick={() => { if (by !== one) onRun({ kind: 'byMeaning', on: one === 'meaning' }); }}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${touch ? 'h-10' : 'h-7'} ${by === one
-              ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
-              : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'}`}>
-            {one === 'meaning' ? <SparklesIcon className="h-4 w-4 text-indigo-600 dark:text-indigo-300" aria-hidden="true" /> : null}
-            {t(`bible.search.meaning.${one}`)}
-          </button>
-        ))}
-      </div>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-gray-100 px-4 py-2 dark:border-gray-800">
+      {widen === 'asking' ? <SparklesIcon className="h-4 w-4 text-indigo-600 motion-safe:animate-pulse dark:text-indigo-300" aria-hidden="true" /> : (
+        <button type="button" disabled={widen === 'offline'}
+          // A mouse keeps the line its keys; a finger lets the phone's keyboard down.
+          onMouseDown={(event) => { if (wide || !touch) event.preventDefault(); }}
+          onClick={() => onRun({ kind: 'byMeaning', on: true })}
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-50 px-3 text-[13px] font-semibold text-indigo-700 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25 ${touch ? 'h-10' : 'h-8'}`}>
+          <SparklesIcon className="h-4 w-4" aria-hidden="true" />
+          {t(widen === 'refused' ? 'bible.search.meaning.again' : 'bible.search.meaning.widen')}
+        </button>
+      )}
+      <span role="status" className="min-w-0 flex-1 basis-40 text-[13px] text-gray-500 dark:text-gray-400">
+        {t(widen === 'asking' ? 'bible.search.meaning.asking' : failed ? `bible.search.meaning.${widen}Title` : 'bible.search.meaning.widenText')}
+      </span>
     </div>
   );
 }
@@ -368,7 +376,7 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
   const before = first < 0 ? model.rows : model.rows.slice(0, first);
   const choices = first < 0 ? [] : model.rows.slice(first, last + 1);
   const after = first < 0 ? [] : model.rows.slice(last + 1);
-  const other = (row: ModelRow) => (isOption(row) ? null : <OtherRow key={row.key} row={row} touch={touch} showHowTo={showHowTo} onRun={onRun} onHowTo={onHowTo} />);
+  const other = (row: ModelRow) => (isOption(row) ? null : <OtherRow key={row.key} row={row} touch={touch} textLang={textLang} showHowTo={showHowTo} onRun={onRun} onHowTo={onHowTo} />);
   const chosenVerse = choices.find((row): row is VerseRow => row.type === 'verse' && row.key === selectedKey) ?? null;
   const optionProps = (row: OptionRow): OptionProps => ({ selected: row.key === selectedKey, wide, touch, textLang, id: optionId(row.key), onRun, onChoose, onCopy, copiedKey, actionLabel, readLabels });
   return (
@@ -384,7 +392,7 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
           {t('bible.search.layoutFixed')} <span className="font-semibold text-gray-900 dark:text-white">«{model.layout}»</span>
         </p>
       ) : null}
-      {model.by ? <SearchBySwitch by={model.by} touch={touch} wide={wide} onRun={onRun} /> : null}
+      {model.widen ? <WidenBar widen={model.widen} touch={touch} wide={wide} onRun={onRun} /> : null}
       {head ? <SearchHeadView head={head} chipHeight={chipHeight} onRun={onRun} onToggleBooks={onToggleBooks} /> : null}
       {before.map(other)}
       {choices.length ? (

@@ -7,11 +7,11 @@ export const CLOCK_WITNESS_HEADER = 'x-engine-device-clock-witness';
 export const DEVICE_CLOCK_TOLERANCE_MS = 30_000;
 
 export function usesActionClock(collection: string): boolean {
-  return collection === 'sermons' || collection === 'series' || collection === 'councils' || collection === 'prayerRequests' || collection === 'groups' || collection === 'bibleMarks' || collection === 'serviceOrders' || collection === 'studyNotes' || collection === 'planTemplates' || collection === 'tags' || collection === 'occasionPlaces' || collection === 'occasionWords' || collection === 'occasionTopics' || collection === 'hardQuestionThemes' || collection === 'hardQuestions' || collection === 'bibleOwnWords';
+  return collection === 'sermons' || collection === 'series' || collection === 'councils' || collection === 'prayerRequests' || collection === 'groups' || collection === 'bibleMarks' || collection === 'serviceOrders' || collection === 'studyNotes' || collection === 'planTemplates' || collection === 'tags' || collection === 'occasionPlaces' || collection === 'occasionWords' || collection === 'occasionTopics' || collection === 'hardQuestionThemes' || collection === 'hardQuestions' || collection === 'bibleOwnWords' || collection === 'bibleThoughts';
 }
 
 export function readsDocumentActionClock(collection: string): boolean {
-  return collection === 'users' || collection === 'sermons' || collection === 'groups' || collection === 'series' || collection === 'councils' || collection === 'prayerRequests' || collection === 'studyNotes' || collection === 'planTemplates' || collection === 'tags' || collection === 'occasionPlaces' || collection === 'occasionWords' || collection === 'occasionTopics' || collection === 'hardQuestionThemes' || collection === 'hardQuestions' || collection === 'bibleOwnWords';
+  return collection === 'users' || collection === 'sermons' || collection === 'groups' || collection === 'series' || collection === 'councils' || collection === 'prayerRequests' || collection === 'studyNotes' || collection === 'planTemplates' || collection === 'tags' || collection === 'occasionPlaces' || collection === 'occasionWords' || collection === 'occasionTopics' || collection === 'hardQuestionThemes' || collection === 'hardQuestions' || collection === 'bibleOwnWords' || collection === 'bibleThoughts';
 }
 
 export type ActionTime = { earliestMs: number; latestMs: number; provisionalOffsetMs?: number };

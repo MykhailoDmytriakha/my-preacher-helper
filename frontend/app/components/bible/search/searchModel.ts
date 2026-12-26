@@ -2,11 +2,12 @@ import { getLocalizedAbbrev, getLocalizedBookName } from '@/utils/bibleBooks';
 import { phraseWordMatchers } from '@/utils/bibleSearch/phrases';
 import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSearch/place';
 import { canShowWordSearch, readSearch, type BookGroups, type LineReading, type SearchQuery, type SearchScope } from '@/utils/bibleSearch/query';
-import { inScope, scopeBookIds, type SearchAnswer, type WiderStep } from '@/utils/bibleSearch/results';
-import { verseName, versesInCloseWords, type CloseVerses } from '@/utils/bibleSearch/verseWords';
+import { answerSearch, inScope, scopeBookIds, type SearchAnswer, type WiderStep } from '@/utils/bibleSearch/results';
+import { similarVerses } from '@/utils/bibleSearch/similar';
 import { matchesSurface, type WordMatcher } from '@/utils/bibleSearch/wordForms';
-import { piecesOfText } from '@/utils/bibleSearch/words';
-import { JUDGED_MOST, LONGEST_PHRASE, placesOfThought, type BibleThought } from '@/utils/bibleThought';
+import { piecesOfText, wordsOfText } from '@/utils/bibleSearch/words';
+import { versesOfSets, type SetHit, type SetsFound } from '@/utils/bibleSearch/wordSets';
+import { JUDGED_MOST, LONGEST_PHRASE, placesOfThought, versesMeant, type BibleThought, type MapWord } from '@/utils/bibleThought';
 import { formatScriptureReference } from '@/utils/scriptureReference';
 import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
 import { chapterCount, verseCount } from '@/utils/versification';
@@ -29,6 +30,9 @@ export type OpenTarget = { bookId: string } & BibleSearchPlace;
 
 export type ModelAction = { label: string; primary: boolean; run: Intent };
 
+/** Verses with his words · with the words near them · with the same thought in other words · like his words. */
+export type Circle = 'own' | 'near' | 'thought' | 'like';
+
 /** What a choice asks the line to do; the component carries it out. */
 export type Intent =
   /** `withFound` is explicit All-in-Bible: the search's verses beside the text; other found verses open alone. */
@@ -37,6 +41,11 @@ export type Intent =
   | { kind: 'asWords'; on: boolean }
   /** The line searched by its thought, or by its words again; asked once more after a refusal by the same press. */
   | { kind: 'byMeaning'; on: boolean }
+  /** One circle whole, or all of them again; a word of an idea added, put out, or back in; more verses read; more asked for. */
+  | { kind: 'circle'; circle: Circle | null }
+  | { kind: 'mapWord'; idea: string; word: string; is: 'own' | 'out' | 'in' }
+  | { kind: 'readMore'; verses: string[] }
+  | { kind: 'findMore' }
   | { kind: 'showChapters' }
   /** Show the verses up to `limit`; the arrows go to `next`, the first of the new ones. */
   | { kind: 'more'; limit: number; next: string };
@@ -55,6 +64,10 @@ export type ModelRow =
   | { type: 'more'; key: string; text: string }
   /** The thought of the line as the model read it, over the verses that say it. */
   | { type: 'said'; key: string; label: string; text: string }
+  /** The words the thought is searched by, idea by idea, and the circles with their verses. */
+  | { type: 'map'; key: string; ideas: { name: string; of?: string; sense?: string; words: (MapWord & { count: number })[] }[]; circles: { circle: Circle; count: number }[]; circle: Circle | null; count: number; ready: boolean }
+  /** Under the last verse: how many are not read yet, or more to be asked for. */
+  | { type: 'findMore'; key: string; label: string; text: string; busy: boolean; offline: boolean; run: Intent; second: { label: string; text: string; run: Intent } | null }
   /** The verses beyond those shown: pressed, the next ones join the list. */
   | { type: 'showMore'; key: string; title: string; meta: string; run: Intent };
 
@@ -78,7 +91,8 @@ export type SearchModel = {
   /** The line was typed with the English layout: what it was read as. */
   layout: string | null;
   /** How the line is searched, for the switch over the results; null — no words to search, no switch. */
-  by: 'words' | 'meaning' | null;
+  /** Whether the search can be widened by the thought: offered, being asked, or how it was not answered; none — it is, or there is nothing to widen. */
+  widen: 'offer' | 'asking' | 'refused' | 'offline' | null;
 };
 
 type ChoiceRow = Extract<ModelRow, { type: 'place' | 'book' | 'verse' | 'showMore' }>;
@@ -129,6 +143,12 @@ export type ModelInput = {
   similar?: SimilarVerses | 'pending' | null;
   /** The line is searched by its thought: what is known of it. */
   thought?: ThoughtState | null;
+  /** The circle he chose to see whole; none — the beginning of each. */
+  circle?: Circle | null;
+  /** False while the words of the thought are looked up in the Bible, a few at a time (`useWordsRead`). */
+  wordsRead?: boolean;
+  /** What his dictionary finds for the phrase, while the AI was not asked (`useDictionary`). */
+  byDictionary?: SetsFound | null;
 };
 
 const placeKey = (bookId: string, chapter: number, verse: number) => `${bookId} ${chapter}:${verse}`;
@@ -513,21 +533,24 @@ export const wantsSimilar = (reading: LineReading, answer: SearchAnswer | null):
   hasThought(reading) && answer !== null && answer.hits.length <= FEW_HITS && (answer.hits.length === 0 || reading.query.terms.length > 1);
 
 /** The walk over the whole Bible is kept for the answer shown: «Показать ещё» and a row chosen do not make it again. */
-let lastClose: { of: string; verses: CloseVerses } | null = null;
-function closeVersesOf({ index, version }: SearchIndexState, query: SearchQuery, close: BibleThought['close']): CloseVerses {
-  const of = `${index.id} ${version} ${JSON.stringify([query.terms, close])}`;
-  if (lastClose?.of !== of) lastClose = { of, verses: versesInCloseWords(index, query.terms, close, query.language, { andItself: true }) };
-  return lastClose.verses;
+let lastFound: { of: string; found: SetsFound } | null = null;
+function foundByWords({ index, version }: SearchIndexState, { ideas, sets }: BibleThought, language: SearchQuery['language']): SetsFound {
+  // By what is searched, not by the thought: verses read for it do not change what the words find.
+  const of = `${index.id} ${version} ${JSON.stringify([ideas, sets])}`;
+  if (lastFound?.of !== of) lastFound = { of, found: versesOfSets(index, { ideas, sets }, language) };
+  return lastFound.found;
 }
 
-const canBeJudged = (index: SearchIndexState): boolean => index.wordFormsReady && index.indexed >= index.total;
+const isWhole = (index: SearchIndexState): boolean => index.wordFormsReady && index.indexed >= index.total;
 
-/** The verses found by the close words alone, of the whole Bible: to be read for the thought. None while the Bible is not all here:
- * a book that comes later would be left out as if it had been read. */
-export function versesToJudge(index: SearchIndexState, query: SearchQuery, known: BibleThought): string[] {
-  if (!canBeJudged(index)) return [];
-  const has = new Set(placesOfThought(known));
-  return closeVersesOf(index, query, known.close).hits.map(verseName).filter((name) => !has.has(name));
+/**
+ * The verses found by the words and not read for the thought yet, the nearest first; `with` — only those that have this word. None
+ * while the Bible is not all here: what is nearest is not known.
+ */
+export function versesToJudge(index: SearchIndexState, query: SearchQuery, known: BibleThought, { with: word }: { with?: string } = {}): string[] {
+  if (!isWhole(index)) return [];
+  const named = new Set(placesOfThought(known));
+  return foundByWords(index, known, query.language).hits.filter((hit) => !named.has(hit.key) && !known.judged.has(hit.key) && inScope(hit.hit, query.scope) && (!word || hit.words.includes(word))).map(({ key }) => key);
 }
 
 /** The next hundred of `hits`, a press away. */
@@ -541,20 +564,63 @@ function showMoreRow({ t, limit }: ModelInput, hits: readonly Omit<VerseAt, 'tex
   };
 }
 
-/** How many of the close words the line over their verses names. */
-const CLOSE_SHOWN = 6;
+/** What the words found, by the ideas a verse speaks of: more of them together stand first, then the larger. */
+function byIdeas(hits: readonly SetHit[], ideas: BibleThought['ideas']): { title: string; hits: SetHit[] }[] {
+  const groups = new Map<string, SetHit[]>();
+  hits.forEach((hit) => { const key = hit.ideas.join(' '); const group = groups.get(key); if (group) group.push(hit); else groups.set(key, [hit]); });
+  return [...groups.values()].sort((a, b) => b[0].ideas.length - a[0].ideas.length || b.length - a.length)
+    .map((group) => ({ title: group[0].ideas.map((at) => ideas[at].name).join(' + '), hits: group }));
+}
 
-/** The verses that say what the line says, nearest first, under the thought as it was understood: a person sees at once if it was not. */
-function thoughtModel(input: ModelInput, query: SearchQuery, state: ThoughtState, empty: SearchModel, verseTextOf: VerseTextOf): SearchModel {
-  const { t, answer, similar, offline, index, limit } = input;
-  const by = 'meaning' as const;
-  const { known } = state;
-  if (state.asking) return { ...empty, by, rows: [{ type: 'more', key: 'thinking', text: t('bible.search.meaning.asking') }] };
-  if (!known) {
-    return { ...empty, by, rows: [fix(t(offline ? 'bible.search.meaning.offlineTitle' : 'bible.search.meaning.refusedTitle'), t(offline ? 'bible.search.meaning.offlineText' : 'bible.search.meaning.refusedText'),
-      [{ label: t('bible.search.meaning.again'), primary: true, run: { kind: 'byMeaning', on: true } }])] };
+type Reading = Extract<LineReading, { kind: 'search' }>;
+
+/** The words he most likely said, when dictation wrote others: found as a line of their own. */
+let lastHeard: { of: string; answer: SearchAnswer; like: SimilarVerses } | null = null;
+function heardAnswer({ index, bible, books }: ModelInput, query: SearchQuery, heard: string): { answer: SearchAnswer; like: SimilarVerses } {
+  const of = `${index.index.id} ${index.version} ${heard} ${JSON.stringify(query.scope)}`;
+  if (lastHeard?.of !== of) {
+    const answer = answerSearch(index.index, { ...readSearch(heard, { bible, books, asWords: true }), scope: query.scope }, books);
+    lastHeard = { of, answer, like: answer.hits.length ? { hits: [], matchers: [], share: 0 } : similarVerses(index.index, wordsOfText(heard), query.language, { within: (hit) => inScope(hit, query.scope) }) };
   }
-  const matchers = [...(answer?.matchers ?? []), ...(similar && similar !== 'pending' ? similar.matchers : [])];
+  return lastHeard;
+}
+
+/** So many verses of a circle are shown while all of them are in sight: the next circle must be near. */
+const FIRST_OF_CIRCLE = 5;
+/** A verse with so much of the line's weight, or one of so few with all its words, is what he said. */
+const HOLDS = 0.7;
+const FEW_HOLDING = 5;
+const NEAREST_HOLDING = 3;
+type InCircle = { hit: VerseAt; group?: string };
+
+/** A circle's verses under the names of its groups, up to `limit`. */
+function groupedRows(input: ModelInput, verses: readonly InCircle[], limit: number, matchers: readonly WordMatcher[], named: boolean): ModelRow[] {
+  const groups = new Map<string, VerseAt[]>();
+  verses.forEach(({ hit, group = '' }) => { const at = groups.get(group); if (at) at.push(hit); else groups.set(group, [hit]); });
+  let left = limit;
+  return [...groups].flatMap(([group, hits]): ModelRow[] => {
+    if (left <= 0) return [];
+    const shown = hits.slice(0, left);
+    left -= shown.length;
+    return [...(named && group && groups.size > 1 ? [{ type: 'head' as const, key: `group-${group}`, title: `${group} · ${hits.length}` }] : []), ...shown.map((hit) => verseRow(input, hit, matchers))];
+  });
+}
+
+/**
+ * ONE SEARCH THAT WIDENS IN CIRCLES (the owner, 2026-12-25: «когда я переключаюсь, я могу увидеть меньше стихов… хотелось бы понимать,
+ * когда что искать»): the verse he has in mind; the verses with his words; those with the words near them; those that say the same
+ * thought in other words. Each circle adds to the ones before it and takes nothing away, so there is nothing to choose but how far to
+ * look. The verses with his words stand while the AI is asked, and stay when it does not answer.
+ */
+function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, empty: SearchModel, verseTextOf: VerseTextOf): SearchModel {
+  const { t, answer, similar, offline, index, limit } = input;
+  const { query } = reading;
+  const { known } = state;
+  if (!known) {
+    const byWords = searchModel(input, reading, empty);
+    if (state.asking || state.waits) return { ...byWords, widen: 'asking' };
+    return { ...byWords, widen: offline ? 'offline' : 'refused' };
+  }
   const versesOfPlaces = (places: readonly string[]) => places.flatMap((key): VerseAt[] => {
     const at = key.lastIndexOf(' ');
     const [chapter, verse] = key.slice(at + 1).split(':').map(Number);
@@ -564,37 +630,83 @@ function thoughtModel(input: ModelInput, query: SearchQuery, state: ThoughtState
     if (!inScope(hit, query.scope) || (!text && index.index.has(hit.book))) return [];
     return [{ ...hit, text: text ?? '…' }];
   });
-  const shades = known.shades.map(({ says, places }) => ({ says, verses: versesOfPlaces(places) })).filter((shade) => shade.verses.length);
-  const verses = shades.flatMap((shade) => shade.verses);
-  const said: ModelRow = { type: 'said', key: 'said', label: t('bible.search.meaning.thought'), text: known.thought };
-  // Then the line in this Bible's other words: a model names a dozen verses, the words it names find them all.
-  const has = new Set(verses.map((verse) => placeKey(verse.book, verse.chapter, verse.verse)));
-  // The answer kept is there before the words of the Bible are: it stands, and the close words join it when they can be told.
-  const inClose = index.wordFormsReady ? closeVersesOf(index, query, known.close) : null;
-  const found = (inClose?.hits ?? []).filter((hit) => !has.has(placeKey(hit.book, hit.chapter, hit.verse)) && inScope(hit, query.scope));
-  // Read for the thought, only those that say it stay.
-  const saying = known.saying && new Set(known.saying);
-  const others = saying ? found.filter((hit) => saying.has(verseName(hit))) : found;
-  const waits = index.loading && index.indexed < index.total;
-  if (!verses.length && !others.length && !waits) return { ...empty, by, rows: [said, fix(query.scope ? notFoundTitle(query.scope, input.locale, t) : t('bible.search.nothingTitle'), t('bible.search.meaning.nothingText'))] };
-  const rows: ModelRow[] = [said, ...shades.flatMap((shade, at): ModelRow[] => [
-    // One side needs no name of its own: the thought over it says it.
-    ...(shades.length > 1 && shade.says ? [{ type: 'head' as const, key: `shade-${at}`, title: shade.says }] : []),
-    ...shade.verses.map((verse) => verseRow(input, verse, [...matchers, ...(inClose?.matchers ?? [])])),
-  ])];
-  if (waits) rows.push({ type: 'more', key: 'loading', text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) });
-  // To be read for the thought: the list does not show what it may take back.
-  if (!saying && !offline && state.judging !== 'refused' && (waits || canBeJudged(index)) && others.length) {
-    if (!waits) rows.push({ type: 'more', key: 'judging', text: t('bible.search.meaning.judging', { count: Math.min(others.length, JUDGED_MOST) }) });
-    return { ...empty, by, rows };
+  const keyOf = (hit: VerseAt) => placeKey(hit.book, hit.chapter, hit.verse);
+  const taken = new Set<string>();
+  const fresh = <T extends InCircle>(verses: readonly T[]) => verses.filter(({ hit }) => !taken.has(keyOf(hit)) && taken.add(keyOf(hit)));
+  const found = index.wordFormsReady && input.wordsRead !== false ? foundByWords(index, known, query.language) : null;
+  const heard = known.heard && index.wordFormsReady ? heardAnswer(input, query, known.heard) : null;
+  const his = heard ? heard.answer : answer;
+  const like = his?.hits.length ? null : heard ? heard.like : similar && similar !== 'pending' ? similar : null;
+  const matchers = [...(his?.matchers ?? []), ...(like?.matchers ?? []), ...(found?.matchers ?? [])];
+  const remembered = new Set(placesOfThought(known));
+  const says = (key: string) => remembered.has(key) || known.judged.get(key) === true;
+
+  // Verses that hold nearly all he said speak louder than a guess: «скиния Молоха» is Amos 5:26, whatever else tells of Moloch.
+  const holding = his?.hits.length ? (his.hits.length <= FEW_HOLDING ? his.hits : []) : like && like.share >= HOLDS ? like.hits.slice(0, NEAREST_HOLDING) : [];
+  const guess = versesMeant(known);
+  const isGuessed = !holding.length || holding.some((hit) => guess.includes(keyOf(hit)));
+  const meant = fresh(versesOfPlaces(isGuessed ? guess : []).map((hit) => ({ hit })));
+  // Of the verses with his words those that say his thought come first; the rest stay after them.
+  // The phrase put right adds to what he wrote: nothing found by his own letters goes away.
+  const withHis = [...(his?.hits ?? []), ...(his === answer ? [] : answer?.hits ?? []), ...(like?.hits ?? [])].filter((hit) => inScope(hit, query.scope));
+  const own = fresh([...withHis.filter((hit) => says(keyOf(hit))), ...withHis.filter((hit) => !says(keyOf(hit)))].map((hit) => ({ hit })));
+  const here = (found?.hits ?? []).filter(({ hit }) => inScope(hit, query.scope));
+  const near = fresh(byIdeas(here.filter(({ key }) => says(key)), known.ideas).flatMap(({ title, hits }) => hits.map(({ hit }) => ({ hit, group: title }))));
+  const thought = fresh([...(isGuessed ? [] : versesOfPlaces(guess).map((hit) => ({ hit }))), ...known.shades.flatMap((shade) => versesOfPlaces(shade.places).map((hit) => ({ hit, group: shade.says })))]);
+
+  // The verses like his words, shown before the search was widened, do not go away: they stand last.
+  const alike = fresh((similar && similar !== 'pending' ? similar.hits : []).filter((hit) => inScope(hit, query.scope)).map((hit) => ({ hit })));
+
+  const unread = here.filter(({ key }) => !taken.has(key) && !known.judged.has(key));
+  const waits = (index.loading && index.indexed < index.total) || input.wordsRead === false;
+  const isReading = !waits && isWhole(index) && unread.length > 0 && !offline && (state.judging === 'asking' || (!known.judged.size && !state.judging));
+  const inWords = new Map<string, number>();
+  here.filter(({ key }) => taken.has(key)).forEach((hit) => hit.words.forEach((word) => inWords.set(word, (inWords.get(word) ?? 0) + 1)));
+
+  const circles = [{ circle: 'own' as const, verses: own }, { circle: 'near' as const, verses: near }, { circle: 'thought' as const, verses: thought }, { circle: 'like' as const, verses: alike }];
+  const chosen = circles.find(({ circle, verses }) => circle === input.circle && verses.length) ?? null;
+  const rows: ModelRow[] = [
+    ...(known.heard ? [{ type: 'said' as const, key: 'heard', label: t('bible.search.meaning.heard'), text: `«${known.heard}»` }] : []),
+    { type: 'said', key: 'said', label: t('bible.search.meaning.thought'), text: known.thought },
+    {
+      type: 'map', key: 'map', ready: isWhole(index), circle: chosen?.circle ?? null,
+      circles: circles.filter(({ verses }) => verses.length).map(({ circle, verses }) => ({ circle, count: verses.length })), count: taken.size,
+      ideas: (found?.ideas ?? known.ideas).map(({ name, of, sense, words }) => ({ name, of, sense, words: words.map((one) => ({ ...one, count: inWords.get(one.word) ?? 0 })) })),
+    },
+  ];
+  const headOf = (circle: Circle, count: number): ModelRow => ({ type: 'head', key: `circle-${circle}`, title: `${t(`bible.search.meaning.circles.${circle === 'own' && like ? 'like' : circle}`)} · ${count}` });
+  if (chosen) {
+    rows.push(...groupedRows(input, chosen.verses, limit, matchers, true));
+    if (chosen.verses.length > limit) rows.push(showMoreRow(input, chosen.verses.map(({ hit }) => hit)));
+  } else {
+    if (meant.length) rows.push({ type: 'head', key: 'meant-head', title: t('bible.search.meaning.meant') }, ...meant.map(({ hit }) => verseRow(input, hit, matchers)));
+    circles.filter(({ verses }) => verses.length).forEach(({ circle, verses }) => {
+      // One or two beyond the first five are not worth a press.
+      const few = verses.length <= FIRST_OF_CIRCLE + 2 ? verses.length : FIRST_OF_CIRCLE;
+      rows.push(headOf(circle, verses.length), ...verses.slice(0, few).map(({ hit }) => verseRow(input, hit, matchers)));
+      if (verses.length > few) rows.push({ type: 'showMore', key: `all-${circle}`, title: t('bible.search.meaning.showCircle', { count: verses.length }), meta: '', run: { kind: 'circle', circle } });
+    });
   }
-  if (inClose && others.length) {
-    rows.push({ type: 'head', key: 'close-head', title: saying ? t('bible.search.meaning.alsoSaid', { count: others.length }) : t('bible.search.meaning.inOtherWords', { words: inClose.words.slice(0, CLOSE_SHOWN).join(', '), count: others.length }) });
+  if (input.wordsRead === false) rows.push({ type: 'more', key: 'words-read', text: t('bible.search.meaning.walking') });
+  else if (waits) rows.push({ type: 'more', key: 'loading', text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) });
+  else if (offline) {
+    if (!taken.size) rows.push({ type: 'more', key: 'nothing', text: t('bible.search.meaning.nothingText') });
+    if (unread.length) rows.push({ type: 'more', key: 'unread', text: t('bible.search.meaning.unread', { count: unread.length }) });
   }
-  others.slice(0, limit).forEach((hit) => rows.push(verseRow(input, hit, inClose?.matchers ?? [])));
-  if (others.length > limit) rows.push(showMoreRow(input, others));
-  return { ...empty, by, rows };
+  else if (isReading) rows.push({ type: 'more', key: 'judging', text: t('bible.search.meaning.judging', { count: Math.min(unread.length, JUDGED_MOST) }) });
+  else {
+    if (!taken.size) rows.push({ type: 'more', key: 'nothing', text: t('bible.search.meaning.nothingText') });
+    const said = state.more === 'refused' || state.judging === 'refused' ? 'refusedTitle' : state.more === 'nothing' ? 'noMore' : 'findMoreText';
+    rows.push({
+      type: 'findMore', key: 'find-more', busy: state.more === 'asking', offline, label: t('bible.search.meaning.findMore'), text: t(`bible.search.meaning.${said}`), run: { kind: 'findMore' },
+      second: unread.length && isWhole(index) ? { label: t('bible.search.meaning.readMore', { count: Math.min(unread.length, JUDGED_MOST) }), text: t('bible.search.meaning.unread', { count: unread.length }), run: { kind: 'readMore', verses: unread.map(({ key }) => key) } } : null,
+    });
+  }
+  return { ...empty, rows, offline: offline ? t('bible.search.meaning.offlineTitle') : null };
 }
+
+/** Not read for the thought, the farther ones say it less and less. */
+const SHOWN_BY_DICTIONARY = 20;
 
 function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 'search' }>, empty: SearchModel): SearchModel {
   const { answer, index, t, limit, similar } = input;
@@ -639,9 +751,15 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
     rows.push({ type: 'head', key: 'similar-head', title: t('bible.search.similar.head', { count: like.hits.length }) });
     like.hits.forEach((hit) => rows.push(verseRow(input, hit, like.matchers)));
   }
+  const shown = new Set([...answer.hits, ...(like?.hits ?? [])].map((hit) => placeKey(hit.book, hit.chapter, hit.verse)));
+  const byDictionary = (input.byDictionary?.hits ?? []).filter(({ key, hit }) => !shown.has(key) && inScope(hit, query.scope));
+  if (byDictionary.length) {
+    rows.push({ type: 'head', key: 'dictionary-head', title: t('bible.search.meaning.byDictionary', { count: byDictionary.length }) });
+    byDictionary.slice(0, SHOWN_BY_DICTIONARY).forEach(({ hit }) => rows.push(verseRow(input, hit, input.byDictionary?.matchers ?? [])));
+  }
   return {
     rows,
-    by: hasThought(reading) ? 'words' : null,
+    widen: hasThought(reading) ? (input.offline ? 'offline' : 'offer') : null,
     head: answer.hits.length ? searchHead(input, query, answer, coverage) : null,
     offline: coverage === 'saved' || coverage === 'loaded' ? offlineNote(input, query.scope, coverage) : null,
     layout: input.layoutFixed,
@@ -650,7 +768,7 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
 
 export function buildSearchModel(input: ModelInput, verseTextOf: VerseTextOf): SearchModel {
   const { reading, bible, t, layoutFixed } = input;
-  const empty: SearchModel = { rows: [], head: null, offline: null, layout: layoutFixed, by: null };
+  const empty: SearchModel = { rows: [], head: null, offline: null, layout: layoutFixed, widen: null };
   switch (reading.kind) {
     case 'empty':
       return { ...empty, layout: null };
@@ -664,7 +782,7 @@ export function buildSearchModel(input: ModelInput, verseTextOf: VerseTextOf): S
     case 'tooShort':
       return { ...empty, rows: [fix(t('bible.search.tooShortTitle'), t('bible.search.tooShortText', { example: t(`bible.search.examples.${bible}.tooShort`) }))] };
     case 'search':
-      return input.thought && hasThought(reading) ? thoughtModel(input, reading.query, input.thought, empty, verseTextOf) : searchModel(input, reading, empty);
+      return input.thought && hasThought(reading) ? thoughtModel(input, reading, input.thought, empty, verseTextOf) : searchModel(input, reading, empty);
     default:
       return { ...empty, rows: placeRows(input, verseTextOf) };
   }

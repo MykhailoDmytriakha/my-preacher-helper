@@ -1,14 +1,17 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
 import { BIBLES, type BibleId } from '@/utils/bibles';
 import { answeringOf, chooseReading } from '@/utils/bibleSearch/lineChoice';
 import { loadSearchIndex, useSearchIndex, type SearchIndexState } from '@/utils/bibleSearch/searchIndexStore';
 import { searchVerseWords, verseName, versesInCloseWords } from '@/utils/bibleSearch/verseWords';
-import { matchesSurface } from '@/utils/bibleSearch/wordForms';
-import { piecesOfText } from '@/utils/bibleSearch/words';
+import { familyMatcher } from '@/utils/bibleSearch/wordFamilies';
+import { matcherOf, matchesSurface, type SearchLanguage } from '@/utils/bibleSearch/wordForms';
+import { normalizeWord, piecesOfText } from '@/utils/bibleSearch/words';
+import { versesOfSets } from '@/utils/bibleSearch/wordSets';
 import { placesOfThought, type BibleThought } from '@/utils/bibleThought';
+import { isBrowserOffline } from '@/utils/connectivity';
 
 import { booksOf, bookSequence } from '../bookOrder';
 import { useOwnWords, type OwnWord } from '../wordPick/useOwnWords';
@@ -16,7 +19,8 @@ import { ownWordsFor, senseKnown, useLearnedSenses } from '../wordPick/wordSense
 
 import { foundInOrder, foundKey, foundPlaceOf, type FoundSearch, type FoundVerse, type FoundWordsSearch } from './foundInBible';
 import { highlightMatchersOf, litPieces } from './searchModel';
-import { useThought, versesOf, wordsPhrase } from './thoughts';
+import { askWhichSay, useThought, versesOf, wordsPhrase } from './thoughts';
+import { useWordsRead } from './useWordsRead';
 
 import type { VerseHit } from '@/utils/bibleSearch/searchIndex';
 import type { WordSense } from '@/utils/wordSense';
@@ -61,6 +65,14 @@ function toldWords(words: FoundWordsSearch, bible: BibleId, senses: readonly Wor
   });
 }
 
+/** For each word taken from the verse, the other words of the idea it belongs to: they may stand for it. */
+const closeOf = ({ ideas }: BibleThought, terms: readonly string[], language: SearchLanguage) => terms.map((term) => {
+  const own = matcherOf(term, language);
+  const kin = familyMatcher(own, language);
+  const is = (word: string) => own.test(normalizeWord(word)) || Boolean(kin?.test(normalizeWord(word)));
+  return { of: term, words: ideas.filter(({ words }) => words.some(({ word }) => is(word))).flatMap(({ words }) => words.filter(({ word, out }) => !out && !is(word)).map(({ word }) => word)) };
+});
+
 /** The verses that words taken from a verse find, in both their orders, each word lit as itself. */
 function verseWordsFound(told: readonly ToldWord[], taken: readonly string[], bible: BibleId, order: readonly string[], index: SearchIndexState, thought: BibleThought | null, from: readonly string[]): WordsFound {
   const part = index.loading || index.indexed < index.total ? { done: index.indexed, total: index.total, loading: index.loading } : undefined;
@@ -72,7 +84,9 @@ function verseWordsFound(told: readonly ToldWord[], taken: readonly string[], bi
   });
   // The verses that say the same thought stand first, the verse of the words before them; some have none of the words, and join the list.
   const places = thought ? placesOfThought(thought) : [];
-  const said = places.length ? [...new Set([...from, ...places])] : [];
+  // The same words, sets and dictionary as in the search line: a verse found by them and read for the thought says it too.
+  const byWords = thought ? versesOfSets(index.index, thought, BIBLES[bible].language).hits.filter(({ key }) => thought.judged.get(key)).map(({ key }) => key) : [];
+  const said = places.length || byWords.length ? [...new Set([...from, ...places, ...byWords])] : [];
   const has = new Set(answer.hits.map((hit) => hit.key));
   const joined = said.filter((key) => !has.has(key)).flatMap((key): VerseHit[] => {
     const { bookId, chapter, verse } = foundPlaceOf(key);
@@ -81,7 +95,7 @@ function verseWordsFound(told: readonly ToldWord[], taken: readonly string[], bi
   });
   // Several words: those that meet in one verse by a close word stand before the verses with one of them alone.
   const paired = told.length > 1
-    ? versesInCloseWords(index.index, told.map(({ term }) => term), [...told.map(({ term, close }) => ({ of: term, words: close })), ...(thought?.close ?? [])], BIBLES[bible].language)
+    ? versesInCloseWords(index.index, told.map(({ term }) => term), [...told.map(({ term, close }) => ({ of: term, words: close })), ...(thought ? closeOf(thought, told.map(({ term }) => term), BIBLES[bible].language) : [])], BIBLES[bible].language)
     : null;
   const pairs = paired?.hits.filter((hit) => !said.includes(verseName(hit))) ?? [];
   const added = new Map([...joined, ...pairs.filter((hit) => !has.has(verseName(hit)))].map((hit) => [verseName(hit), hit]));
@@ -118,7 +132,16 @@ export function useFoundVerses(found: FoundSearch | null, bible: BibleId): Found
   const retryPreparation = useCallback(() => { void loadSearchIndex(bible, order); }, [bible, order]);
   // As text: the map grows by words of other verses too, and then this search, over the whole Bible, is not made again.
   const phrase = useMemo(() => (active && found?.words ? wordsPhrase(found.words, bible) : null), [active, found, bible]);
-  const thought = useThought(phrase)?.known ?? null;
+  const thoughtState = useThought(phrase);
+  const known = thoughtState?.known ?? null;
+  // Until its words are looked up the list goes by the words chosen alone.
+  const thought = useWordsRead(known, index, BIBLES[bible].language) ? known : null;
+  const isWhole = index.wordFormsReady && index.indexed >= index.total;
+  useEffect(() => {
+    if (!phrase || !thought || !isWhole || thought.judged.size || thoughtState?.judging || isBrowserOffline()) return;
+    const named = new Set(placesOfThought(thought));
+    void askWhichSay(phrase, versesOfSets(index.index, thought, BIBLES[phrase.bible].language).hits.filter(({ key }) => !named.has(key)).map(({ key }) => key));
+  }, [phrase, thought, thoughtState?.judging, isWhole, index.index]);
   const told = active && found?.words ? JSON.stringify(toldWords(found.words, bible, senses, own)) : null;
   return useMemo(() => {
     if (!found || !active) return null;

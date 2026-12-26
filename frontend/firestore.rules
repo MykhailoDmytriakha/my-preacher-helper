@@ -53,7 +53,7 @@ service cloud.firestore {
     // Deploy order: these rules FIRST, then the server's DATA_ENGINE_CLOSED_COLLECTIONS. Roll back
     // in reverse: reopen the server (mixed mode, sweeps) first, then empty this list.
     function closedToBrowserWrites(name) {
-      return name in ['councils', 'groups', 'series', 'sermons', 'tags', 'prayerRequests', 'serviceOrders', 'studyNotes', 'studyMaterials', 'planTemplates', 'bibleMarks', 'studyNoteShareLinks', 'users', 'occasionPlaces', 'occasionWords', 'occasionTopics', 'hardQuestionThemes', 'hardQuestions', 'bibleOwnWords'];
+      return name in ['councils', 'groups', 'series', 'sermons', 'tags', 'prayerRequests', 'serviceOrders', 'studyNotes', 'studyMaterials', 'planTemplates', 'bibleMarks', 'studyNoteShareLinks', 'users', 'occasionPlaces', 'occasionWords', 'occasionTopics', 'hardQuestionThemes', 'hardQuestions', 'bibleOwnWords', 'bibleThoughts'];
     }
 
     // ---- Revision protocol (PREPARED, NOT ARMED — see the checklist) ----
@@ -192,6 +192,11 @@ service cloud.firestore {
     }
     // A person's own words beside the words of a Bible verse; only the engine writes them.
     match /bibleOwnWords/{id} {
+      allow read: if ownsExisting('userId');
+      allow write: if false;
+    }
+    // What is known of the phrases a person searched by their thought; only the engine writes them.
+    match /bibleThoughts/{id} {
       allow read: if ownsExisting('userId');
       allow write: if false;
     }

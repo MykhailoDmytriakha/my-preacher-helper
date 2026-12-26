@@ -43,10 +43,10 @@ describe('POST /api/bible/thought/saying', () => {
     expect(mockCall).not.toHaveBeenCalled();
   });
 
-  it('takes away only the verses judged to say something else; one the model passed over stays', async () => {
+  it('tells the verses that say the thought from those that say something else; one the model passed over is in neither', async () => {
     const judged = (number: number, says: boolean) => ({ number, what: 'кто кого', says });
     mockCall.mockResolvedValue({ success: true, data: { verses: [judged(1, false), judged(2, true), judged(9, true)] } });
-    expect(await (await POST(request(question))).json()).toEqual({ saying: ['John 16:27', 'Jeremiah 31:3'] });
+    expect(await (await POST(request(question))).json()).toEqual({ yes: ['John 16:27'], no: ['Deuteronomy 6:5'] });
     const [, prompt, , options] = mockCall.mock.calls[0];
     expect(prompt).toMatch(/Idea: Бог любит людей\.\n\n1\. Deuteronomy 6:5 .*\n2\. John 16:27 .*\n3\. Jeremiah 31:3 /);
     expect(options).toMatchObject({ userId: 'owner', promptName: 'bible.saying' });

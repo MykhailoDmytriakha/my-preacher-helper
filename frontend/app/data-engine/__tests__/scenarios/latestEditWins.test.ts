@@ -71,6 +71,7 @@ const withoutRow: Record<string, Record<string, readonly string[]>> = {
   occasionPlaces: { [identity]: ['occasionId'], [written]: ['ref'] },
   occasionWords: { [made]: ['words', 'topics', 'source', 'asked', 'askedAt', 'target', 'replaces', 'clears'] },
   bibleOwnWords: { [made]: ['bible', 'verse', 'term', 'word', 'removedKey', 'afterRemovals', 'actedAt'] },
+  bibleThoughts: { [made]: ['bible', 'phrase', 'part'] },
   hardQuestionThemes: { [noScreen]: ['bases.label'] },
   hardQuestions: { [written]: ['themeId'] },
   users: { [byServer]: ['lastSeenAt', 'email', 'displayName'],

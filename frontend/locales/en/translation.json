@@ -1095,20 +1095,37 @@
         "noWord": "This Bible does not have the word “{{word}}”."
       },
       "meaning": {
-        "by": "Search by",
-        "words": "By words",
-        "meaning": "By meaning",
-        "asking": "Looking for verses with the same thought…",
+        "asking": "AI is finding close words and the same thought…",
         "thought": "The thought:",
         "again": "Try again",
-        "refusedTitle": "Search by meaning did not answer",
-        "refusedText": "Search by words works as usual.",
-        "offlineTitle": "Search by meaning needs a connection",
-        "offlineText": "Search by words works offline too.",
-        "judging": "Reading more verses with close words: {{count}}…",
-        "alsoSaid": "The same thought in other verses · {{count}}",
+        "refusedTitle": "AI did not answer. The verses with your words are here.",
+        "offlineTitle": "Offline: your words, similar verses and your dictionary. AI will help when the connection is back.",
+        "judging": "Checking which say the same thought. Verses: {{count}}…",
         "nothingText": "No verses with this thought were found. Try saying it in other words.",
-        "inOtherWords": "In these and close words: {{words}} · {{count}}"
+        "meant": "Most likely you were looking for",
+        "byDictionary": "Close words from your dictionary · {{count}}",
+        "heard": "Read as:",
+        "walking": "Looking for these words through the whole Bible…",
+        "notKept": "What was found was not kept on this device. Please try again later.",
+        "wordsMap": "The words searched by. Press one to leave it out or bring it back.",
+        "addWord": "Add your own word: {{idea}}",
+        "lists": "Circles of the search",
+        "unread": "Found by the words but not checked yet: {{count}}",
+        "readMore": "Check {{count}} more",
+        "findMore": "Find more",
+        "findMoreText": "AI will look for other words and verses; what is found stays",
+        "finding": "Looking for more…",
+        "noMore": "AI found nothing new",
+        "widen": "Search wider",
+        "widenText": "close words and the same thought",
+        "circles": {
+          "all": "All",
+          "own": "Your words",
+          "near": "Close words",
+          "thought": "The same thought",
+          "like": "Like your words"
+        },
+        "showCircle": "Show all {{count}}"
       }
     },
     "copy": {
