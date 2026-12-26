@@ -1377,23 +1377,6 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                             </div>
                         )}
                         {isEditing && quickRefError && <p className="text-xs text-red-500 mt-1">{sayFailure(quickRefError, t)}</p>}
-
-                        {showRefPicker && (
-                            <ScriptureRefPicker
-                                mode="add"
-                                onConfirm={(ref) => { changeReferences(prev => [...prev, { ...ref, id: makeId() }]); setShowRefPicker(false); }}
-                                onCancel={() => setShowRefPicker(false)}
-                            />
-                        )}
-
-                        {editingReference && (
-                            <ScriptureRefPicker
-                                mode="edit"
-                                initialRef={editingReference.initial}
-                                onConfirm={ref => { editingReference.apply(ref); setEditingReference(null); }}
-                                onCancel={() => setEditingReference(null)}
-                            />
-                        )}
                     </div>
         </>
     );
@@ -1613,6 +1596,24 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                 } }} />}
             {/* Erased from its own page: the page goes too, as a deleted note's does — replace, so Back does not reopen it. */}
             <NoteCommentWindow open={commentWindow.open} note={existingNote} locale={bibleLocale} onClose={commentWindow.close} onErased={() => router.replace('/studies')} />
+
+            {/* Outside the blocks that move between the panel and the text as the page's width changes: a place half-chosen stays. */}
+            {showRefPicker && (
+                <ScriptureRefPicker
+                    mode="add"
+                    onConfirm={(ref) => { changeReferences(prev => [...prev, { ...ref, id: makeId() }]); setShowRefPicker(false); }}
+                    onCancel={() => setShowRefPicker(false)}
+                />
+            )}
+
+            {editingReference && (
+                <ScriptureRefPicker
+                    mode="edit"
+                    initialRef={editingReference.initial}
+                    onConfirm={ref => { editingReference.apply(ref); setEditingReference(null); }}
+                    onCancel={() => setEditingReference(null)}
+                />
+            )}
 
             {/* EDITOR CONTENT */}
             <div ref={setScrollRoot} className="flex flex-1 min-h-0">
