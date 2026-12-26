@@ -1,4 +1,5 @@
 import { getBookIds } from './bibleBooks';
+import { asksSomething } from './bibleSearch/asking';
 import { normalizeWord } from './bibleSearch/words';
 
 /**
@@ -17,8 +18,11 @@ export type DictionaryEntry = { of: string; sense: string; words: string[]; /** 
 export type ThoughtIdea = { name: string; of?: string; sense?: string; words: string[] };
 /** One side of the thought, in a few words, with the verses a model remembers for it. */
 export type ThoughtShade = { says: string; places: string[] };
-/** `meant` — the verse he most likely has in mind: dictated from memory, some words are its own and some are not. */
-export type ThoughtAnswer = { thought: string; /** The phrase as he most likely said it, when dictation wrote other words: «скиния Молоха» of «Скинь я Молоха». */ heard?: string; meant?: string; /** The last verse of it, when he has a passage in mind: «обетование евнухам», Isaiah 56:3–5. */ meantTo?: number; ideas: ThoughtIdea[]; sets: string[][]; shades: ThoughtShade[] };
+/**
+ * `about` — what a question asks about, his words without those that only ask: «Сион» of «что такое Сион»; empty when he asks nothing, none in
+ * answers made before questions were told apart. `meant` — the verse he most likely has in mind: dictated from memory, some words are its own and some are not.
+ */
+export type ThoughtAnswer = { thought: string; about?: string; /** The phrase as he most likely said it, when dictation wrote other words: «скиния Молоха» of «Скинь я Молоха». */ heard?: string; meant?: string; /** The last verse of it, when he has a passage in mind: «обетование евнухам», Isaiah 56:3–5. */ meantTo?: number; ideas: ThoughtIdea[]; sets: string[][]; shades: ThoughtShade[] };
 
 /**
  * What is known of a phrase is a list of parts, each made once and never changed: another answer, a judgement of verses, a word the
@@ -33,6 +37,7 @@ export type ThoughtPart =
 export type MapWord = { word: string; own: boolean; out: boolean };
 export type BibleThought = {
   thought: string;
+  about?: string;
   heard?: string;
   meant?: string; /** The last verse of it, when he has a passage in mind: «обетование евнухам», Isaiah 56:3–5. */ meantTo?: number;
   ideas: { name: string; of?: string; sense?: string; words: MapWord[] }[];
@@ -44,6 +49,8 @@ export type BibleThought = {
 };
 
 export const LONGEST_PHRASE = 200;
+/** And a line may be a thought told aloud: two or three minutes of dictation (the owner, 2026-12-26: «запрос надиктовать, даже большой»). */
+export const LONGEST_LINE = 2_000;
 /** So many verses the words of the phrase were found in a question may hold. */
 export const FOUND_ASKED = 5;
 /** And so many the cross references link with those. */
@@ -68,7 +75,7 @@ const isPlace = (value: unknown): boolean => { const at = typeof value === 'stri
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 export function isThoughtAnswer(value: unknown): value is ThoughtAnswer {
-  return isRecord(value) && typeof value.thought === 'string' && (value.meant === undefined || isPlace(value.meant)) && (value.meantTo === undefined || Number.isInteger(value.meantTo)) && (value.heard === undefined || typeof value.heard === 'string')
+  return isRecord(value) && typeof value.thought === 'string' && (value.meant === undefined || isPlace(value.meant)) && (value.meantTo === undefined || Number.isInteger(value.meantTo)) && [value.heard, value.about].every((one) => one === undefined || typeof one === 'string')
     && Array.isArray(value.ideas) && value.ideas.every((idea) => isRecord(idea) && typeof idea.name === 'string' && areTexts(idea.words) && [idea.of, idea.sense].every((one) => one === undefined || typeof one === 'string'))
     && Array.isArray(value.sets) && value.sets.length <= SETS_MOST && value.sets.every((set) => areTexts(set) && set.length > 0 && set.length <= WORDS_OF_SET)
     && Array.isArray(value.shades) && value.shades.every((shade) => isRecord(shade) && typeof shade.says === 'string' && areTexts(shade.places) && shade.places.every(isPlace));
@@ -79,6 +86,16 @@ export function isThoughtPart(value: unknown): value is ThoughtPart {
   if (value.kind === 'answer') return isThoughtAnswer(value);
   if (value.kind === 'judged') return areTexts(value.yes) && areTexts(value.no);
   return value.kind === 'word' && typeof value.idea === 'string' && typeof value.word === 'string' && ['own', 'out', 'in'].includes(value.is as string);
+}
+
+/**
+ * The parts of a phrase worth keeping. A question answered before questions were told apart was searched by «что» and «скажи» too
+ * (the owner, 2026-12-26: «что такое Сион»): such an answer is not known, and the phrase is asked anew.
+ */
+export function partsThatHold(phrase: string, parts: readonly ThoughtPart[]): readonly ThoughtPart[] {
+  if (!asksSomething(phrase)) return parts;
+  const from = parts.findIndex((part) => part.kind === 'answer' && part.about !== undefined);
+  return from < 0 ? [] : parts.slice(from);
 }
 
 const same = (text: string) => normalizeWord(text.trim());
@@ -118,7 +135,7 @@ export function thoughtOf(parts: readonly ThoughtPart[]): BibleThought | null {
     if (part.is === 'own') idea.words = [{ word: known?.word ?? part.word, own: true, out: false }, ...idea.words.filter((one) => one !== known)];
     else if (known) known.out = part.is === 'out';
   }
-  return { thought: answers[0].thought, heard: answers[0].heard, meant: answers.find(({ meant }) => meant)?.meant, meantTo: answers.find(({ meant }) => meant)?.meantTo, ideas, sets: [...sets.values()], shades, judged, answers: answers.length };
+  return { thought: answers[0].thought, about: answers[0].about, heard: answers[0].heard, meant: answers.find(({ meant }) => meant)?.meant, meantTo: answers.find(({ meant }) => meant)?.meantTo, ideas, sets: [...sets.values()], shades, judged, answers: answers.length };
 }
 
 /** Every verse the model remembered, side by side, each once. */

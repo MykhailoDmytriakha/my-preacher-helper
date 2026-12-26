@@ -67,18 +67,21 @@ export default function Tooltip({ children, content, hoverDelay = 500 }: Tooltip
       if (!wrapperRef.current?.contains(event.target as Node)) closeTooltip();
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeTooltip();
+      if (event.key !== 'Escape' || !isOpen) return;
+      // The first Escape puts away the explanation alone, not the line or the window it stands in.
+      event.stopPropagation();
+      closeTooltip();
     };
 
     document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
       clearHoverTimeout();
       clearCloseTimeout();
     };
-  }, [clearCloseTimeout, clearHoverTimeout, closeTooltip]);
+  }, [clearCloseTimeout, clearHoverTimeout, closeTooltip, isOpen]);
 
   useLayoutEffect(() => {
     if (!isOpen || !wrapperRef.current || !tooltipRef.current) return;

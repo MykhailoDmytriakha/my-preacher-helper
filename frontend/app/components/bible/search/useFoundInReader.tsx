@@ -12,7 +12,7 @@ import { useFollowAfterClose } from '../useFollowAfterClose';
 import { useVerseWordSenses } from '../wordPick/useVerseWordSenses';
 
 import { FoundBar } from './FoundBar';
-import { askForList, closeFound, foundAt, foundListKey, foundSteps, type FoundVerse, type FoundWordsSearch, heldOrder, listSteps, showFound, shownFor, takeListAsked, useFoundSearch } from './foundInBible';
+import { askForList, closeFound, foundAt, foundListKey, foundSteps, type FoundVerse, type FoundByThought, type FoundWordsSearch, heldOrder, listSteps, showFound, shownFor, takeListAsked, useFoundSearch } from './foundInBible';
 import { foundOrder } from './foundOrder';
 import { FoundPanel, type FoundOfWords } from './FoundPanel';
 import { FoundWordChips, FoundWordsLead } from './FoundWords';
@@ -63,7 +63,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
 }): {
   /** The column beside the text; `bar` and `sheet` stand in for it where it does not fit. */
   panel: ReactNode; bar: ReactNode; sheet: ReactNode; readerWidth: string | null; mapFound: readonly MinimapFound[] | undefined;
-  onOpenFound: (search: { line: string; asWords: boolean; words?: FoundWordsSearch }, book: string, place: Place) => void;
+  onOpenFound: (search: { line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought }, book: string, place: Place) => void;
   /** Words taken from a verse of this text: their verses are shown, and the reading stays at the verse. */
   onFindWords: (words: FoundWordsSearch) => void;
   /** «К поиску» asked: the search window opens on it once and says so (`takeSearchRequest`), so a window made anew opens nothing. */
@@ -111,7 +111,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
     });
   }, [framed, atRow, textRef, drawn, ready]);
 
-  const onOpenFound = useCallback((search: { line: string; asWords: boolean; words?: FoundWordsSearch }, book: string, place: Place) => {
+  const onOpenFound = useCallback((search: { line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought }, book: string, place: Place) => {
     if (search.words) { stood = null; askForList(); }
     showFound({ bible, ...search });
     openPlace(book, place);

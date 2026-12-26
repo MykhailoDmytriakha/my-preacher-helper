@@ -1,6 +1,13 @@
-import { isThoughtPart, placesOfThought, thoughtOf, versesMeant, type ThoughtPart } from '@/utils/bibleThought';
+import { isThoughtPart, partsThatHold, placesOfThought, thoughtOf, versesMeant, type ThoughtPart } from '@/utils/bibleThought';
 
 const first: ThoughtPart = { kind: 'answer', thought: 'Бог любит людей.', ideas: [{ name: 'Любовь', words: ['любовь', 'милость'] }], sets: [['бог', 'любовь']], shades: [{ says: 'Сын', places: ['John 3:16'] }] };
+
+it('a question answered before questions were told apart is asked anew; another phrase keeps what it has', () => {
+  const now: ThoughtPart = { ...first, about: 'сион' };
+  expect(partsThatHold('что такое сион', [first])).toEqual([]);
+  expect(partsThatHold('что такое сион', [first, now])).toEqual([now]);
+  expect(partsThatHold('помиловал господь', [first])).toEqual([first]);
+});
 
 describe('thoughtOf', () => {
   it('has nothing to tell before an answer', () => {

@@ -10,7 +10,7 @@ import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
 import { BasisPlaces } from '@/components/hardQuestions/BasisPlaces';
 import { GroupDialog, NewQuestionDialog } from '@/components/hardQuestions/dialogs';
 import {
-  BackLink, BASIS_DOT, basisPath, DANGER_BUTTON, HelpMark, ListLabel, PANEL, PRIMARY_BUTTON, questionPath, QuestionRow, QUIET_BUTTON, QUIET_PRESSED,
+  BackLink, BASIS_DOT, basisPath, DANGER_BUTTON, ListLabel, PANEL, PRIMARY_BUTTON, questionPath, QuestionRow, QUIET_BUTTON, QUIET_PRESSED,
   sectionPath,
 } from '@/components/hardQuestions/parts';
 import { ReturnedGroupQuestion, ReturnedHardQuestionOrder } from '@/components/hardQuestions/ReturnedGroupQuestion';
@@ -21,6 +21,7 @@ import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { RecordUnavailable } from '@/components/RecordUnavailable';
 import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import { HelpMark } from '@/components/ui/HelpMark';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { ReorderArrows } from '@/components/ui/ReorderArrows';
 import { DragHandle, SortableList } from '@/components/ui/SortableList';

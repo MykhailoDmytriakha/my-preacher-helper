@@ -15,7 +15,7 @@ const request = (body: unknown) => ({ headers: new Headers(), json: jest.fn().mo
 /** The real Synodal text stands behind the route. */
 const question = { bible: 'rst', phrase: 'головня из огня', found: ['Amos 4:11'], beside: ['Jude 1:23', 'Isaiah 9:13'] };
 type Named = { book: string; chapter: number; verse: number; words: string; last?: number };
-const answered = (...places: Named[]) => mockCall.mockResolvedValue({ success: true, data: { heard: 'Головня из огня.', meant: [], pictures: [], thought: ' Бог спасает от гибели. ', shades: [{ says: ' Спасенный ', places }, { says: 'Повтор', places }], ideas: [{ name: ' Гибель ', of: 'огня', sense: ' суд, а не тепло ', words: ['Уголь', 'уголь', 'два слова', 'пень'] }, { name: 'Пусто', of: '', sense: '', words: [] }], sets: [['Огонь', 'спасти'], ['огонь', 'два слова'], ['а', 'б', 'в', 'г'], []] } });
+const answered = (...places: Named[]) => mockCall.mockResolvedValue({ success: true, data: { about: '', heard: 'Головня из огня.', meant: [], pictures: [], thought: ' Бог спасает от гибели. ', shades: [{ says: ' Спасенный ', places }, { says: 'Повтор', places }], ideas: [{ name: ' Гибель ', of: 'огня', sense: ' суд, а не тепло ', words: ['Уголь', 'уголь', 'два слова', 'пень'] }, { name: 'Пусто', of: '', sense: '', words: [] }], sets: [['Огонь', 'спасти'], ['огонь', 'два слова'], ['а', 'б', 'в', 'г'], []] } });
 const places = async (...named: Named[]) => { answered(...named); return (await (await POST(request(question))).json()).shades.flatMap((shade: { places: string[] }) => shade.places); };
 
 beforeEach(() => {
@@ -35,7 +35,7 @@ describe('POST /api/bible/thought', () => {
     ['no object', null],
     ['another Bible', { ...question, bible: 'mine' }],
     ['no phrase', { ...question, phrase: '  ' }],
-    ['a page for a phrase', { ...question, phrase: 'я'.repeat(201) }],
+    ['a page for a phrase', { ...question, phrase: 'я'.repeat(2_001) }],
     ['more linked verses than it holds', { ...question, beside: Array.from({ length: 61 }, () => 'Jude 1:23') }],
     ['a place of no book', { ...question, found: ['Enoch 1:1'] }],
     ['more verses than a question holds', { ...question, found: Array.from({ length: 6 }, () => 'Jude 1:23') }],
@@ -51,7 +51,7 @@ describe('POST /api/bible/thought', () => {
   it('asks with the words of its own Bible and gives the thought and the verses back in the model’s order', async () => {
     answered({ book: 'Amos', chapter: 4, verse: 11, words: 'как головня из огня' }, { book: '1 Corinthians', chapter: 3, verse: 15, words: 'так, как бы из огня' });
     const response = await POST(request(question));
-    expect(await response.json()).toEqual({ thought: 'Бог спасает от гибели.', shades: [{ says: 'Спасенный', places: ['Amos 4:11', '1 Corinthians 3:15'] }], ideas: [{ name: 'Гибель', of: 'огня', sense: 'суд, а не тепло', words: ['уголь', 'пень'] }], sets: [['огонь', 'спасти']] });
+    expect(await response.json()).toEqual({ about: '', thought: 'Бог спасает от гибели.', shades: [{ says: 'Спасенный', places: ['Amos 4:11', '1 Corinthians 3:15'] }], ideas: [{ name: 'Гибель', of: 'огня', sense: 'суд, а не тепло', words: ['уголь', 'пень'] }], sets: [['огонь', 'спасти']] });
     const [, prompt, , options] = mockCall.mock.calls[0];
     expect(prompt).toContain('Phrase: головня из огня');
     expect(prompt).toMatch(/Found by the words:\nAmos 4:11 .*выхвачены, как головня из огня/);
@@ -68,6 +68,23 @@ describe('POST /api/bible/thought', () => {
     for (const wrong of [null, { ideas: 'а', places: [] }, { ideas: [{ name: 'а' }], places: [] }, { ideas: [], places: ['Enoch 1:1'] }]) expect((await POST(request({ ...question, known: wrong }))).status).toBe(400);
   });
 
+  it('answers a question twice at once: the second for the places the first leaves out; it may fail alone', async () => {
+    const place = (book: string, chapter: number, verse: number, words: string) => ({ book, chapter, verse, words });
+    const data = (says: string, places: Named[], words: string[]) => ({ success: true, data: { about: 'Огонь', heard: '', meant: [], pictures: [], thought: 'а', shades: [{ says, places }], ideas: [{ name: 'Огонь', of: 'огне', sense: 'суд', words }], sets: [[words[0]]] } });
+    const amos = place('Amos', 4, 11, 'выхвачены, как головня из огня');
+    const corinthians = place('1 Corinthians', 3, 15, 'но так, как бы из огня');
+    mockCall.mockResolvedValueOnce(data('Первое', [amos], ['огонь'])).mockResolvedValueOnce(data('Ещё', [amos, corinthians], ['пламя']));
+    const asked = { ...question, phrase: 'где говорится об огне' };
+    expect(await (await POST(request(asked))).json()).toMatchObject({ about: 'огонь', shades: [{ says: 'Первое', places: ['Amos 4:11'] }, { says: 'Ещё', places: ['1 Corinthians 3:15'] }], ideas: [{ words: ['огонь', 'пламя'] }], sets: [['огонь'], ['пламя']] });
+    expect(mockCall.mock.calls.map(([, prompt]) => /EVERY PLACE/.test(String(prompt)))).toEqual([false, true]);
+    mockCall.mockResolvedValueOnce(data('Первое', [amos], ['огонь'])).mockRejectedValueOnce(new Error('late'));
+    expect((await (await POST(request(asked))).json()).shades).toHaveLength(1);
+    mockCall.mockClear();
+    answered();
+    await POST(request(question));
+    expect(mockCall).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the model what earlier searches gave for the words, each in its sense', async () => {
     answered();
     const dictionary = [{ of: 'Огня', sense: 'гнев  Божий', words: ['пламя', 'два слова'], out: ['уголь'] }];
@@ -77,7 +94,7 @@ describe('POST /api/bible/thought', () => {
   });
 
   it('tells the phrase as it was said and the verse meant, checked against the text; nothing when there is nothing to tell', async () => {
-    const answer = (meant: Named[], heard: string) => mockCall.mockResolvedValue({ success: true, data: { heard, meant: meant.map((one) => ({ last: one.verse, ...one })), thought: 'а', ideas: [], sets: [], shades: [], pictures: [] } });
+    const answer = (meant: Named[], heard: string) => mockCall.mockResolvedValue({ success: true, data: { about: '', heard, meant: meant.map((one) => ({ last: one.verse, ...one })), thought: 'а', ideas: [], sets: [], shades: [], pictures: [] } });
     const told = async () => { const { heard, meant } = await (await POST(request({ ...question, phrase: 'Скинь я Молоха' }))).json(); return { heard, meant }; };
     answer([{ book: 'Amos', chapter: 5, verse: 26, words: 'Вы носили скинию Молохову' }], ' скиния Молоха ');
     expect(await told()).toEqual({ heard: 'скиния Молоха', meant: 'Amos 5:26' });
@@ -88,7 +105,7 @@ describe('POST /api/bible/thought', () => {
   it('a passage meant is told with its last verse, never longer than six; the pictures stand after the sides', async () => {
     const eunuchs = { book: 'Isaiah', chapter: 56, verse: 3, words: 'да не говорит евнух' };
     const told = async (last: number) => {
-      mockCall.mockResolvedValue({ success: true, data: { heard: '', meant: [{ ...eunuchs, last }], thought: 'а', ideas: [], sets: [], shades: [{ says: 'Сторона', places: [eunuchs] }], pictures: [{ picture: 'Имя вечное', places: [{ ...eunuchs, verse: 5, words: 'дам им вечное имя' }] }] } });
+      mockCall.mockResolvedValue({ success: true, data: { about: '', heard: '', meant: [{ ...eunuchs, last }], thought: 'а', ideas: [], sets: [], shades: [{ says: 'Сторона', places: [eunuchs] }], pictures: [{ picture: 'Имя вечное', places: [{ ...eunuchs, verse: 5, words: 'дам им вечное имя' }] }] } });
       return (await POST(request({ ...question, phrase: 'обетование евнухам' }))).json();
     };
     expect(await told(5)).toMatchObject({ meant: 'Isaiah 56:3', meantTo: 5, shades: [{ says: 'Сторона' }, { says: 'Имя вечное', places: ['Isaiah 56:5'] }] });

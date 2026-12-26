@@ -4,6 +4,7 @@ import { CheckIcon, ChevronDownIcon, PlusIcon } from '@heroicons/react/20/solid'
 import { useState } from 'react';
 
 import { BusyCircle } from '@/components/ui/BusyCircle';
+import { HelpMark } from '@/components/ui/HelpMark';
 import { TOUCH_AREA } from '@/utils/touchTarget';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -16,7 +17,7 @@ type Props = { row: Map; touch: boolean; textLang: string; onRun: (intent: Inten
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
 /** So many words of an idea are named while its map is folded: those that found the most. */
 const NAMED = 4;
-const byCount = (words: Idea['words']) => [...words].sort((a, b) => Number(b.own) - Number(a.own) || b.count - a.count);
+const byCount = (words: Idea['words']) => [...words].sort((a, b) => Number(b.own) - Number(a.own) || b.shown - a.shown || b.count - a.count);
 
 /** One idea unfolded: every word a chip, pressed out of the search and back into it, and a field for his own. */
 function IdeaWords({ idea, touch, textLang, onRun }: Omit<Props, 'row'> & { idea: Idea }) {
@@ -69,7 +70,7 @@ function IdeaWords({ idea, touch, textLang, onRun }: Omit<Props, 'row'> & { idea
 
 /**
  * THE WORDS A THOUGHT IS SEARCHED BY (the owner, 2026-12-25: «есть как бы граф похожих слов или мыслей»). Folded, a line for each idea,
- * so the verses stand near; unfolded, every word can be put out of the search or joined by his own. Under it — the
+ * so the verses stand near; unfolded, every word can be put out of the search or joined by his own; under them more words are asked for. Then the
  * circles of the search, each to be seen whole.
  */
 export function ThoughtMap({ row, touch, textLang, onRun }: Props) {
@@ -96,9 +97,20 @@ export function ThoughtMap({ row, touch, textLang, onRun }: Props) {
         </button>
       ) : null}
       {open ? <div className="mt-2 space-y-3">{row.ideas.map((idea) => <IdeaWords key={idea.name} idea={idea} touch={touch} textLang={textLang} onRun={onRun} />)}</div> : null}
-      {row.circles.length > 1 || row.circle || row.count > (row.circles[0]?.count ?? row.count) ? (
-        <div role="group" aria-label={t('bible.search.meaning.lists')} className="mt-2.5 flex flex-wrap gap-1.5">
-          {[{ circle: null, count: row.count }, ...row.circles].map(({ circle, count }) => (
+      {row.more ? (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-1">
+          <button type="button" disabled={row.more.disabled} aria-busy={row.more.busy} onClick={() => onRun({ kind: 'findMore' })}
+            className={`-ml-2 inline-flex items-center gap-1.5 rounded-lg px-2 text-[13px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-500/15 ${row.more.busy ? '' : 'disabled:opacity-50'} ${touch ? 'h-11' : 'h-8'} ${FOCUS}`}>
+            {row.more.busy ? <BusyCircle /> : <PlusIcon className="h-4 w-4" aria-hidden="true" />}
+            {t('bible.search.meaning.findMore')}
+          </button>
+          <HelpMark label={t('bible.search.meaning.whatIs', { name: t('bible.search.meaning.findMore') })} text={t('bible.search.meaning.findMoreHelp')} />
+          <p role="status" className="min-w-0 text-[13px] text-gray-500 empty:hidden dark:text-gray-400">{row.more.note}</p>
+        </div>
+      ) : null}
+      {row.circles.length > 1 || row.circle || row.verses.size > (row.circles[0]?.count ?? row.verses.size) ? (
+        <div role="group" aria-label={t('bible.search.meaning.lists')} className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {[{ circle: null, count: row.verses.size }, ...row.circles].map(({ circle, count }) => (
             <button key={circle ?? 'all'} type="button" aria-pressed={row.circle === circle} onClick={() => onRun({ kind: 'circle', circle })}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold ${touch ? 'h-9' : 'h-7'} ${FOCUS} ${row.circle === circle
                 ? 'bg-indigo-600 text-white dark:bg-indigo-500'
@@ -107,33 +119,41 @@ export function ThoughtMap({ row, touch, textLang, onRun }: Props) {
               <span className={`tabular-nums ${row.circle === circle ? 'text-indigo-100' : 'text-gray-500 dark:text-gray-400'}`}>{count}</span>
             </button>
           ))}
+          <HelpMark label={t('bible.search.meaning.whatIs', { name: t('bible.search.meaning.lists') })} text={<span className="block space-y-1">{row.circles.map(({ circle }) => <span key={circle} className="block"><b>{t(`bible.search.meaning.circles.${circle}`)}</b> — {t(`bible.search.meaning.circlesHelp.${circle}`)}</span>)}</span>} />
         </div>
       ) : null}
     </div>
   );
 }
 
-/**
- * Under the last verse, the two ways to more: to have the verses with near words read, and to be given new words. Each button says what
- * it brings, the one pressed turns until all its work is done, and what it added is told: the verses join their circles far above.
- */
-export function FindMoreRow({ row, touch, onRun }: { row: Extract<ModelRow, { type: 'findMore' }>; touch: boolean; onRun: (intent: Intent) => void }) {
+/** Under the last verse: more of them, a hundred with near words read at a press; those that say the thought stand right above it. */
+export function ReadMoreRow({ row, touch, onRun }: { row: Extract<ModelRow, { type: 'readMore' }>; touch: boolean; onRun: (intent: Intent) => void }) {
+  const { t } = useTranslation();
+  const { run, all } = row;
+  const button = `inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-800 ${touch ? 'h-11' : 'h-9'} ${FOCUS}`;
   return (
-    <div className="space-y-3 border-t border-gray-100 px-4 py-3 dark:border-gray-800">
+    <div className="space-y-2 border-t border-gray-100 px-4 py-3 dark:border-gray-800">
       <p role="status" className="text-[13px] font-medium text-gray-900 empty:hidden dark:text-gray-100">{row.note}</p>
-      {row.ways.map((way) => {
-        const isBusy = row.busy === way.run.kind;
-        return (
-          <div key={way.run.kind} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <button type="button" disabled={row.busy !== null || row.offline} aria-busy={isBusy} onClick={() => onRun(way.run)}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-800 ${isBusy ? '' : 'disabled:opacity-50'} ${touch ? 'h-11' : 'h-9'} ${FOCUS}`}>
-              {isBusy ? <BusyCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-300" /> : null}
-              {way.label}
-            </button>
-            <p className="min-w-0 flex-1 basis-48 text-[13px] text-gray-500 dark:text-gray-400">{way.text}</p>
+      {run ? (
+        <>
+          <p className="text-[13px] text-gray-500 dark:text-gray-400">{row.text}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span className="inline-flex items-center gap-1">
+              <button type="button" disabled={row.disabled} aria-busy={row.busy} onClick={() => onRun(run)} className={`${button} ${row.busy ? '' : 'disabled:opacity-50'}`}>
+                {row.busy ? <BusyCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-300" /> : null}
+                {row.label}
+              </button>
+              <HelpMark label={t('bible.search.meaning.whatIs', { name: row.label })} text={t('bible.search.meaning.readMoreHelp')} />
+            </span>
+            {all ? (
+              <span className="inline-flex items-center gap-1">
+                <button type="button" aria-expanded={all.open} onClick={() => onRun(all.run)} className={button}>{all.label}</button>
+                <HelpMark label={t('bible.search.meaning.whatIs', { name: all.label })} text={t('bible.search.meaning.showUnreadHelp')} />
+              </span>
+            ) : null}
           </div>
-        );
-      })}
+        </>
+      ) : null}
     </div>
   );
 }

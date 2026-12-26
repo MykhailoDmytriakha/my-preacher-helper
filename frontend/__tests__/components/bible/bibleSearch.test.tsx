@@ -874,12 +874,52 @@ describe('verses like the line, and the line by its thought', () => {
     expect(screen.queryByText(/^bible\.search\.meaning\.judging/)).not.toBeInTheDocument();
     const { verses: wanted } = askSaying.mock.calls[1][0];
     await act(async () => { give({ yes: wanted.slice(0, 1), no: wanted.slice(1) }); });
-    expect(await screen.findByText('bible.search.meaning.added{"count":1}')).toBeInTheDocument();
+    // Open, right over the button, and in no folded list: «добавлено стихов 16, я не вижу в своих списках» (the owner, 2026-12-26).
+    const heading = await screen.findByText('bible.search.meaning.newVerses{"count":1}');
     expect(circles()).toBe(0);
+    const options = screen.getAllByRole('option');
+    expect(heading.nextElementSibling).toBe(options[options.length - 1]);
+    expect(new Set(found()).size).toBe(found().length);
 
     askThought.mockResolvedValueOnce({ ...MERCY });
     await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.meaning\.findMore/ }));
     expect(await screen.findByText('bible.search.meaning.noMore')).toBeInTheDocument();
+  });
+
+  // The owner, 2026-12-26: «что такое Сион… я ожидал, что найдётся текст, который отвечает на этот вопрос».
+  it('a question is answered first, Enter sends it, and the words that only ask are not searched', async () => {
+    askThought.mockResolvedValueOnce({ ...MERCY, about: 'помиловал' });
+    const { line, onOpen } = renderLine();
+    fireEvent.change(line, { target: { value: 'кого помиловал Господь' } });
+    await waitFor(() => expect(byMeaning()).toBeInTheDocument(), { timeout: 5000 });
+    fireEvent.keyDown(line, { key: 'Enter' });
+    await screen.findByText('bible.search.meaning.looksFor');
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByText('bible.search.meaning.circles.answers · 2')).toBeInTheDocument();
+    expect(found().slice(0, 2)).toEqual(['Ис 49:13', 'Пс 102:13']);
+    expect(screen.queryByRole('button', { name: /circles\.like/ })).not.toBeInTheDocument();
+  });
+
+  it('the verses not read are shown all in a list of their own, and put away; what was found opens beside the text', async () => {
+    const onOpenFound = jest.fn();
+    askThought.mockResolvedValueOnce(MERCY);
+    const { line } = renderLine({ onOpenFound });
+    fireEvent.change(line, { target: { value: 'помиловал Господь' } });
+    await waitFor(() => expect(byMeaning()).toBeInTheDocument(), { timeout: 5000 });
+    await userEvent.click(byMeaning());
+    const before = (await screen.findByText('Бог милует людей.')) && found().length;
+    await userEvent.click(await screen.findByRole('button', { name: /^bible\.search\.meaning\.showUnread/ }));
+    const heading = screen.getByText(/^bible\.search\.meaning\.unreadHead/);
+    expect(found().length).toBeGreaterThan(before);
+    expect(new Set(found()).size).toBe(found().length);
+    expect(heading.compareDocumentPosition(screen.getByRole('button', { name: /^bible\.search\.meaning\.readMore/ })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.meaning\.hideUnread/ }));
+    expect(found()).toHaveLength(before);
+    expect(screen.getByRole('button', { name: /^bible\.search\.meaning\.showUnread/ })).toHaveFocus();
+
+    await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.allInBible/ }));
+    const [search] = onOpenFound.mock.calls[0];
+    expect(search.byThought.verses.map(({ key }: { key: string }) => key)).toEqual(expect.arrayContaining(['Isaiah 49:13', 'Psalms 102:13']));
   });
 
   it('a word is put out of the search and brought back, his own is added and its verses read at once', async () => {
@@ -900,7 +940,7 @@ describe('verses like the line, and the line by its thought', () => {
     expect(screen.getByRole('button', { name: /^пощадить/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('«Найти ещё» shows the model what is known and joins what it answers; another day all of it opens by itself', async () => {
+  it('«Подобрать ещё слова» shows the model what is known and joins what it answers; another day all of it opens by itself', async () => {
     askSaying.mockImplementation(async ({ verses: asked }) => ({ yes: asked, no: [] }));
     await searchMercy();
     askThought.mockResolvedValueOnce({ thought: 'Иначе.', shades: [{ says: 'Псалом', places: ['Psalms 150:1'] }], ideas: [{ name: 'Милость', words: ['щедрота'] }], sets: [] });
@@ -922,14 +962,14 @@ describe('verses like the line, and the line by its thought', () => {
   it('a new phrase brings the synonyms its words had in earlier ones, his own first, what he put out left out', async () => {
     const part = (id: string, phrase: string, value: unknown) => ({ resource: { collection: 'bibleThoughts', id }, value: { userId: 'owner', bible: 'rst', phrase, part: JSON.stringify(value), createdAt: id }, deleting: false });
     const ideas = [{ name: 'Милость', of: 'милует', sense: 'прощает и щадит', words: ['сжалиться', 'пожалеть'] }, { name: 'Бог', of: 'бог', sense: 'Творец', words: ['господь'] }];
-    mockKept.documents = [part('1', 'rst||кого милует бог', { kind: 'answer', thought: 'а', ideas, sets: [], shades: [] }), part('2', 'rst||кого милует бог', { kind: 'word', idea: 'Милость', word: 'щадить', is: 'own' }), part('3', 'rst||кого милует бог', { kind: 'word', idea: 'Милость', word: 'пожалеть', is: 'out' }), part('4', 'kjv||he spares', { kind: 'answer', thought: 'а', ideas, sets: [], shades: [] })];
+    mockKept.documents = [part('1', 'rst||кого милует бог', { kind: 'answer', about: '', thought: 'а', ideas, sets: [], shades: [] }), part('2', 'rst||кого милует бог', { kind: 'word', idea: 'Милость', word: 'щадить', is: 'own' }), part('3', 'rst||кого милует бог', { kind: 'word', idea: 'Милость', word: 'пожалеть', is: 'out' }), part('4', 'kjv||he spares', { kind: 'answer', about: '', thought: 'а', ideas, sets: [], shades: [] })];
     mockKept.state = { complete: true, documents: mockKept.documents };
     await searchMercy();
     expect(askThought.mock.calls[0][0].dictionary).toEqual([{ of: 'милует', sense: 'прощает и щадит', words: ['щадить', 'сжалиться'], out: ['пожалеть'] }]);
   });
 
   it('refused by the AI, a phrase is read by the dictionary of earlier searches; the verse meant stands first', async () => {
-    const entry = { kind: 'answer', thought: 'а', ideas: [{ name: 'Милость', of: 'милует', sense: 'щадит', words: ['сжалиться', 'умилосердиться'] }], sets: [], shades: [] };
+    const entry = { kind: 'answer', about: '', thought: 'а', ideas: [{ name: 'Милость', of: 'милует', sense: 'щадит', words: ['сжалиться', 'умилосердиться'] }], sets: [], shades: [] };
     mockKept.documents = [{ resource: { collection: 'bibleThoughts', id: '1' }, value: { userId: 'owner', bible: 'rst', phrase: 'rst||кого милует', part: JSON.stringify(entry), createdAt: '1' }, deleting: false }];
     mockKept.state = { complete: true, documents: mockKept.documents };
     askThought.mockRejectedValueOnce(new Error('silent')).mockResolvedValueOnce({ ...MERCY, heard: 'помиловал их Господь', meant: '2 Kings 13:23' });

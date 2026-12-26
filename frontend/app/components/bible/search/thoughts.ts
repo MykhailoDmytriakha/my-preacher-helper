@@ -10,7 +10,7 @@ import { BIBLES, type BibleId } from '@/utils/bibles';
 import { answerSearch } from '@/utils/bibleSearch/results';
 import { similarTo } from '@/utils/bibleSearch/similar';
 import { keptLine, lineKey, normalizeWord, wordsOfText } from '@/utils/bibleSearch/words';
-import { BESIDE_ASKED, ENTRIES_MOST, FOUND_ASKED, IDEAS_MOST, isThoughtPart, JUDGED_MOST, LONGEST_PHRASE, placesOfThought, PLACES_MOST, thoughtOf, WORDS_MOST, type BibleThought, type DictionaryEntry, type ThoughtPart } from '@/utils/bibleThought';
+import { BESIDE_ASKED, ENTRIES_MOST, FOUND_ASKED, IDEAS_MOST, isThoughtPart, JUDGED_MOST, LONGEST_PHRASE, partsThatHold, placesOfThought, PLACES_MOST, thoughtOf, WORDS_MOST, type BibleThought, type DictionaryEntry, type ThoughtPart } from '@/utils/bibleThought';
 import { newClientId } from '@/utils/clientId';
 import { crossReferencesAt, loadCrossRefs } from '@/utils/crossReferences';
 import { deviceChoice } from '@/utils/deviceChoice';
@@ -78,7 +78,7 @@ function layOut(): void {
   [...rows, ...fresh].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)).forEach(({ key, part }) => { const parts = next.get(key); if (parts) parts.push(part); else next.set(key, [part]); });
   // The same parts keep their array: what is put together from them is not made again.
   const same = (a: readonly ThoughtPart[] | undefined, b: readonly ThoughtPart[]) => a?.length === b.length && a.every((part, at) => part === b[at]);
-  byKey = new Map([...next].map(([key, parts]) => { const before = byKey.get(key); return [key, same(before, parts) ? before as readonly ThoughtPart[] : parts]; }));
+  byKey = new Map([...next].map(([key, all]) => { const parts = partsThatHold(key.slice(key.lastIndexOf('|') + 1), all); const before = byKey.get(key); return [key, same(before, parts) ? before as readonly ThoughtPart[] : parts]; }));
 }
 
 const read = new Map<string, ThoughtPart | null>();

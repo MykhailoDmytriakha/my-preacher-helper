@@ -22,7 +22,7 @@ import { GroupBooks } from './GroupBooks';
 import { BibleSearch } from './search/BibleSearch';
 import { useBookTexts, useBookTextsState } from './useBookTexts';
 
-import type { FoundWordsSearch } from './search/foundInBible';
+import type { FoundByThought, FoundWordsSearch } from './search/foundInBible';
 import type { FoundSearch } from './search/foundInBible';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BibleSearchPlace as Place } from '@/utils/bibleSearch/place';
@@ -918,7 +918,7 @@ type SearchPickerProps = {
   anchorLayoutHeight?: number;
   onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void;
   /** A found verse opened with its search, for the found verses beside the text (`search/foundInBible.ts`). */
-  onOpenFound?: (search: { line: string; asWords: boolean; words?: FoundWordsSearch }, bookId: string, place: Place) => void;
+  onOpenFound?: (search: { line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought }, bookId: string, place: Place) => void;
   /** «К поиску»: the window opens on this search, then says it has (`onRequestTaken`) — a window made anew opens nothing. */
   request?: { line: string; asWords: boolean } | null;
   onRequestTaken?: () => void;

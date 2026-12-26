@@ -16,6 +16,7 @@ const PlaceSchema = z.object({
 
 export const BibleThoughtResponseSchema = z.object({
   heard: z.string().describe("The phrase as he most likely said it: dictation split, joined or misheard words put right; the phrase as it is when nothing is wrong."),
+  about: z.string().describe("When he asks a question, asks for verses about something or thinks aloud at length: the thing itself in 1 to 3 of his own words; empty otherwise."),
   thought: z.string().describe("The idea looked for behind the phrase, one short sentence in the language named in the question."),
   meant: z.array(PlaceSchema.extend({ last: z.number().describe("The last verse of the passage, the same as `verse` for one verse.") }))
     .describe("The one place he most likely has in mind; empty when there is no such one."),

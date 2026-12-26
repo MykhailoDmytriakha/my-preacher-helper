@@ -7,9 +7,10 @@ import { usageCapResponse } from '@/api/errors/usageCapResponse';
 import { verseNameOf, versePlacesOf, verseTextOf } from '@/services/bibleVerse.server';
 import { isUsageCapReachedError } from '@/services/usageLimits';
 import { isBibleId, type BibleId } from '@/utils/bibles';
+import { asksSomething } from '@/utils/bibleSearch/asking';
 import { lettersApart } from '@/utils/bibleSearch/similar';
 import { wordsOfText } from '@/utils/bibleSearch/words';
-import { BESIDE_ASKED, ENTRIES_MOST, FOUND_ASKED, IDEAS_MOST, LONGEST_PHRASE, LONGEST_THOUGHT, MEANT_MOST, PLACES_MOST, SETS_MOST, WORDS_MOST, WORDS_OF_SET, type DictionaryEntry, type ThoughtAnswer, type ThoughtShade } from '@/utils/bibleThought';
+import { BESIDE_ASKED, ENTRIES_MOST, FOUND_ASKED, IDEAS_MOST, LONGEST_LINE, LONGEST_PHRASE, LONGEST_THOUGHT, MEANT_MOST, PLACES_MOST, SETS_MOST, WORDS_MOST, WORDS_OF_SET, type DictionaryEntry, type ThoughtAnswer, type ThoughtShade } from '@/utils/bibleThought';
 import { placesIn, type VersePlace } from '@/utils/versification';
 import { askBibleThought, type Companions, type KnownThought, type ThoughtVerse } from '@clients/bibleThought.structured';
 import { singleWords } from '@clients/wordSense.structured';
@@ -68,7 +69,7 @@ async function shadesOf(named: BibleThoughtResponse['shades'], bible: BibleId): 
   });
 }
 
-const WORDS_OF_IDEA = 20;
+const WORDS_OF_IDEA = 30;
 const LONGEST_NAME = 80;
 /** The parts of the idea with their words, each single and once; and the sets of them. */
 function mapOf({ ideas, sets }: Pick<BibleThoughtResponse, 'ideas' | 'sets'>): Pick<ThoughtAnswer, 'ideas' | 'sets'> {
@@ -82,6 +83,17 @@ function mapOf({ ideas, sets }: Pick<BibleThoughtResponse, 'ideas' | 'sets'>): P
       // A set with a word lost would find far more than it says.
       return single.length && single.length === set.length && single.length <= WORDS_OF_SET ? [single] : [];
     }).slice(0, SETS_MOST),
+  };
+}
+
+/** A line longer than this is a thought told aloud. */
+const SPOKEN_WORDS = 12;
+/** The words and sets of the second answer join the parts of the first: parts of its own would name the same thing twice. */
+function withWordsOf(answer: BibleThoughtResponse, rest: BibleThoughtResponse): Pick<BibleThoughtResponse, 'ideas' | 'sets'> {
+  const same = (a: string, b: string) => wordsOfText(a).join(' ') === wordsOfText(b).join(' ');
+  return {
+    ideas: answer.ideas.map((idea, at) => ({ ...idea, words: [...idea.words, ...rest.ideas.filter((one, place) => same(one.name, idea.name) || (one.of && same(one.of, idea.of)) || (answer.ideas.length === 1 && place === at)).flatMap(({ words }) => words)] })),
+    sets: [...answer.sets, ...rest.sets],
   };
 }
 
@@ -118,6 +130,15 @@ function isMisheard(phrase: string, said: string): boolean {
   return wordsOfText(phrase).join(' ') !== wordsOfText(said).join(' ') && heard.length > 0 && lettersApart(written, heard, most) <= most;
 }
 
+const ABOUT_WORDS = 4;
+/** What the question is about, by his own words where the model kept them: «пост» of «стихи о посте» is his, near enough by its beginning. */
+function aboutOf(named: string, phrase: string): string {
+  const his = wordsOfText(phrase);
+  const words = wordsOfText(named).filter((word) => word.length > 2).slice(0, ABOUT_WORDS);
+  const kept = words.filter((word) => his.some((one) => one.startsWith(word.slice(0, Math.max(3, word.length - 2)))));
+  return (kept.length ? kept : words).join(' ');
+}
+
 /** What the person has already, when he asks for more; undefined — a first question, null — not in its form. */
 function knownOf(value: unknown): KnownThought | null | undefined {
   if (value === undefined) return undefined;
@@ -137,7 +158,7 @@ export async function POST(request: Request) {
   if (!body || typeof body !== 'object') return refused('The body must be a JSON object');
   const { bible, phrase: typed, found, beside, known: had, dictionary: entries, companions: near } = body as Record<string, unknown>;
   const phrase = typeof typed === 'string' ? typed.trim().replace(/\s+/g, ' ') : '';
-  if (!isBibleId(bible) || !wordsOfText(phrase).length || phrase.length > LONGEST_PHRASE) return refused(`The Bible and a phrase of 1 to ${LONGEST_PHRASE} characters are required`);
+  if (!isBibleId(bible) || !wordsOfText(phrase).length || phrase.length > LONGEST_LINE) return refused(`The Bible and a phrase of 1 to ${LONGEST_LINE} characters are required`);
   const foundPlaces = versePlacesOf(found, FOUND_ASKED);
   const besidePlaces = versePlacesOf(beside, BESIDE_ASKED);
   if (!foundPlaces || !besidePlaces) return refused(`At most ${FOUND_ASKED} verses found and ${BESIDE_ASKED} beside them, each a place`);
@@ -153,13 +174,19 @@ export async function POST(request: Request) {
     if ((await Promise.all(foundPlaces.map((place) => verseTextOf(place, bible)))).some((text) => text === null)) return refused('A verse found must stand in this Bible');
     const read = async (places: readonly VersePlace[]) => (await Promise.all(places.map(async (place) => ({ name: verseNameOf(place), text: await verseTextOf(place, bible) }))))
       .flatMap(({ name, text }) => (text ? [{ name, text }] : []));
-    const answer = await askBibleThought({ bible, phrase, found: await read(foundPlaces), beside: sharingWord(await read(besidePlaces), phrase), known, dictionary, companions }, uid);
+    const question = { bible, phrase, found: await read(foundPlaces), beside: sharingWord(await read(besidePlaces), phrase), known, dictionary, companions };
+    // One answer names a part of the places, another a part of the rest: a question is answered twice at once, and neither waits.
+    const [answer, rest] = await Promise.all([
+      askBibleThought(question, uid),
+      !known && (asksSomething(phrase) || wordsOfText(phrase).length > SPOKEN_WORDS) ? askBibleThought({ ...question, everyPlace: true }, uid).catch(() => null) : null,
+    ]);
     const [first] = answer.meant;
     const meant = first && await placeOfWords(first, first.words, bible);
-    const said = answer.heard.trim().slice(0, LONGEST_PHRASE);
+    const said = answer.heard.trim().slice(0, LONGEST_LINE);
     // Told only when it is another phrase than the one written.
     const heard = isMisheard(phrase, said) ? said : '';
-    const thought: ThoughtAnswer = { thought: wordsOfText(answer.thought).length ? answer.thought.trim().slice(0, LONGEST_THOUGHT) : phrase, ...(heard && { heard }), ...(meant && { meant: verseNameOf(meant), ...(first.last > first.verse && { meantTo: Math.min(meant.verse + (first.last - first.verse), meant.verse + MEANT_MOST - 1) }) }), ...mapOf(answer), shades: await shadesOf([...answer.shades, ...answer.pictures.map(({ picture, places }) => ({ says: picture, places }))], bible) };
+    const about = aboutOf(answer.about, heard || phrase);
+    const thought: ThoughtAnswer = { about, thought: wordsOfText(answer.thought).length ? answer.thought.trim().slice(0, LONGEST_THOUGHT) : phrase, ...(heard && { heard }), ...(meant && { meant: verseNameOf(meant), ...(first.last > first.verse && { meantTo: Math.min(meant.verse + (first.last - first.verse), meant.verse + MEANT_MOST - 1) }) }), ...mapOf(rest ? withWordsOf(answer, rest) : answer), shades: await shadesOf([...answer.shades, ...answer.pictures.map(({ picture, places }) => ({ says: picture, places })), ...(rest?.shades ?? [])], bible) };
     return NextResponse.json(thought);
   } catch (error) {
     if (isUsageCapReachedError(error)) return usageCapResponse(error);

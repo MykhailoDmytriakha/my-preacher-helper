@@ -4,11 +4,12 @@ import { CheckIcon, ChevronDownIcon, ChevronRightIcon, DocumentDuplicateIcon, Qu
 import { memo } from 'react';
 
 import { BusyCircle } from '@/components/ui/BusyCircle';
+import { HelpMark } from '@/components/ui/HelpMark';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
 import { HOVER_ROW, KEYCAP, SELECTED_ROW } from './searchStyles';
-import { FindMoreRow, ThoughtMap } from './ThoughtMap';
+import { ReadMoreRow, ThoughtMap } from './ThoughtMap';
 
 import type { Intent, ModelRow, SearchModel } from './searchModel';
 
@@ -270,8 +271,8 @@ function OtherRow({ row, touch, textLang, showHowTo, onRun, onHowTo }: { row: Ex
       );
     case 'map':
       return <ThoughtMap row={row} touch={touch} textLang={textLang} onRun={onRun} />;
-    case 'findMore':
-      return <FindMoreRow row={row} touch={touch} onRun={onRun} />;
+    case 'readMore':
+      return <ReadMoreRow row={row} touch={touch} onRun={onRun} />;
     case 'fix':
       return <FixRow row={row} touch={touch} showHowTo={showHowTo} onRun={onRun} onHowTo={onHowTo} />;
     default:
@@ -292,7 +293,7 @@ function WidenBar({ widen, touch, wide, onRun }: { widen: NonNullable<SearchMode
   const { t } = useTranslation();
   const failed = widen === 'refused' || widen === 'offline';
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-gray-100 px-4 py-2 dark:border-gray-800">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-gray-100 px-4 py-2 dark:border-gray-800">
       {widen === 'asking' ? <BusyCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-300" /> : (
         <button type="button" disabled={widen === 'offline'}
           // A mouse keeps the line its keys; a finger lets the phone's keyboard down.
@@ -303,6 +304,7 @@ function WidenBar({ widen, touch, wide, onRun }: { widen: NonNullable<SearchMode
           {t(widen === 'refused' ? 'bible.search.meaning.again' : 'bible.search.meaning.widen')}
         </button>
       )}
+      {widen === 'offer' ? <HelpMark label={t('bible.search.meaning.whatIs', { name: t('bible.search.meaning.widen') })} text={t('bible.search.meaning.widenHelp')} /> : null}
       <span role="status" className="min-w-0 flex-1 basis-40 text-[13px] text-gray-500 dark:text-gray-400">
         {t(widen === 'asking' ? 'bible.search.meaning.asking' : failed ? `bible.search.meaning.${widen}Title` : 'bible.search.meaning.widenText')}
       </span>
@@ -377,14 +379,34 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
   const chipHeight = touch ? 'h-11' : 'h-7';
   // The rows in order: what comes before the first choice, the choices (with the headings between them
   // drawn but hidden from the list), and what comes after the last.
-  const first = model.rows.findIndex(isOption);
-  const last = model.rows.length - 1 - [...model.rows].reverse().findIndex(isOption);
-  const before = first < 0 ? model.rows : model.rows.slice(0, first);
-  const choices = first < 0 ? [] : model.rows.slice(first, last + 1);
-  const after = first < 0 ? [] : model.rows.slice(last + 1);
+  // The verses not read stand in a list of their own, after the buttons that show them.
+  const cut = model.rows.findIndex((row) => row.type === 'readMore') + 1 || model.rows.length;
+  const main = model.rows.slice(0, cut);
+  const unread = model.rows.slice(cut);
+  const first = main.findIndex(isOption);
+  const last = main.length - 1 - [...main].reverse().findIndex(isOption);
+  const before = first < 0 ? main : main.slice(0, first);
+  const choices = first < 0 ? [] : main.slice(first, last + 1);
+  const after = first < 0 ? [] : main.slice(last + 1);
   const other = (row: ModelRow) => (isOption(row) ? null : <OtherRow key={row.key} row={row} touch={touch} textLang={textLang} showHowTo={showHowTo} onRun={onRun} onHowTo={onHowTo} />);
-  const chosenVerse = choices.find((row): row is VerseRow => row.type === 'verse' && row.key === selectedKey) ?? null;
+  const chosenVerse = [...choices, ...unread].find((row): row is VerseRow => row.type === 'verse' && row.key === selectedKey) ?? null;
   const optionProps = (row: OptionRow): OptionProps => ({ selected: row.key === selectedKey, wide, touch, textLang, id: optionId(row.key), onRun, onChoose, onCopy, copiedKey, actionLabel, readLabels });
+  const option = (row: ModelRow) => {
+    switch (row.type) {
+      case 'place':
+        return <PlaceOption key={row.key} row={row} {...optionProps(row)} />;
+      case 'book':
+        return <BookOption key={row.key} row={row} {...optionProps(row)} />;
+      case 'verse':
+        return <VerseOption key={row.key} row={row} {...optionProps(row)} />;
+      case 'showMore':
+        return <ShowMoreOption key={row.key} row={row} {...optionProps(row)} />;
+      case 'head':
+        return <li key={row.key} aria-hidden="true" className="px-4 pb-1.5 pt-3.5 text-xs font-semibold text-gray-500 dark:text-gray-400">{row.title}</li>;
+      default:
+        return null;
+    }
+  };
   return (
     <div>
       {model.offline ? (
@@ -401,28 +423,10 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
       {model.widen ? <WidenBar widen={model.widen} touch={touch} wide={wide} onRun={onRun} /> : null}
       {head ? <SearchHeadView head={head} chipHeight={chipHeight} onRun={onRun} onToggleBooks={onToggleBooks} /> : null}
       {before.map(other)}
-      {choices.length ? (
-        <ul id={listId} role="listbox" aria-label={t('bible.search.results')}>
-          {choices.map((row) => {
-            switch (row.type) {
-              case 'place':
-                return <PlaceOption key={row.key} row={row} {...optionProps(row)} />;
-              case 'book':
-                return <BookOption key={row.key} row={row} {...optionProps(row)} />;
-              case 'verse':
-                return <VerseOption key={row.key} row={row} {...optionProps(row)} />;
-              case 'showMore':
-                return <ShowMoreOption key={row.key} row={row} {...optionProps(row)} />;
-              case 'head':
-                return <li key={row.key} aria-hidden="true" className="px-4 pb-1.5 pt-3.5 text-xs font-semibold text-gray-500 dark:text-gray-400">{row.title}</li>;
-              default:
-                return null;
-            }
-          })}
-        </ul>
-      ) : null}
+      {choices.length ? <ul id={listId} role="listbox" aria-label={t('bible.search.results')}>{choices.map(option)}</ul> : null}
       {chosenVerse ? <ChosenVerseActions row={chosenVerse} onRun={onRun} onCopy={onCopy} actionLabel={readLabels?.verse ?? actionLabel} /> : null}
       {after.map(other)}
+      {unread.length ? <ul role="listbox" aria-label={unread[0].type === 'head' ? unread[0].title : undefined}>{unread.map(option)}</ul> : null}
       {keysHint ? (
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-gray-100 px-4 py-2.5 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
           <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>↑</kbd><kbd className={KEYCAP}>↓</kbd> {t('bible.search.keysPick')}</span>

@@ -1009,8 +1009,8 @@
       "keysRemove": "remove",
       "examples": {
         "rst": {
-          "placeholderWide": "Ин 3:16, пастырь мой или Иоанна хлеб",
-          "placeholderNarrow": "Ин 3:16, Ин хлеб",
+          "placeholderWide": "Ин 3:16, пастырь мой или что такое Сион",
+          "placeholderNarrow": "Ин 3:16, слова, вопрос",
           "book": "Иоанна хлеб",
           "chapter": "Рим 4 вера",
           "passage": "Ин 6:25-59 хлеб",
@@ -1033,8 +1033,8 @@
           "tooShort": "бл*"
         },
         "ubio": {
-          "placeholderWide": "Ів 3:16, мій Пастир або Івана хліб",
-          "placeholderNarrow": "Ів 3:16, Ів хліб",
+          "placeholderWide": "Ів 3:16, мій Пастир або що таке Сіон",
+          "placeholderNarrow": "Ів 3:16, слова, питання",
           "book": "Івана хліб",
           "chapter": "Рим 4 віра",
           "passage": "Ів 6:25-59 хліб",
@@ -1057,8 +1057,8 @@
           "tooShort": "бл*"
         },
         "kjv": {
-          "placeholderWide": "John 3:16, my shepherd or John bread",
-          "placeholderNarrow": "John 3:16, John bread",
+          "placeholderWide": "John 3:16, my shepherd or what is Zion",
+          "placeholderNarrow": "John 3:16, words, a question",
           "book": "John bread",
           "chapter": "Rom 4 faith",
           "passage": "John 6:25-59 bread",
@@ -1107,29 +1107,45 @@
         "heard": "Read as:",
         "walking": "Looking for these words through the whole Bible…",
         "notKept": "What was found was not kept on this device. Please try again later.",
-        "wordsMap": "The words searched by. Press one to leave it out or bring it back.",
+        "wordsMap": "The words of the search. The number tells how many verses were found with the word. Press to take one out or bring it back.",
         "addWord": "Add your own word: {{idea}}",
         "lists": "Circles of the search",
         "unread": "Found by the words but not checked yet: {{count}}",
-        "readMore_one": "Check {{count}} more verse",
-        "readMore_other": "Check {{count}} more verses",
-        "readMoreText": "They have close words. Those with the same thought will be added. Left: {{count}}",
+        "readMore": "Find more verses",
+        "readMoreText": "More verses have close words: {{count}}. Not all of them speak of the same.",
+        "reading": "Reading {{count}} of {{total}}…",
+        "newVerses": "New verses · {{count}}",
         "findMore": "Get more words",
-        "findMoreText": "Finds new close words and the verses with them. The earlier ones stay.",
         "noMore": "No new words or verses found.",
         "onlyWords": "New words are added; they bring no new verses.",
         "widen": "Search wider",
-        "widenText": "close words and the same thought",
+        "widenText": "close words, the same thought, the answer to a question",
         "circles": {
           "all": "All",
+          "answers": "The Bible’s answer",
           "own": "Your words",
           "near": "Close words",
           "thought": "The same thought",
           "like": "Like your words"
         },
         "showCircle": "Show all {{count}}",
-        "added": "Verses added: {{count}}. They are above, in their lists.",
-        "noneOfRead": "Checked: none of these verses has the same thought."
+        "noneOfRead": "None of the verses read has the same thought.",
+        "whatIs": "What is this: {{name}}",
+        "widenHelp": "Write or dictate as you think: words, a loose quote, a question or a whole story of what you look for. It finds verses with close words and with the same thought. What is already found stays.",
+        "findMoreHelp": "Finds close words that are not here yet, and the verses with them. The earlier words and verses stay.",
+        "readMoreHelp": "A close word is not yet the same thought. The button goes through the next 100 verses and shows only those with the same thought.",
+        "showUnread": "Show all {{count}}",
+        "hideUnread": "Hide the unchecked",
+        "showUnreadHelp": "Shows all the other verses with close words in a row, unchecked. Some of them will speak of something else.",
+        "unreadHead": "Unchecked: verses with close words · {{count}}",
+        "circlesHelp": {
+          "answers": "verses that answer your question.",
+          "own": "verses with the words you wrote.",
+          "near": "verses with close words and the same thought.",
+          "thought": "the same thought in quite other words or in a picture.",
+          "like": "verses with some of your words."
+        },
+        "looksFor": "Looking for:"
       }
     },
     "copy": {

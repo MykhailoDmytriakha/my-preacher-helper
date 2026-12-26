@@ -8,6 +8,7 @@ import { rememberWords } from '../searchHistoryStore';
 
 import type { BibleId } from '@/utils/bibles';
 import type { VerseHit } from '@/utils/bibleSearch/searchIndex';
+import type { WordMatcher } from '@/utils/bibleSearch/wordForms';
 
 /*
  * THE FOUND VERSES SHOWN IN THE BIBLE (the owner's choice on the canvas «Путь в Библию», 30.10, «Поиск → Библия»): a
@@ -30,7 +31,9 @@ export type FoundWordsSearch = {
 };
 export type OfferedWord = { term: string; shown: string; verse: string };
 /** A search shown in the Bible: its line, as typed, and whether its first word was searched as a word. */
-export type FoundSearch = { bible: BibleId; line: string; asWords: boolean; words?: FoundWordsSearch };
+export type FoundSearch = { bible: BibleId; line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought };
+/** Found by the thought of the line: its words alone would find others, so the verses go with the search as they stood in it. */
+export type FoundByThought = { verses: readonly FoundVerse[]; matchers: readonly WordMatcher[] };
 /** A found verse in Bible order: `key` as the search window keys it, «John 6:35». */
 export type FoundVerse = { key: string; bookId: string; chapter: number; verse: number; text: string };
 
@@ -93,7 +96,7 @@ export function closeFound(): void {
 export const foundListKey = (search: FoundSearch) => (search.words
   // Words of one verse are one list, whatever is added or put away in it: made anew, it would lose the button just pressed.
   ? `${search.bible}:words:${search.words.offered.map((word) => `${word.verse} ${word.term}`).join()}`
-  : `${search.bible}:${search.asWords}:${search.line}`);
+  : `${search.bible}:${search.asWords}:${search.line}${search.byThought ? `:${search.byThought.verses.length}` : ''}`);
 
 /**
  * THE LIST STAYS WHERE THE PERSON SCROLLED IT FROM BOOK TO BOOK (BUG-20261219-found-column-jumps): the reader is made

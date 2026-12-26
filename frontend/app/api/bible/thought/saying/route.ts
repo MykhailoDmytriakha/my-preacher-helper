@@ -8,7 +8,7 @@ import { verseNameOf, versePlacesOf, verseTextOf } from '@/services/bibleVerse.s
 import { isUsageCapReachedError } from '@/services/usageLimits';
 import { isBibleId } from '@/utils/bibles';
 import { wordsOfText } from '@/utils/bibleSearch/words';
-import { JUDGED_MOST, LONGEST_PHRASE, LONGEST_THOUGHT } from '@/utils/bibleThought';
+import { JUDGED_MOST, LONGEST_LINE, LONGEST_THOUGHT } from '@/utils/bibleThought';
 import { askWhichSay } from '@clients/bibleSaying.structured';
 
 /**
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   const body: unknown = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') return refused('The body must be a JSON object');
   const { bible, phrase: typed, thought: told, verses: named } = body as Record<string, unknown>;
-  const phrase = lineOf(typed, LONGEST_PHRASE);
+  const phrase = lineOf(typed, LONGEST_LINE);
   const thought = lineOf(told, LONGEST_THOUGHT);
   if (!isBibleId(bible) || !phrase || !thought) return refused('The Bible, a phrase and its thought are required');
   const places = versePlacesOf(named, JUDGED_MOST);
