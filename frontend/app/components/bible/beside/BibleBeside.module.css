@@ -1,0 +1,108 @@
+/* The Bible beside a page: the sizes and the motion of the layout accepted on 2026-12-26. Colours are in the component. */
+.area {
+  position: fixed;
+  inset: 0;
+  /* Over the page, under the app's bar and every window of the page. */
+  z-index: 39;
+  overflow: hidden;
+  pointer-events: none;
+}
+.area[hidden] { display: none; }
+.area > * { pointer-events: auto; }
+.dragging { cursor: col-resize; }
+.dragging, .carrying { user-select: none; }
+
+.sheet { position: absolute; top: 0; height: 100%; }
+.area > .sheet, .area > [data-thin], .area > [data-unmeasured] { pointer-events: none; }
+.sheet > * { pointer-events: auto; }
+.away { visibility: hidden; }
+.pane { position: absolute; top: 0; width: calc(100% - 8px); height: 100%; overflow: hidden; }
+.frame { position: absolute; top: 0; height: 100%; max-width: none; border: 0; opacity: 0; transition: opacity 0.16s; }
+.ready { opacity: 1; }
+.dragging .frame, .carrying .frame { pointer-events: none; }
+
+.strip {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  width: 8px;
+  height: 100%;
+  margin-inline: -4px;
+  padding: 0;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+/* A little wider than it is seen; a finger needs more, a mouse must reach a scroll bar beside it. */
+.strip::before { content: ""; position: absolute; inset: 0 -2px; }
+@media (pointer: coarse) { .strip::before { inset: 0 -7px; } }
+.strip:focus-visible { outline: 2px solid #6366f1; outline-offset: 1px; }
+
+.grip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  width: 12px;
+  height: 30px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  transform: translate(-50%, -50%);
+  transition: width 0.15s, height 0.15s, background-color 0.15s;
+}
+.grip i { width: 3px; height: 3px; border-radius: 9px; background: currentColor; }
+.grip[data-awake] { width: 16px; height: 36px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16); }
+.grip:hover, .dragging .grip { width: 18px; height: 42px; gap: 5px; }
+
+.round {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  width: 20px;
+  height: 20px;
+  margin-inline: -10px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 99px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(0.5);
+  transition: transform 0.16s, opacity 0.16s, visibility 0.16s;
+}
+.round::before { content: ""; position: absolute; inset: -5px -8px; }
+.round svg { width: 12px; height: 12px; }
+.round[data-awake], .strip:focus-visible ~ .round, .round:focus-visible { opacity: 1; visibility: visible; transform: none; }
+.round[data-awake]:hover, .round:focus-visible { z-index: 7; outline: none; transform: scale(1.6); }
+
+.share {
+  position: absolute;
+  z-index: 7;
+  top: calc(50% - 96px);
+  display: flex;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #1e1b4b;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  transform: translateX(-50%);
+}
+.backdrop { position: absolute; z-index: 8; inset: 0; cursor: default; }
+.menu { position: absolute; z-index: 9; top: min(calc(50% + 66px), calc(100% - 92px)); display: flex; gap: 8px; padding: 10px; border-radius: 16px; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.24); }
+.picture { display: flex; width: 84px; height: 60px; gap: 3px; padding: 4px; border-width: 2px; border-style: solid; border-radius: 10px; }
+.picture:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .frame, .grip, .round { transition: none; }
+}

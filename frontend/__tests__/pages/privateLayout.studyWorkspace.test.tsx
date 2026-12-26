@@ -24,6 +24,7 @@ jest.mock('@/components/navigation/DashboardNav', () => ({ syncNotices }: { sync
 jest.mock('@/components/navigation/Breadcrumbs', () => () => <div>Breadcrumbs</div>);
 jest.mock('@/components/navigation/DevQuickNav', () => () => null);
 jest.mock('@/components/navigation/PageGestures', () => ({ children, enabled: _enabled, ...attributes }: { children: ReactNode; enabled?: boolean }) => <div data-page-gesture="idle" {...attributes}>{children}</div>);
+jest.mock('@/components/bible/beside/BibleBeside', () => ({ BibleBeside: ({ away }: { away: boolean }) => <div data-testid="bible-beside" data-away={String(away)} /> }));
 jest.mock('@/components/GuestBanner', () => ({ GuestBanner: () => <div>Guest notice</div> }));
 jest.mock('@/components/OutboxConflictBanner', () => ({ OutboxConflictBanner: () => <div>Unsent changes</div> }));
 jest.mock('@/components/EngineConflictBanner', () => ({ EngineConflictBanner: () => <div data-testid="engine-conflicts" /> }));
@@ -45,6 +46,15 @@ describe('bounded study workspace routing', () => {
     });
 
     beforeEach(() => { mockSearch = ''; });
+    it.each([
+        ['/sermons/sermon-1', '', 'false'], ['/studies/note-1', '', 'false'], ['/sermons/sermon-1/plan', '', 'false'],
+        ['/bible', '', 'true'], ['/bible/', '', 'true'], ['/sermons/sermon-1/plan', 'planView=preaching', 'true'],
+        ['/groups/group-1/conduct', '', 'true'], ['/care/council/council-1/conduct', '', 'true'],
+    ])('keeps the Bible beside %s?%s, away: %s', (pathname, search, away) => {
+        render(<PrivateChrome pathname={pathname} search={search}>Page</PrivateChrome>);
+        expect(screen.getByTestId('bible-beside')).toHaveAttribute('data-away', away);
+    });
+
     it.each(['/studies/note-1', '/studies/new', '/studies/note-1/'])(
         'includes navigation and notices above the panes at %s', (pathname) => {
             mockPathname = pathname;

@@ -9,6 +9,8 @@ import { bookIdFromSlug, bookSlug } from '@/utils/bibleText';
 import { placeIn } from '@/utils/versification';
 import { useTranslation } from '@locales/useTranslation';
 
+import { BesideCloseButton } from './beside/BesideCloseButton';
+import { insideBeside } from './beside/frame';
 import { BookOnList, TranslationPicker } from './BiblePicker';
 import { BookGroupsHelp } from './BookGroupsHelp';
 import { booksOf } from './bookOrder';
@@ -62,12 +64,13 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible, view = 
     <div className={`mx-auto flex w-full ${trailOnList.pageWidth} flex-col gap-6`}>
       {/* The translation at the right edge, where the reader's line has it; "Books / Recent" in the middle (the owner's arrow
           on the canvas, 2026-12-25). On a phone the page's name already stands in the bar above, so the switch takes its room. */}
-      <div className="relative flex items-center gap-3">
+      <div className={`relative flex items-center gap-3 ${insideBeside() ? 'flex-wrap' : ''}`}>
         <h1 className="sr-only text-2xl font-extrabold tracking-tight text-gray-900 sm:not-sr-only sm:text-3xl dark:text-white">{t('bible.title')}</h1>
         {onView ? <BibleListSwitch view={view} onView={onView} /> : null}
         <span className="ml-auto flex min-w-0">
           <TranslationPicker bible={bible} wide={wide} onPick={onChangeBible} />
         </span>
+        <BesideCloseButton className="-ml-2" />
       </div>
 
       {/* THE ONE LINE (canvas v58): a place or words, «где + что». While it holds words, what it found

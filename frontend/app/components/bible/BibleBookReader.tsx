@@ -27,6 +27,8 @@ import { useTranslation } from '@locales/useTranslation';
 
 import { type AnalysisOpening } from './analysis/AnalysisEditor';
 import { ReaderAnalysis } from './analysis/ReaderAnalysis';
+import { BesideCloseButton } from './beside/BesideCloseButton';
+import { insideBeside, openScreen } from './beside/frame';
 import { BibleMinimap, MAP_WIDTH, visibleVerseRange } from './BibleMinimap';
 import { BookPicker, ChapterPicker, ReadingPill, TranslationPicker, useSearchPicker } from './BiblePicker';
 import { BibleSettingsLink } from './BibleSettingsLink';
@@ -320,6 +322,8 @@ function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, toolsRoom, 
       {text ? <ChapterControl bookId={bookId} bible={bible} locale={locale} current={currentChapter} verse={currentVerse} text={text} wide onOpen={(place) => onOpen(bookId, place)} /> : null}
       {opening ? <PlaceRoom bookId={bookId} bible={bible} place={opening} /> : null}
       {searchTrigger}
+      {/* At the end of the first row, over the tools' own; on one line — after the translation. */}
+      <BesideCloseButton className={toolsRoom ? 'ml-auto [@media(min-width:67rem)]:order-last [@media(min-width:67rem)]:ml-0' : 'order-last'} />
       <div className={`flex min-w-0 items-center gap-1 ${toolsRoom ? 'w-full [@media(min-width:67rem)]:w-auto [@media(min-width:67rem)]:flex-1' : 'ml-auto'}`}>
         {tools}
         <span className={`flex min-w-11 ${translationClass}`}>
@@ -407,7 +411,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const { t, language: interfaceLanguage } = useTranslation();
   const router = useRouter();
   const locale = resolveAppLocale(interfaceLanguage);
-  const wide = useMediaQuery('(min-width: 768px)', false);
+  // Beside a page the minimap stands from 680 px, as in the layout the owner accepted (2026-12-26): half of a 1440 px window has it.
+  const wide = useMediaQuery(insideBeside() ? '(min-width: 680px)' : '(min-width: 768px)', false);
   const [attempt, setAttempt] = useState(0);
   const [currentChapter, setCurrentChapter] = useState(1);
   const [currentVerse, setCurrentVerse] = useState(1);
@@ -1098,8 +1103,9 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const [leaving, setLeaving] = useState(false);
   const goToScreen = useCallback((href: string) => {
     if (commentHolds()) return;
-    setLeaving(true);
-    router.push(href);
+    // Beside a page the reader stays: it is the page that goes.
+    if (!insideBeside()) setLeaving(true);
+    openScreen(href, router.push);
   }, [commentHolds, router]);
   useEffect(() => {
     if (!leaving) return undefined;
@@ -1136,8 +1142,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     if (trailBack?.kind === 'link') stepOnTrail(trailBack.index);
     leave();
     if (trailBack?.kind === 'screen') {
-      leavingRef.current = true;
-      router.push(trailBack.screen);
+      if (!insideBeside()) leavingRef.current = true;
+      openScreen(trailBack.screen, router.push);
     } else if (trailBack) {
       openPlace(trailBack.book, trailBack.place);
     }

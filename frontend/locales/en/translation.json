@@ -542,6 +542,23 @@
     "copyOriginal": "Copy original copy"
   },
   "bible": {
+    "beside": {
+      "finishFirst": "Finish what is open on the page first",
+      "open": "Open the Bible: press, or pull it towards the middle. Along the edge the sticker can be moved",
+      "close": "Close the Bible",
+      "swap": "Swap the Bible and the page",
+      "chooseLayout": "Choose how to split the window",
+      "closeLayouts": "Close the choice",
+      "willClose": "Close",
+      "divider": "Divider: the Bible {{bible}}%, the page {{page}}%. Arrows move it, Enter opens the ready-made splits",
+      "layouts": {
+        "quarter": "The Bible a quarter, the page three quarters",
+        "third": "The Bible a third, the page two thirds",
+        "half": "Half and half",
+        "twoThirds": "The Bible two thirds, the page a third",
+        "threeQuarters": "The Bible three quarters, the page a quarter"
+      }
+    },
     "expandHeader": "Expand reader header",
     "preview": {
       "untitled": "Untitled",

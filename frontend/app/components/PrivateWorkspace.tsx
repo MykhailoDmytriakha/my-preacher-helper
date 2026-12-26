@@ -3,6 +3,9 @@
 import { ReactNode, useRef } from 'react';
 
 import { AnalysisReshapeRecovery } from '@/components/bible/analysis/AnalysisReshapeRecovery';
+import { BesideChrome } from '@/components/bible/beside/BesideChrome';
+import { BibleBeside } from '@/components/bible/beside/BibleBeside';
+import { insideBeside } from '@/components/bible/beside/frame';
 import { SyncNoticeDock } from '@/components/common/SyncNoticeDock';
 import { DeviceStorageNotice } from '@/components/DeviceStorageNotice';
 import { TechnicalDetailsDialog } from '@/components/diagnostics/TechnicalDetailsButton';
@@ -51,7 +54,12 @@ export function PrivateWorkspace({ children }: { children: ReactNode }) {
  * online, while inside the offline shell the router stands at `/~offline` and only the
  * window knows which page was opened.
  */
-export function PrivateChrome({ pathname, search, children }: { pathname: string; search: string; children: ReactNode }) {
+export function PrivateChrome(props: { pathname: string; search: string; children: ReactNode }) {
+  // Drawn first on the client only: a private page waits for its person (`ProtectedRoute`).
+  return insideBeside() ? <BesideChrome {...props} /> : <PageChrome {...props} />;
+}
+
+function PageChrome({ pathname, search, children }: { pathname: string; search: string; children: ReactNode }) {
   const bibleReader = pathname === '/bible' || pathname === '/bible/';
   const isStudyDetail = /^\/studies\/(?!share-links(?:\/|$))[^/]+\/?$/.test(pathname);
   const contentRef = useRef<HTMLElement | null>(null);
@@ -110,6 +118,8 @@ export function PrivateChrome({ pathname, search, children }: { pathname: string
         {children}
       </main>
       <DevQuickNav />
+      {/* Beside every private page but the Bible itself and the screens in front of people. */}
+      <BibleBeside away={bibleReader || quiet} page={pathname} />
     </PageGestures>
   </SeriesMembershipCoverage>;
 }

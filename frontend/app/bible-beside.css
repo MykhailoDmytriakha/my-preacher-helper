@@ -1,0 +1,55 @@
+/* The move of the Bible beside a page: components/bible/beside/besideMove.ts. Everything here is a picture the browser took; the real
+   page already stands in its final layout under it. The parts have names only while they move. */
+[data-beside-move] [data-whole-window] { view-transition-name: beside-bar; }
+[data-beside-move] [data-beside-sheet]:not([data-away]) { view-transition-name: beside-sheet; }
+[data-beside-move] [data-sticker]:not([data-gone]) { view-transition-name: beside-sticker; }
+
+[data-beside-move]::view-transition { pointer-events: none; background: #fff; }
+.dark[data-beside-move]::view-transition { background: rgb(17 24 39); }
+[data-beside-move]::view-transition-group(*) { animation-duration: 260ms; animation-timing-function: cubic-bezier(0.25, 0.8, 0.3, 1); }
+
+/* The page: the new look comes over the old one. What stays in its place does not blink, and there is no white between them. */
+[data-beside-move]::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+[data-beside-move]::view-transition-new(root) { animation: beside-in 110ms ease-out both; mix-blend-mode: normal; }
+
+/* The app's bar does not take part. */
+[data-beside-move]::view-transition-group(beside-bar) { animation: none; }
+[data-beside-move]::view-transition-old(beside-bar) { display: none; }
+[data-beside-move]::view-transition-new(beside-bar) { animation: none; mix-blend-mode: normal; }
+
+/* The Bible: a finished sheet. It is never stretched: its picture keeps its size, held by the divider's edge. */
+[data-beside-move]::view-transition-image-pair(beside-sheet) { overflow: clip; background: #fff; }
+.dark[data-beside-move]::view-transition-image-pair(beside-sheet) { background: rgb(17 24 39); }
+[data-beside-move]::view-transition-old(beside-sheet),
+[data-beside-move]::view-transition-new(beside-sheet) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+  animation: none;
+  mix-blend-mode: normal;
+}
+[data-beside-side="left"]::view-transition-old(beside-sheet),
+[data-beside-side="left"]::view-transition-new(beside-sheet) { object-position: right top; }
+[data-beside-move="swap"]::view-transition-old(beside-sheet) { display: none; }
+[data-beside-move="resize"]::view-transition-old(beside-sheet) { animation: beside-out 110ms linear both; }
+[data-beside-move="resize"]::view-transition-new(beside-sheet) { animation: beside-in 170ms 60ms ease-out both; }
+/* `translate`, not `transform`: the browser places the picture by `transform`. */
+[data-beside-move="open"]::view-transition-group(beside-sheet) { animation: beside-come 260ms cubic-bezier(0.25, 0.8, 0.3, 1) both; }
+[data-beside-move="close"]::view-transition-group(beside-sheet) { animation: beside-go 220ms cubic-bezier(0.5, 0, 0.75, 0.6) both; }
+
+/* The sticker rides on the sheet's edge and melts into it; a ribbon only melts. */
+[data-beside-move]::view-transition-old(beside-sticker),
+[data-beside-move]::view-transition-new(beside-sticker) { animation: none; mix-blend-mode: normal; }
+[data-beside-move="open"]::view-transition-group(beside-sticker) { animation: beside-ride-out 260ms cubic-bezier(0.25, 0.8, 0.3, 1) both; }
+[data-beside-move="close"]::view-transition-group(beside-sticker) { animation: beside-ride-home 220ms cubic-bezier(0.5, 0, 0.75, 0.6) both; }
+[data-beside-move="open"]::view-transition-image-pair(beside-sticker) { animation: beside-out 160ms linear both; }
+[data-beside-move="close"]::view-transition-image-pair(beside-sticker) { animation: beside-in 120ms 100ms linear both; }
+
+@keyframes beside-out { to { opacity: 0; } }
+@keyframes beside-in { from { opacity: 0; } }
+@keyframes beside-come { from { translate: calc(-1 * var(--beside-travel)) 0; } }
+@keyframes beside-go { to { translate: calc(-1 * var(--beside-travel)) 0; } }
+@keyframes beside-ride-out { to { translate: var(--beside-ride, 0) 0; } }
+@keyframes beside-ride-home { from { translate: var(--beside-ride, 0) 0; } }
+[data-beside-move]:has([data-sticker="left"], [data-sticker="right"]) { --beside-ride: var(--beside-travel); }

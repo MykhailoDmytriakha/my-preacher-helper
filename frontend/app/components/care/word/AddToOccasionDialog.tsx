@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 
+import { openScreen } from '@/components/bible/beside/frame';
 import FormDialog from '@/components/ui/FormDialog';
 import { ownPlaceKey, type OwnPlaceRef } from '@/hooks/useOccasionPlaces';
 import { useOccasionSearch, type OccasionTopic } from '@/hooks/useOccasionSearch';
@@ -104,7 +105,7 @@ export function AddToOccasionDialog({ place, locale, onClose, onAdded, returnFoc
       if (kept) void awaitWriteOperation(kept.write, () => undefined).catch((error) => console.warn('The chosen topic was not remembered', error));
     }
     toast.success(t('careWord.door.added', { place: label, topic: name }), {
-      action: { label: t('careWord.door.open'), onClick: () => router.push(`/care/word/${topicId}`) },
+      action: { label: t('careWord.door.open'), onClick: () => openScreen(`/care/word/${topicId}`, router.push) },
     });
     onAdded?.();
     onClose();

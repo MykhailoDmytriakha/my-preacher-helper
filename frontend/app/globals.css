@@ -10,6 +10,9 @@
 /* Plan Markdown Styles */
 @import './markdownStyles.css';
 
+/* The Bible beside a page: its move */
+@import './bible-beside.css';
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
@@ -396,6 +399,46 @@ body:has([aria-modal="true"]:not([data-note-sheet])) [data-note-sheet-scroll] {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+/* THE BIBLE BESIDE A PAGE (components/bible/beside): the page stays where it is in the tree and goes on scrolling the
+   window; only the room at the Bible's side is taken from it (utils/pageWidth.ts). The app's bar spans both halves. What is
+   fixed to the window keeps to the page's half: its windows, its floating buttons; a thing placed by hand (`left` in its own
+   style) is already counted from where it belongs. */
+[data-page-under] #app-shell > [data-page-gesture] {
+  padding-left: var(--page-left);
+  padding-right: var(--page-right);
+}
+[data-page-under] #app-shell > [data-page-gesture] > [data-whole-window] {
+  margin-left: calc(-1 * var(--page-left));
+  margin-right: calc(-1 * var(--page-right));
+}
+[data-page-under] .fixed:not([style*="left"], [data-whole-window] *) {
+  margin-left: var(--page-left);
+  margin-right: var(--page-right);
+}
+/* Centred by hand: the middle of the page's half. */
+[data-page-under] .fixed.left-1\/2:not([style*="left"], [data-whole-window] *) {
+  margin-left: calc((var(--page-left) - var(--page-right)) / 2);
+  margin-right: 0;
+}
+[data-page-under] .fixed.w-screen:not([data-whole-window] *) {
+  width: auto;
+}
+/* A window of the page covers its own half; the bar over both must not lead away from under it, so its other part is
+   covered too. The Bible stays open to reading. */
+[data-page-under]:has([aria-modal="true"]:not(.absolute, [data-whole-window] *)) [data-whole-window] {
+  pointer-events: none;
+}
+[data-page-under]:has([aria-modal="true"]:not(.absolute, [data-whole-window] *)) [data-whole-window]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, rgb(0 0 0 / 0.5) var(--page-left), transparent var(--page-left) calc(100% - var(--page-right)), rgb(0 0 0 / 0.5) calc(100% - var(--page-right)));
+}
+/* The wheel at the end of the Bible's text must not go on with the page beside it. */
+[data-inside-beside] {
+  overscroll-behavior: contain;
 }
 
 /* Fixed page chrome travels with the page under a swipe back (PageGestures). Only while a gesture

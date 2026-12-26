@@ -83,6 +83,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - слово на случай — finding a topic by the pastor's own words → `utils/wordForOccasionSearch.ts` · search-the-word-for-the-occasion
 
 ## Map: the Bible reader and the analysis
+- Библия рядом со страницей, ширина страницы, а не окна — what stands beside a page and how wide the page is → `components/bible/beside/BibleBeside.tsx`, `utils/pageWidth.ts` · put-something-beside-a-page
 
 - поиск, формы слова — word forms of Russian and Ukrainian → `utils/bibleSearch/wordFormLexicon.ts` · search-the-bible
 - поиск, однокоренные — words of one family («ревность» finds «возревновал») → `utils/bibleSearch/wordFamilies.ts` · search-the-bible

@@ -2,6 +2,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Roboto_Mono } from "next/font/google";
 
+import { BESIDE_FRAME_SCRIPT } from "./components/bible/beside/frame";
 import { ApplicationDiagnosticsRecorder } from "./components/diagnostics/DiagnosticsRecorder";
 import { LocalizedToaster } from "./components/LocalizedToaster";
 import { OfflineBanner } from "./components/OfflineBanner";
@@ -58,6 +59,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: BESIDE_FRAME_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: STARTUP_SCRIPT_RECOVERY }} />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {process.env.NEXT_PUBLIC_APP_WORKER_ENABLED === "true" ? (

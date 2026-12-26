@@ -1,0 +1,470 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+
+import { besideChoice, resetBesideForTests } from '@/components/bible/beside/besideStore';
+import { BibleBeside } from '@/components/bible/beside/BibleBeside';
+import { FADES_AFTER } from '@/components/bible/beside/BibleSticker';
+import { BESIDE_FRAME } from '@/components/bible/beside/frame';
+import { pageWidth } from '@/utils/pageWidth';
+
+const mockPush = jest.fn();
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('@locales/useTranslation', () => ({ useTranslation: () => ({ t: (key: string) => key, language: 'en' }) }));
+
+const WIDTH = 1008; // 1000 px without the divider
+const HEIGHT = 800;
+let width = WIDTH;
+
+const area = () => document.querySelector('[data-bible-beside]') as HTMLElement;
+const sticker = () => document.querySelector('[data-sticker]') as HTMLElement;
+const divider = () => screen.getByRole('button', { name: 'bible.beside.divider' });
+const frame = () => document.querySelector('iframe') as HTMLIFrameElement;
+const kept = () => JSON.parse(window.localStorage.getItem('bible:beside') ?? '{}') as Record<string, unknown>;
+
+/** jsdom has no PointerEvent: a mouse event with the pointer's fields. */
+function pointer(target: Element | Window, type: string, x: number, y: number, pointerType = 'mouse') {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: pointerType } });
+  fireEvent(target, event);
+}
+function drag(target: Element, from: [number, number], ...points: [number, number][]) {
+  pointer(target, 'pointerdown', ...from);
+  for (const point of points) pointer(window, 'pointermove', ...point);
+  last = points[points.length - 1] ?? from;
+}
+/** Let go where the pointer last was. */
+const drop = () => pointer(window, 'pointerup', ...last);
+let last: [number, number] = [0, 0];
+/** A press of the mouse, whole: down, up, click. */
+function press(target: Element) {
+  pointer(target, 'pointerdown', 0, 0);
+  last = [0, 0];
+  drop();
+  fireEvent.click(target, { detail: 1 });
+}
+const say = (word: object) => act(() => {
+  window.dispatchEvent(new MessageEvent('message', { data: { from: BESIDE_FRAME, ...word }, origin: window.location.origin, source: frame().contentWindow }));
+});
+
+const mounts = jest.fn();
+function Page() {
+  const [text, setText] = useState('');
+  useEffect(() => { mounts(); }, []);
+  return <textarea aria-label="typed" value={text} onChange={(event) => setText(event.target.value)} />;
+}
+const screenOf = (away = false, page = '/sermons/1') => <div><nav data-whole-window="" /><Page /><BibleBeside away={away} page={page} /></div>;
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  resetBesideForTests();
+  mockPush.mockReset();
+  mounts.mockReset();
+  width = WIDTH;
+  jest.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(() => width);
+  Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => width });
+  jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+    const box = this.hasAttribute('data-bible-beside') ? { left: 0, top: 0, width, height: HEIGHT } : { left: 0, top: 0, width: 0, height: 0 };
+    return { ...box, x: 0, y: 0, right: box.width, bottom: box.height, toJSON: () => box } as DOMRect;
+  });
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+describe('the sticker', () => {
+  it('opens the Bible beside the page at half of the window, and the page gets the rest', () => {
+    render(screenOf());
+    expect(frame()).toBeNull();
+    press(sticker());
+    expect(area()).toHaveAttribute('data-bible-beside', 'open');
+    expect(frame()).toHaveAttribute('name', BESIDE_FRAME);
+    expect(pageWidth()).toBe(500);
+  });
+
+  it('pulled towards the middle brings the Bible out; let go too early, it stays closed', () => {
+    render(screenOf());
+    drag(sticker(), [1000, 400], [900, 402]);
+    expect(screen.getByText('bible.beside.willClose')).toBeInTheDocument();
+    drop();
+    expect(area()).toHaveAttribute('data-bible-beside', 'closed');
+    drag(sticker(), [1000, 400], [900, 402], [600, 402]);
+    drop();
+    expect(area()).toHaveAttribute('data-bible-beside', 'open');
+    expect(kept().ratio).toBeCloseTo(0.4);
+  });
+
+  it('a press whose moves went to the page’s scroll bar drags nothing', () => {
+    render(screenOf());
+    drag(sticker(), [1000, 400]);
+    last = [600, 402];
+    drop();
+    expect(area()).toHaveAttribute('data-bible-beside', 'closed');
+  });
+
+  it('pulled along its edge is carried, turns into a ribbon at the top and does not open', () => {
+    render(screenOf());
+    drag(sticker(), [1000, 400], [1000, 300], [300, 40]);
+    drop();
+    fireEvent.click(sticker(), { detail: 1 });
+    expect(sticker()).toHaveAttribute('data-sticker', 'top');
+    expect(within(sticker()).queryByText('bible.title')).toBeNull();
+    expect(area()).toHaveAttribute('data-bible-beside', 'closed');
+    expect(kept()).toMatchObject({ edge: 'top', side: 'left' });
+    press(sticker());
+    expect(area()).toHaveAttribute('data-bible-beside', 'open');
+    expect(document.documentElement.style.getPropertyValue('--page-left')).toBe('508px');
+  });
+});
+
+describe('the sticker nobody needs', () => {
+  const faded = () => sticker().hasAttribute('data-faded');
+  const wait = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+
+  it('fades after a while, and comes back as the pointer nears it or its edge of the window', () => {
+    render(screenOf());
+    expect(faded()).toBe(false);
+    wait(FADES_AFTER);
+    expect(faded()).toBe(true);
+    act(() => pointer(window, 'pointermove', 500, 400));
+    expect(faded()).toBe(true);
+    act(() => pointer(window, 'pointermove', 920, 400));
+    expect(faded()).toBe(false);
+    wait(FADES_AFTER);
+    act(() => pointer(window, 'pointermove', 990, 40));
+    expect(faded()).toBe(false);
+  });
+
+  it('is shown anew on every page, for the keyboard and for a finger', () => {
+    const { rerender } = render(screenOf());
+    wait(FADES_AFTER);
+    rerender(screenOf(false, '/series/2'));
+    expect(faded()).toBe(false);
+    wait(FADES_AFTER);
+    act(() => sticker().focus());
+    expect(faded()).toBe(false);
+    wait(FADES_AFTER);
+    act(() => pointer(window, 'pointerdown', 1000, 400, 'touch'));
+    expect(faded()).toBe(false);
+  });
+
+  it('opens the Bible while faded as well', () => {
+    render(screenOf());
+    wait(FADES_AFTER);
+    press(sticker());
+    expect(area()).toHaveAttribute('data-bible-beside', 'open');
+  });
+
+  it('is a thin edge where the page has no room: presses go through it, and it grows for a pointer that stays', () => {
+    render(screenOf());
+    const button = document.body.appendChild(document.createElement('button'));
+    button.getBoundingClientRect = () => ({ left: 900, right: 1008, top: 0, bottom: 800, width: 108, height: 800 }) as DOMRect;
+    document.elementsFromPoint = () => [button];
+    try {
+      wait(2000);
+      expect(sticker()).toHaveAttribute('data-thin');
+      act(() => pointer(window, 'pointermove', 1005, 400));
+      wait(100);
+      act(() => pointer(window, 'pointermove', 960, 400));
+      wait(1000);
+      expect(sticker()).toHaveAttribute('data-thin');
+      act(() => pointer(window, 'pointermove', 1005, 400));
+      wait(160);
+      expect(sticker()).not.toHaveAttribute('data-thin');
+      act(() => pointer(window, 'pointermove', 900, 400));
+      expect(sticker()).toHaveAttribute('data-thin');
+    } finally {
+      button.remove();
+      delete (document as unknown as Record<string, unknown>).elementsFromPoint;
+    }
+  });
+
+  it('does not load the Bible until it is opened', () => {
+    render(screenOf());
+    fireEvent.pointerEnter(sticker());
+    act(() => sticker().focus());
+    expect(frame()).toBeNull();
+  });
+});
+
+describe('the divider', () => {
+  const opened = () => {
+    render(screenOf());
+    press(sticker());
+  };
+
+  it('is dragged, says both shares, and holds at a ready layout', () => {
+    opened();
+    drag(divider(), [500, 300], [560, 300], [670, 300]);
+    expect(screen.getByText('33 %')).toBeInTheDocument();
+    expect(screen.getByText('67 %')).toBeInTheDocument();
+    drop();
+    expect(kept().ratio).toBeCloseTo(1 / 3);
+  });
+
+  it('dragged under 13 % closes the Bible, and it opens next time at the width it had', () => {
+    opened();
+    drag(divider(), [500, 300], [600, 300], [900, 300]);
+    drop();
+    expect(area()).toHaveAttribute('data-bible-beside', 'closed');
+    expect(pageWidth()).toBe(WIDTH);
+    press(sticker());
+    expect(pageWidth()).toBe(500);
+  });
+
+  it('a drag the system took away leaves the width as it was', () => {
+    opened();
+    drag(divider(), [500, 300], [560, 300], [800, 300]);
+    pointer(window, 'pointercancel', 0, 0);
+    expect(area()).toHaveAttribute('data-bible-beside', 'open');
+    expect(pageWidth()).toBe(500);
+  });
+
+  it('shows its two buttons under the pointer and puts them away by itself', () => {
+    opened();
+    const swap = screen.getByRole('button', { name: 'bible.beside.swap' });
+    const awake = () => swap.hasAttribute('data-awake');
+    fireEvent.pointerEnter(divider());
+    expect(awake()).toBe(true);
+    act(() => { jest.advanceTimersByTime(2499); });
+    expect(awake()).toBe(true);
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(awake()).toBe(false);
+    fireEvent.pointerEnter(divider());
+    fireEvent.pointerLeave(divider());
+    fireEvent.pointerEnter(swap);
+    act(() => { jest.advanceTimersByTime(60_000); });
+    expect(awake()).toBe(true);
+    fireEvent.pointerLeave(swap);
+    act(() => { jest.advanceTimersByTime(900); });
+    expect(awake()).toBe(false);
+  });
+
+  it('swaps the sides with the width kept, and the sticker then stands where the Bible was', () => {
+    opened();
+    fireEvent.click(screen.getByRole('button', { name: 'bible.beside.swap' }));
+    expect(document.documentElement.style.getPropertyValue('--page-left')).toBe('508px');
+    expect(document.documentElement.style.getPropertyValue('--page-right')).toBe('0px');
+    say({ ask: 'close' });
+    expect(sticker()).toHaveAttribute('data-sticker', 'left');
+  });
+
+  it('opens five layouts by the right button, by Enter and by a finger held on it; Escape closes them', () => {
+    opened();
+    const pictures = () => screen.queryByRole('group', { name: 'bible.beside.chooseLayout' });
+    fireEvent.contextMenu(divider());
+    expect(within(pictures() as HTMLElement).getAllByRole('button')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'bible.beside.layouts.half' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(pictures()).toBeNull();
+    press(divider());
+    expect(pictures()).toBeNull();
+    fireEvent.click(divider(), { detail: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'bible.beside.layouts.threeQuarters' }));
+    expect(pictures()).toBeNull();
+    expect(pageWidth()).toBe(250);
+    pointer(divider(), 'pointerdown', 250, 300, 'touch');
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(pictures()).not.toBeNull();
+  });
+
+  it('is moved by the arrows', () => {
+    opened();
+    fireEvent.keyDown(divider(), { key: 'ArrowRight' });
+    expect(pageWidth()).toBe(520);
+  });
+});
+
+describe('one move', () => {
+  const root = document.documentElement;
+  const moves: { change: () => void; finish: () => void }[] = [];
+  const started = jest.fn();
+  beforeEach(() => {
+    moves.length = 0;
+    started.mockReset();
+    Object.assign(document, { startViewTransition: (change: () => void) => {
+      let finish = () => {};
+      const finished = new Promise<void>((resolve) => { finish = resolve; });
+      moves.push({ change, finish });
+      started(root.getAttribute('data-beside-move'), root.style.getPropertyValue('--beside-travel'));
+      return { ready: Promise.reject(new Error('skipped')), finished, updateCallbackDone: Promise.resolve() };
+    } });
+  });
+  afterEach(() => { delete (document as unknown as Record<string, unknown>).startViewTransition; });
+  const change = (at: number) => act(() => moves[at].change());
+
+  it('opens in one change, marked for the time of the move only', async () => {
+    render(screenOf());
+    press(sticker());
+    expect(started).toHaveBeenLastCalledWith('open', '-508px');
+    expect(pageWidth()).toBe(WIDTH);
+    change(0);
+    expect(pageWidth()).toBe(500);
+    await act(async () => { moves[0].finish(); });
+    expect(root.hasAttribute('data-beside-move')).toBe(false);
+  });
+
+  it('a move cut short by another leaves the marks to it', async () => {
+    render(screenOf());
+    press(sticker());
+    change(0);
+    fireEvent.click(screen.getByRole('button', { name: 'bible.beside.swap' }));
+    await act(async () => { moves[0].finish(); });
+    expect(root.getAttribute('data-beside-move')).toBe('swap');
+    change(1);
+    await act(async () => { moves[1].finish(); });
+    expect(root.hasAttribute('data-beside-move')).toBe(false);
+  });
+
+  it('let go to close, the Bible stands where it was dropped until the move takes it', () => {
+    render(screenOf());
+    press(sticker());
+    change(0);
+    drag(divider(), [500, 300], [600, 300], [900, 300]);
+    drop();
+    expect(started).toHaveBeenLastCalledWith('close', '-108px');
+    expect(pageWidth()).toBe(900);
+    change(1);
+    expect(pageWidth()).toBe(WIDTH);
+  });
+
+  it('a drag itself is not a move', () => {
+    render(screenOf());
+    press(sticker());
+    change(0);
+    drag(divider(), [500, 300], [560, 300], [600, 300]);
+    drop();
+    expect(moves).toHaveLength(1);
+    expect(pageWidth()).toBe(600);
+  });
+});
+
+describe('the page beside it', () => {
+  it('does not take a press on the sticker or the divider for one outside its form, nor lose the cursor', () => {
+    render(screenOf());
+    const outside = jest.fn();
+    document.addEventListener('mousedown', outside);
+    for (const target of [sticker, divider]) {
+      const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+      fireEvent(target(), down);
+      // Prevented, it moves no focus and starts no selection.
+      expect(down.defaultPrevented).toBe(true);
+      if (target === sticker) press(sticker());
+    }
+    document.removeEventListener('mousedown', outside);
+    expect(outside).not.toHaveBeenCalled();
+    const field = screen.getByLabelText('typed');
+    field.focus();
+    fireEvent.contextMenu(divider());
+    expect(field).toHaveFocus();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByRole('group')).toBeNull();
+    fireEvent.click(divider(), { detail: 0 });
+    expect(screen.getByRole('button', { name: 'bible.beside.layouts.half' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(divider()).toHaveFocus();
+  });
+
+  it('is never mounted again: what was typed and the field itself stay through every change', () => {
+    const { rerender } = render(screenOf());
+    const field = screen.getByLabelText('typed');
+    fireEvent.change(field, { target: { value: 'not saved' } });
+    press(sticker());
+    drag(divider(), [500, 300], [560, 300], [700, 300]);
+    drop();
+    fireEvent.click(screen.getByRole('button', { name: 'bible.beside.swap' }));
+    fireEvent.contextMenu(divider());
+    fireEvent.click(screen.getByRole('button', { name: 'bible.beside.layouts.quarter' }));
+    say({ ask: 'close' });
+    rerender(screenOf(true));
+    rerender(screenOf());
+    expect(screen.getByLabelText('typed')).toBe(field);
+    expect(field).toHaveValue('not saved');
+    expect(mounts).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the keyboard from the Bible for the layouts, or Escape would stay in the frame', () => {
+    render(screenOf());
+    press(sticker());
+    frame().tabIndex = 0;
+    frame().focus();
+    fireEvent.contextMenu(divider());
+    expect(screen.getByRole('button', { name: 'bible.beside.layouts.half' })).toHaveFocus();
+  });
+
+  it('has the whole window while the Bible is away, and the same Bible when it returns', () => {
+    const { rerender } = render(screenOf());
+    press(sticker());
+    const bible = frame();
+    rerender(screenOf(true));
+    expect(area()).not.toBeVisible();
+    expect(pageWidth()).toBe(WIDTH);
+    rerender(screenOf());
+    expect(pageWidth()).toBe(500);
+    expect(frame()).toBe(bible);
+  });
+
+  it('has no sticker on a narrow window, nor any work for one', () => {
+    width = 899;
+    render(screenOf());
+    expect(area()).not.toBeVisible();
+    expect(sticker()).toBeNull();
+  });
+
+  it('stands under the bar the shell drew after a sermon was preached without one', () => {
+    const withBar = (bar: boolean, away: boolean, page: string) => <div>{bar ? <nav data-whole-window="" /> : null}<BibleBeside away={away} page={page} /></div>;
+    const { rerender } = render(withBar(false, true, '/sermons/1/plan'));
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+      return { left: 0, top: 0, width: WIDTH, height: 65, right: WIDTH, bottom: this.hasAttribute('data-whole-window') ? 65 : HEIGHT } as DOMRect;
+    });
+    rerender(withBar(true, false, '/sermons/1'));
+    expect(area().style.top).toBe('65px');
+  });
+
+  it('finds the side, the width and the open Bible after a reload', () => {
+    const { unmount } = render(screenOf());
+    press(sticker());
+    fireEvent.click(screen.getByRole('button', { name: 'bible.beside.swap' }));
+    fireEvent.keyDown(divider(), { key: 'ArrowRight' });
+    unmount();
+    resetBesideForTests();
+    render(screenOf());
+    expect(area()).toHaveAttribute('data-bible-beside', 'open');
+    expect(besideChoice.read()).toMatchObject({ side: 'left', ratio: 0.52 });
+    expect(pageWidth()).toBe(480);
+  });
+
+  it('is not taken from under a window open in it: the link gets a tab of its own', () => {
+    render(screenOf());
+    press(sticker());
+    const layer = document.body.appendChild(document.createElement('div'));
+    layer.setAttribute('aria-modal', 'true');
+    layer.setAttribute('role', 'dialog');
+    const opened = jest.spyOn(window, 'open').mockReturnValue({} as Window);
+    say({ ask: 'open', href: '/settings/bible' });
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(opened).toHaveBeenCalledWith('/settings/bible', '_blank');
+    layer.remove();
+  });
+
+  it('keeps the sticker under a bar that a notice pushed down', async () => {
+    let bar = 65;
+    render(<div id="app-shell">{screenOf()}</div>);
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+      return { left: 0, top: 0, width: WIDTH, height: HEIGHT, right: WIDTH, bottom: this.hasAttribute('data-whole-window') ? bar : HEIGHT } as DOMRect;
+    });
+    bar = 101;
+    await act(async () => { document.getElementById('app-shell')?.prepend(document.createElement('div')); });
+    expect(area().style.top).toBe('101px');
+  });
+
+  it('goes where a link of the Bible leads', () => {
+    render(screenOf());
+    press(sticker());
+    say({ ask: 'open', href: '/sermons/7' });
+    expect(mockPush).toHaveBeenCalledWith('/sermons/7');
+    expect(area()).toHaveAttribute('data-bible-beside', 'open');
+  });
+});

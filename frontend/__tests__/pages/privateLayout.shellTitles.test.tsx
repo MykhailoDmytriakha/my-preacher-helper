@@ -6,6 +6,7 @@ import { usePublishShellTitle, useShellTitle } from '@/components/navigation/she
 
 // BUG-20261004-breadcrumb-keeps-old-sermon-title: the breadcrumbs and the page live in this layout, and
 // the page's title reaches the trail only if the layout puts both inside one title channel.
+jest.mock('@/components/bible/beside/BibleBeside', () => ({ BibleBeside: () => null }));
 jest.mock('next/navigation', () => ({
   usePathname: () => '/sermons/sermon-1',
   useSearchParams: () => new URLSearchParams(''),
