@@ -45,7 +45,7 @@ import { arriveOnTrail, changeTranslationOnTrail, headedOnTrail, headOnTrail, le
 import { ReaderCommentDialog, useCommentDoors, useCommentHoldsReader, useCommentLimit, useReaderCommenting, useWriteOnVerses } from './ReaderCommentDialog';
 import { arrivalTarget, useChosenVerseInSight, usePreviewInSight, useRevealWritten } from './readerSight';
 import { carriedOn, echoedPosition, GLIDE_MS, readingSurface, SCROLL_ECHO_MS } from './readingSurface';
-import { openedAlone } from './search/foundInBible';
+import { foundKey, openedAlone } from './search/foundInBible';
 import { useFoundInReader } from './search/useFoundInReader';
 import { useBookCrossRefs } from './useBookCrossRefs';
 import { useBookOpening, type BookOpeningStatus } from './useBookOpening';
@@ -1043,7 +1043,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   }, [arrive, jumpTo]);
   // The book's line and the phone's header: a verse of a search opened alone there puts away a search kept beside the text.
   const openFromLine = useCallback((chosenBook: string, place: BibleSearchPlace, fromSearch?: { line: string; asWords: boolean }) => {
-    openedAlone(bible, fromSearch);
+    openedAlone(bible, fromSearch, foundKey(chosenBook, place.chapter, place.verse));
     openPlace(chosenBook, place);
   }, [bible, openPlace]);
   const trail = useReaderTrail({ bible, locale, wide, here: { book: bookId, chapter: currentChapter, verse: currentVerse, bible },

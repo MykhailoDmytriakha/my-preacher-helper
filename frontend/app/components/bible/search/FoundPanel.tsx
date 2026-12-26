@@ -19,9 +19,9 @@ import type { AppLocale } from '@/utils/appLocale';
  * THE FOUND VERSES BESIDE THE TEXT (`foundInBible.ts`; the owner's choice 30.10): in the trail's place, a column of the
  * verses a search found — the line and «7 из 9» on top, «К поиску» back to the same search window, then each verse with
  * its found words underlined. Exactly what was searched and seen in the window, no places to search wider (the owner,
- * 30.10: «мы видим то, по чём искали»). The verse the reading stands at is said by «7 из 9» and framed in the text; the
- * list itself lights none and stays where the person scrolled it, as the trail does (the owner, 30.10). A press puts the text on that verse; reading on, the verse
- * the reading stands at is framed here as in the text. The words stay underlined only here: over the text a found
+ * 30.10: «мы видим то, по чём искали»). The verse the reading stands at is said by «7 из 9»; the list stays where the person
+ * scrolled it, as the trail does (the owner, 30.10). A press puts the text on that verse and frames it here in amber: the
+ * frame stays while he reads around it, until he chooses another (the owner, 2026-12-26; `useChosenFound`). The words stay underlined only here: over the text a found
  * verse is a frame alone, so the person's marker and pencil show as they are (the owner, 30.10). A word on every
  * page («Господь» finds near seven thousand verses) draws a hundred at a time, as the search window shows them — the
  * hundred around the verse read (`drawnAround`), «Показать … выше» over them and «Показать ещё» under them (Codex
@@ -49,12 +49,14 @@ const FOUND_LOOKS: Record<FoundLook, string> = {
  */
 export type FoundOfWords = { chips: ReactNode; lead: (still: boolean) => ReactNode; by: FoundOrder; onOrder: (by: FoundOrder) => void; of: string };
 
-export function FoundPanel({ line, title = line, words, found, atKey, arrived = null, locale, look = 'column', keepAs, titleId: givenTitleId, onGo, onBack, onClose }: {
+export function FoundPanel({ line, title = line, words, found, atKey, chosenKey = null, arrived = null, locale, look = 'column', keepAs, titleId: givenTitleId, onGo, onBack, onClose }: {
   line: string;
   /** The search as its words are printed. */
   title?: string;
   words?: FoundOfWords;
   found: FoundVerses; atKey: string | null;
+  /** The verse the person chose, framed until he chooses another. */
+  chosenKey?: string | null;
   /** The found verse of the place last arrived at, and that arrival (`arrival` in the reader): each arrival is its own. */
   arrived?: { key: string; of: object } | null;
   locale: AppLocale;
@@ -215,7 +217,7 @@ export function FoundPanel({ line, title = line, words, found, atKey, arrived = 
           </li>
         ) : null}
         {drawn.map((verse) => (
-          <FoundRow key={verse.key} verse={verse} here={verse.key === atKey} locale={locale} piecesOf={piecesOf} onGo={go} />
+          <FoundRow key={verse.key} verse={verse} here={verse.key === atKey} chosen={verse.key === chosenKey} locale={locale} piecesOf={piecesOf} onGo={go} />
         ))}
         {more > 0 ? (
           <li>
@@ -247,17 +249,24 @@ function bringIntoSight(list: HTMLElement, row: HTMLElement, pressed: boolean): 
 
 const MORE_CLASS = 'w-full rounded-xl px-2.5 py-2 text-left text-[13px] font-semibold text-indigo-700 transition hover:bg-indigo-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:bg-indigo-100 dark:text-indigo-300 dark:hover:bg-indigo-950/40 dark:active:bg-indigo-950/70';
 
-/** One found verse; drawn again only when it becomes or stops being the one the reading stands at. */
-const FoundRow = memo(function FoundRow({ verse, here, locale, piecesOf, onGo }: {
-  verse: FoundVerse; here: boolean; locale: AppLocale;
+// The frame is inside the row, so rows next to each other never overlap; its own light and focus are amber too: the blue of a
+// row pointed at over the frame would take the mark for a passing one.
+const ROW_LOOK = {
+  chosen: 'bg-amber-50 text-gray-900 ring-2 ring-inset ring-amber-500 hover:bg-amber-100 focus-visible:bg-amber-100 active:bg-amber-100 dark:bg-amber-500/10 dark:text-white dark:ring-amber-400 dark:hover:bg-amber-500/20 dark:focus-visible:bg-amber-500/20 dark:active:bg-amber-500/20',
+  other: 'text-gray-700 hover:bg-indigo-50 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-indigo-500 active:bg-indigo-100 dark:text-gray-200 dark:hover:bg-indigo-950/40 dark:hover:text-white dark:active:bg-indigo-950/70',
+};
+
+/** One found verse; drawn again only when it becomes or stops being the one the reading stands at, or the one chosen. */
+const FoundRow = memo(function FoundRow({ verse, here, chosen, locale, piecesOf, onGo }: {
+  verse: FoundVerse; here: boolean; chosen: boolean; locale: AppLocale;
   piecesOf: FoundVerses['piecesOf']; onGo: (verse: FoundVerse) => void;
 }) {
   return (
     <li>
-      <button type="button" data-found-row={verse.key} {...(here ? { 'aria-current': 'location' as const } : {})} onClick={() => onGo(verse)}
+      <button type="button" data-found-row={verse.key} {...(here ? { 'aria-current': 'location' as const } : {})} data-found-chosen={chosen ? '' : undefined} onClick={() => onGo(verse)}
         // Lit under the pointer as the trail's places are: a press is clearly going to this verse (the owner, 30.10).
-        className="group w-full rounded-xl px-2.5 py-2 text-left text-[13px] leading-snug text-gray-700 transition hover:bg-indigo-50 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:bg-indigo-100 dark:text-gray-200 dark:hover:bg-indigo-950/40 dark:hover:text-white dark:active:bg-indigo-950/70">
-        <span className="mr-1 font-semibold text-gray-900 group-hover:text-indigo-700 dark:text-white dark:group-hover:text-indigo-300">{verseRef(verse.bookId, verse.chapter, verse.verse, locale)}</span>
+        className={`group w-full rounded-xl px-2.5 py-2 text-left text-[13px] leading-snug transition focus:outline-none ${chosen ? ROW_LOOK.chosen : ROW_LOOK.other}`}>
+        <span className={`mr-1 font-semibold text-gray-900 dark:text-white ${chosen ? '' : 'group-hover:text-indigo-700 dark:group-hover:text-indigo-300'}`}>{verseRef(verse.bookId, verse.chapter, verse.verse, locale)}</span>
         {piecesOf(verse.text).map((piece, index) => (piece.lit
           ? <span key={index} className={`font-semibold underline decoration-2 underline-offset-[3px] ${foundWordTone(piece.word ?? 0).line} ${piece.close ? 'decoration-dashed' : ''}`}>{piece.text}</span>
           : <span key={index}>{piece.text}</span>))}

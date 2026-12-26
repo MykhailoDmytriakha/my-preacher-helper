@@ -290,4 +290,34 @@ describe('the found verses beside the text, as a person presses them', () => {
     glide(5 * ROW);
     expect(standsAt()).toBe(INSET - 5 * ROW);
   }, 30000);
+
+  // The owner, 2026-12-26: «я скроллю вверх-вниз, контекст смотрю, и потом понимаю, я искал 14:10» — the marks followed the reading.
+  it('the verse chosen stays framed in the list and filled in the text while the person reads around it, until another is chosen', async () => {
+    await openFound();
+    const chosen = () => Array.from(document.querySelectorAll<HTMLElement>('[data-found-chosen]')).map((one) => one.dataset.foundRow);
+    const filled = () => Array.from(document.querySelectorAll<HTMLElement>('[data-found="at"]')).map((one) => `Ruth ${one.dataset.verse}`);
+    const [first, second, third] = keys().filter((key) => key.startsWith('Ruth '));
+    expect([chosen(), filled()]).toEqual([[], []]);
+
+    fireEvent.click(row(second));
+    expect([chosen(), filled()]).toEqual([[second], [second]]);
+    expect(row(second).className).toMatch(/ring-amber-500/);
+    act(() => { pane().dispatchEvent(new Event('touchstart')); });
+    glide(40 * ROW);
+    await waitFor(() => expect(current()).not.toBe(second));
+    expect([chosen(), filled()]).toEqual([[second], [second]]);
+    glide(-60 * ROW);
+    await waitFor(() => expect(current()).toBe(first));
+    expect([chosen(), filled()]).toEqual([[second], [second]]);
+
+    fireEvent.click(row(third));
+    expect([chosen(), filled()]).toEqual([[third], [third]]);
+
+    // In another book too: the row pressed is framed at once, and Ruth's verse no more.
+    const other = keys().find((key) => !key.startsWith('Ruth ')) as string;
+    fireEvent.click(row(other));
+    await waitFor(() => expect(current()).toBe(other), { timeout: 15000 });
+    expect(chosen()).toEqual([other]);
+    expect(document.querySelector<HTMLElement>('[data-found="at"]')?.dataset.verse).toBe(other.split(' ').pop());
+  }, 30000);
 });

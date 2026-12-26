@@ -54,15 +54,32 @@ export type FoundListPlace = {
 export const LIST_TOP_PX = 24;
 
 let shown: FoundSearch | null = null;
+/**
+ * THE FOUND VERSE THE PERSON CHOSE (the owner, 2026-12-26): opened from the search, pressed in the list or stepped to with
+ * ‹ ›. It stays marked — framed in the list, its number filled in the text — while he reads up and down around it and in
+ * other books, until he chooses another; reading never moves it. Kept with the search, as the list's place is.
+ */
+let chosen: string | null = null;
 let listPlace: FoundListPlace | null = null;
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((listener) => listener());
 
-/** The search whose verses the reader shows beside the text. */
-export function showFound(search: FoundSearch): void {
+/**
+ * The search whose verses the reader shows beside the text, and the verse of it chosen (`foundKey`); of words taken from a
+ * verse, that verse unless another is named.
+ */
+export function showFound(search: FoundSearch, verse: string | null = null): void {
   // Words of a verse asked for, though the same ones again: their list is read from its first verse.
   if (search.words) listPlace = null;
   shown = search;
+  chosen = verse ?? search.words?.offered.find((word) => word.term === search.words?.terms[0])?.verse ?? null;
+  tell();
+}
+
+/** Another found verse chosen: the marks go to it. */
+export function chooseFound(verse: string): void {
+  if (!shown || chosen === verse) return;
+  chosen = verse;
   tell();
 }
 
@@ -88,6 +105,7 @@ export function takeListAsked(): boolean {
 export function closeFound(): void {
   if (!shown) return;
   shown = null;
+  chosen = null;
   listPlace = null;
   tell();
 }
@@ -122,22 +140,30 @@ export function foundListPlace(of: string | undefined): FoundListPlace | null {
 /**
  * A verse opened alone from a line (`fromSearch` — the search it was found by): a verse of ANOTHER search puts away
  * the search kept beside the text, so its verses never stand beside a later search's verse (Codex review, 30.10); a
- * verse of the same search — in the same Bible, back through Back to search or from the history — keeps them. A place typed keeps them. The
+ * verse of the same search — in the same Bible, back through Back to search or from the history — keeps them, and is the one
+ * chosen now (`verse`, by `foundKey`). A place typed keeps them. The
  * lines that choose a place for something (a comment moved) do not call this: choosing is not reading.
  */
-export function openedAlone(bible: BibleId, fromSearch: { line: string; asWords: boolean } | undefined): void {
+export function openedAlone(bible: BibleId, fromSearch: { line: string; asWords: boolean } | undefined, verse: string): void {
   if (!fromSearch || !shown) return;
   // Words taken from a verse are another search than a line of the same letters: their list is made and ordered by its own rule.
-  if (!shown.words && shown.bible === bible && lineKey(shown.line) === lineKey(fromSearch.line) && shown.asWords === fromSearch.asWords) return;
+  if (!shown.words && shown.bible === bible && lineKey(shown.line) === lineKey(fromSearch.line) && shown.asWords === fromSearch.asWords) {
+    chooseFound(verse);
+    return;
+  }
   closeFound();
 }
 
+const listen = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+const nothing = () => null;
+
 export function useFoundSearch(): FoundSearch | null {
-  return useSyncExternalStore(
-    (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    () => shown,
-    () => null,
-  );
+  return useSyncExternalStore(listen, () => shown, nothing);
+}
+
+/** The found verse chosen last, «John 14:9»; null — none yet. */
+export function useChosenFound(): string | null {
+  return useSyncExternalStore(listen, () => chosen, nothing);
 }
 
 /** The place a key names, «1 Corinthians 16:12». */

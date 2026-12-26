@@ -12,7 +12,7 @@ import { useFollowAfterClose } from '../useFollowAfterClose';
 import { useVerseWordSenses } from '../wordPick/useVerseWordSenses';
 
 import { FoundBar } from './FoundBar';
-import { askForList, closeFound, foundAt, foundListKey, foundSteps, type FoundVerse, type FoundByThought, type FoundWordsSearch, heldOrder, listSteps, showFound, shownFor, takeListAsked, useFoundSearch } from './foundInBible';
+import { askForList, chooseFound, closeFound, foundAt, foundKey, foundListKey, foundSteps, type FoundVerse, type FoundByThought, type FoundWordsSearch, heldOrder, listSteps, showFound, shownFor, takeListAsked, useChosenFound, useFoundSearch } from './foundInBible';
 import { foundOrder } from './foundOrder';
 import { FoundPanel, type FoundOfWords } from './FoundPanel';
 import { FoundWordChips, FoundWordsLead } from './FoundWords';
@@ -38,7 +38,7 @@ const AIM_MS = 1500;
 
 /**
  * THE FOUND VERSES IN THE READER (`foundInBible.ts`): «Все N — в Библии» keeps the whole search while reading, at every
- * width — the found verses' numbers ringed in the text, the one the reading stands at filled, and «К поиску» opens the
+ * width — the found verses' numbers ringed in the text, the one chosen filled, and «К поиску» opens the
  * same search window on it. Where a column fits beside the text it stands there: a computer from 1024 px (in the trail's
  * place, with a thin amber band on the minimap at each verse) and an open fold from 640 px (held under the header while
  * the page scrolls). A narrower screen — a phone, a folded fold, a tablet standing — keeps it in a bar over the tools,
@@ -77,6 +77,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   const found = useFoundSearch();
   const shown = found?.bible === bible ? found : null;
   const verses = useFoundVerses(shown, bible);
+  const chosen = useChosenFound();
   // Words taken from a verse: what each means there is asked here, once, and the list stands by the answer.
   const senses = useVerseWordSenses(shown?.words ?? null, bible);
   const thought = useWordsThought(shown?.words ?? null, bible);
@@ -96,7 +97,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null);
 
   const framed = useMemo(() => new Set((verses?.verses ?? []).filter((verse) => verse.bookId === bookId).map((verse) => `${verse.chapter}:${verse.verse}`)), [verses, bookId]);
-  const atRow = at ? `${at.chapter}:${at.verse}` : null;
+  const chosenRow = chosen?.startsWith(`${bookId} `) ? chosen.slice(bookId.length + 1) : null;
   // The frames on the rows: set on the rows themselves, like the arrival, and again as chapters are drawn — one pass
   // over the rows drawn, however many verses the search found in the book.
   useEffect(() => {
@@ -104,16 +105,16 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
     if (!root) return;
     root.querySelectorAll<HTMLElement>('[data-verse]').forEach((row) => {
       const key = row.getAttribute('data-verse') ?? '';
-      const value = framed.has(key) ? (key === atRow ? 'at' : 'on') : null;
+      const value = framed.has(key) ? (key === chosenRow ? 'at' : 'on') : null;
       if (row.getAttribute(FOUND_ATTRIBUTE) === value) return;
       if (value) row.setAttribute(FOUND_ATTRIBUTE, value);
       else row.removeAttribute(FOUND_ATTRIBUTE);
     });
-  }, [framed, atRow, textRef, drawn, ready]);
+  }, [framed, chosenRow, textRef, drawn, ready]);
 
   const onOpenFound = useCallback((search: { line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought }, book: string, place: Place) => {
     if (search.words) { stood = null; askForList(); }
-    showFound({ bible, ...search });
+    showFound({ bible, ...search }, foundKey(book, place.chapter, place.verse));
     openPlace(book, place);
   }, [bible, openPlace]);
 
@@ -121,14 +122,18 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
     ? verses.verses.filter((verse) => verse.bookId === bookId).map((verse) => ({ chapter: verse.chapter, verse: verse.verse }))
     : undefined), [verses, bookId]);
 
-  const onGo = useCallback((verse: FoundVerse) => openPlace(verse.bookId, { chapter: verse.chapter, verse: verse.verse }), [openPlace]);
+  const onGo = useCallback((verse: FoundVerse) => {
+    chooseFound(verse.key);
+    openPlace(verse.bookId, { chapter: verse.chapter, verse: verse.verse });
+  }, [openPlace]);
   const takeSearchRequest = useCallback(() => setSearchRequest(null), []);
-  // The search window opens with its arrows on the verse stood at, as a search of the history does (`lastSearch.ts`).
+  // The search window opens with its arrows on the verse chosen, else on the one stood at, as a search of the history does (`lastSearch.ts`).
   const backToSearch = useCallback(() => {
     if (!shown) return;
-    if (at && verses) rememberOpened(bible, shown.line, shown.asWords, at.key, shownFor(verses.windowOrder, at.key, SHOWN_VERSES));
+    const back = chosen ?? at?.key;
+    if (back && verses) rememberOpened(bible, shown.line, shown.asWords, back, shownFor(verses.windowOrder, back, SHOWN_VERSES));
     setSearchRequest({ line: shown.line, asWords: shown.asWords });
-  }, [at, bible, shown, verses]);
+  }, [at, bible, chosen, shown, verses]);
 
   // The narrow screen's list: a sheet over the text, opened by the bar's middle. Each opening is its own, so the list
   // brings the verse stood at into its middle (`arrived`). A verse pressed, «К поиску» or ✕ close the sheet first and act a
@@ -194,6 +199,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
       words={ofWords}
       found={verses}
       atKey={at?.key ?? null}
+      chosenKey={chosen}
       arrived={arrivedAt && arrival ? { key: arrivedAt.key, of: arrival } : null}
       locale={locale}
       look={wide ? 'column' : 'sticky'}
@@ -230,6 +236,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
         words={ofWords}
         found={verses}
         atKey={at?.key ?? null}
+        chosenKey={chosen}
         arrived={at ? { key: at.key, of: listOpened } : null}
         locale={locale}
         look="sheet"

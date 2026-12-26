@@ -33,7 +33,7 @@ export const VERSE_HELD_ATTRIBUTE = 'data-verse-held';
 export const VERSE_CHOSEN_ATTRIBUTE = 'data-verse-chosen';
 /**
  * A verse the search shown in the Bible found (`search/foundInBible.ts`): "on" — its number ringed, "at" — the one the
- * reading stands at — its number filled (`FOUND_NUMBER_CLASSES`). No fill on the words: the person's marker and pencil
+ * person chose last — its number filled (`FOUND_NUMBER_CLASSES`). No fill on the words: the person's marker and pencil
  * on these verses show as they are (the owner, 30.10). Set on the row by the reader, like the arrival.
  */
 export const FOUND_ATTRIBUTE = 'data-found';
@@ -71,7 +71,7 @@ const ARRIVAL_CLASSES = [
  */
 const FOUND_ROW_CLASS = 'group/verse';
 /**
- * A found verse is told by its number: ringed in amber, and filled where the reading stands. The verse's own row and
+ * A found verse is told by its number: ringed in amber, and filled on the one chosen. The verse's own row and
  * words stay untouched, so found verses next to each other never overlap (a frame per verse did, 6 px beyond each
  * row — BUG-20261128-found-frames-overlap) and the person's marks on them show as they are. The owner's pick from
  * the boards, 2026-11-29. The negative margin pays for the padding: the number keeps its place in the line.

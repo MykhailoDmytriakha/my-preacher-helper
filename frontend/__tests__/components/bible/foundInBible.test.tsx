@@ -1,7 +1,7 @@
 import { act, fireEvent, renderHook, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { closeFound, drawnAround, foundAt, foundInOrder, foundListPlace, foundSteps, heldOrder, keepFoundList, listSteps, openedAlone, showFound, shownFor, useFoundSearch } from '@/components/bible/search/foundInBible';
+import { closeFound, drawnAround, foundAt, foundInOrder, foundListPlace, foundSteps, heldOrder, keepFoundList, listSteps, openedAlone, showFound, shownFor, useChosenFound, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { FoundPanel } from '@/components/bible/search/FoundPanel';
 
 import type { FoundVerses } from '@/components/bible/search/useFoundVerses';
@@ -79,26 +79,40 @@ describe('a verse of a search opened alone', () => {
     showFound({ bible: 'rst', line: 'пс 118 ожив', asWords: false });
     const kept = renderHook(() => useFoundSearch());
     act(() => {
-      openedAlone('rst', undefined);
-      openedAlone('rst', { line: '  Пс  118 ОЖИВ ', asWords: false });
+      openedAlone('rst', undefined, 'Psalms 119:50');
+      openedAlone('rst', { line: '  Пс  118 ОЖИВ ', asWords: false }, 'Psalms 119:50');
     });
     expect(kept.result.current).toEqual({ bible: 'rst', line: 'пс 118 ожив', asWords: false });
-    act(() => openedAlone('rst', { line: 'пс 118 ожив', asWords: true }));
+    act(() => openedAlone('rst', { line: 'пс 118 ожив', asWords: true }, 'Psalms 119:50'));
     expect(kept.result.current).toBeNull();
     act(() => showFound({ bible: 'rst', line: 'пс 118 ожив', asWords: false }));
-    act(() => openedAlone('rst', { line: '"хлеб жизни"', asWords: false }));
+    act(() => openedAlone('rst', { line: '"хлеб жизни"', asWords: false }, 'Psalms 119:50'));
     expect(kept.result.current).toBeNull();
     // The same words in another Bible are another search (Codex review of the fix).
     act(() => showFound({ bible: 'rst', line: 'Авраам', asWords: false }));
-    act(() => openedAlone('ubio', { line: 'Авраам', asWords: false }));
+    act(() => openedAlone('ubio', { line: 'Авраам', asWords: false }, 'Psalms 119:50'));
     expect(kept.result.current).toBeNull();
+  });
+
+  it('a verse opened from the same search is the one chosen now; a place typed leaves the choice, another search has none of it', () => {
+    showFound({ bible: 'rst', line: 'ожив', asWords: false }, 'Psalms 118:25');
+    const chosen = renderHook(() => useChosenFound());
+    act(() => openedAlone('rst', undefined, 'Genesis 1:1'));
+    expect(chosen.result.current).toBe('Psalms 118:25');
+    act(() => openedAlone('rst', { line: 'ожив', asWords: false }, 'Psalms 118:50'));
+    expect(chosen.result.current).toBe('Psalms 118:50');
+    act(() => openedAlone('rst', { line: 'хлеб', asWords: false }, 'John 6:35'));
+    expect(chosen.result.current).toBeNull();
+    // Words taken from a verse: that verse is what the others are compared with.
+    act(() => showFound({ bible: 'rst', line: 'исход', asWords: true, words: { terms: ['исход'], offered: [{ term: 'исход', shown: 'исход', verse: 'Psalms 18:7' }], close: [] } }));
+    expect(chosen.result.current).toBe('Psalms 18:7');
   });
 
   // Codex review, 2026-12-19: words taken from a verse kept their list beside a verse of a typed search of the same letters.
   it('a verse of a typed line puts away the words taken from a verse, though the letters are the same', () => {
     showFound({ bible: 'rst', line: 'исход', asWords: true, words: { terms: ['исход'], offered: [{ term: 'исход', shown: 'исход', verse: 'Psalms 18:7' }], close: [] } });
     const kept = renderHook(() => useFoundSearch());
-    act(() => openedAlone('rst', { line: 'исход', asWords: true }));
+    act(() => openedAlone('rst', { line: 'исход', asWords: true }, 'Psalms 119:50'));
     expect(kept.result.current).toBeNull();
   });
 });

@@ -18,7 +18,7 @@ import { usePlaceTrail } from './placeTrailStore';
 import { BibleListSwitch, type BibleListView } from './recent/BibleListSwitch';
 import { RecentInBibleList } from './recent/RecentInBible';
 import { BibleSearch } from './search/BibleSearch';
-import { askForList, openedAlone, showFound } from './search/foundInBible';
+import { askForList, foundKey, openedAlone, showFound } from './search/foundInBible';
 
 import type { LastPlace } from './lastPlace';
 import type { BibleId } from '@/utils/bibles';
@@ -80,7 +80,7 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible, view = 
         autoFocus={wide}
         onOpen={({ bookId, ...place }, fromSearch) => {
           // A verse of a search opens alone from here: a search kept beside the text in the reader is put away.
-          openedAlone(bible, fromSearch);
+          openedAlone(bible, fromSearch, foundKey(bookId, place.chapter, place.verse));
           onOpen(bookSlug(bookId), place);
         }}
         // «Все N — в Библии» from the Bible's own line too: the reader opens at the first found verse and keeps the whole
@@ -88,7 +88,7 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible, view = 
         // сработал поиск и жёлтая иконка» — the line on this page offered no yellow button).
         onOpenFound={(search, { bookId, chapter, verse }) => {
           if (search.words) askForList();
-          showFound({ bible, ...search });
+          showFound({ bible, ...search }, foundKey(bookId, chapter, verse));
           onOpen(bookSlug(bookId), { chapter, verse });
         }}
       >

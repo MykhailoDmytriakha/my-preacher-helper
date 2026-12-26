@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { BibleBookReader } from '@/components/bible/BibleBookReader';
 import { resetCrossReferencePrefsForTests } from '@/components/bible/crossReferencePrefs';
 import { arriveOnTrail, readPlaceTrail, resetPlaceTrailForTests, stepOnTrail } from '@/components/bible/placeTrailStore';
-import { closeFound, showFound } from '@/components/bible/search/foundInBible';
+import { chooseFound, closeFound, showFound } from '@/components/bible/search/foundInBible';
 import { bibleCrossRefsBase } from '@/utils/bibleCrossRefsCache';
 import { crossReferenceLabel, crossReferencesAt, forgetLoadedCrossRefs, isMainReference, type CrossRefsBook } from '@/utils/crossReferences';
 
@@ -441,8 +441,9 @@ describe('the found verses on a phone and an open fold', () => {
     // The person reads on to the second found verse by scrolling, at once.
     const restore = scrollTo(second);
     try {
-      // The text says the reading stands at the second found verse: its number is the one filled.
-      await waitFor(() => expect(document.querySelector<HTMLElement>('[data-found="at"]')?.dataset.verse).toBe(second));
+      // The header says the reading stands at the second found verse; the first, stepped to, stays the one filled.
+      await screen.findAllByText(new RegExp(`(^|\\s)${second}$`));
+      expect(document.querySelector<HTMLElement>('[data-found="at"]')?.dataset.verse).toBe(first);
       await userEvent.click(within(bar).getByRole('button', { name: 'bible.found.next' }));
       await waitFor(() => expect(readPlaceTrail().links[readPlaceTrail().at]).toMatchObject(at(third)));
     } finally {
@@ -540,11 +541,14 @@ describe('the trail as a column on a wide screen', () => {
     expect(await screen.findByRole('navigation', { name: '«моавитянка»' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'bible.trail.title' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'bible.trail.toggle' })).not.toBeInTheDocument();
-    // Each found verse of Ruth drawn is framed in the text; the one the reading stands at (4:2 → the last above it) thicker.
+    // Each found verse of Ruth drawn is ringed in the text; none is filled until one is chosen (the owner, 2026-12-26).
     const framed = () => Array.from(document.querySelectorAll<HTMLElement>('[data-found]'));
     await waitFor(() => expect(framed().length).toBeGreaterThan(1), { timeout: 15000 });
     framed().forEach((row) => expect(row.textContent).toMatch(/оавитян/));
-    expect(framed().filter((row) => row.dataset.found === 'at').map((row) => row.dataset.verse)).toEqual(['2:21']);
+    const filled = () => framed().filter((row) => row.dataset.found === 'at').map((row) => row.dataset.verse);
+    expect(filled()).toEqual([]);
+    act(() => chooseFound('Ruth 2:21'));
+    expect(filled()).toEqual(['2:21']);
 
     act(() => closeFound());
     expect(screen.getByRole('navigation', { name: 'bible.trail.title' })).toBeInTheDocument();
