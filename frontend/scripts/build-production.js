@@ -83,8 +83,10 @@ const runProductionBuild = async ({
 } = {}) => {
   await execute(commands.typegen)
 
-  const parallelResults = await Promise.allSettled([
-    execute(commands.build),
+  // One after the other: side by side they needed more than the 8 GB of the build machine, which killed Next (2026-12-26). Each has both
+  // processors to itself, and a failure of the first does not hide one of the second.
+  const [built] = await Promise.allSettled([execute(commands.build)])
+  const [typechecked] = await Promise.allSettled([
     execute(commands.typecheck).catch(error => {
       if (!Number.isInteger(error?.exitCode)) throw error
 
@@ -92,7 +94,7 @@ const runProductionBuild = async ({
       return execute(commands.typecheckClean)
     }),
   ])
-  const failures = parallelResults
+  const failures = [built, typechecked]
     .filter(result => result.status === 'rejected')
     .map(result => result.reason instanceof Error ? result.reason.message : String(result.reason))
 

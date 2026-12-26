@@ -12,7 +12,7 @@ const createTestCommands = () => createBuildCommands({
 })
 
 describe('production build orchestration', () => {
-  it('generates route types before starting the production build and strict type validation in parallel', async () => {
+  it('generates route types, then builds, then validates the types: never two of them at once', async () => {
     const commands = createTestCommands()
     const events = []
     let finishTypegen
@@ -21,13 +21,10 @@ describe('production build orchestration', () => {
     })
     const execute = jest.fn(command => {
       events.push(`start:${command.label}`)
-      if (command === commands.typegen) {
-        return typegenPending.then(() => {
-          events.push(`finish:${command.label}`)
-        })
-      }
-      events.push(`finish:${command.label}`)
-      return Promise.resolve()
+      const pending = command === commands.typegen ? typegenPending : new Promise(resolve => { setTimeout(resolve, 5) })
+      return pending.then(() => {
+        events.push(`finish:${command.label}`)
+      })
     })
 
     const buildPending = runProductionBuild({ commands, execute })
