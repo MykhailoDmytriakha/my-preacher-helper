@@ -90,3 +90,15 @@ it('keeps the recording retryable if queueing the note fails, then sends the ori
   expect(harness.server.value?.scratch).toEqual([spoken, old]);
   expect(harness.transport.send).toHaveBeenCalledTimes(1);
 });
+
+it('puts a recording recognized late below the notes spoken after it', async () => {
+  const harness = device();
+  const page = mount();
+  await waitFor(() => expect(page.result.current.notes).toEqual([old]));
+  const at = Date.parse('2026-07-21T10:00:00Z');
+  await act(async () => { await page.result.current.addRecordedScratchNote('Spoken second', 'second', at + 60_000); await settleEngine(); });
+  await act(async () => { await page.result.current.addRecordedScratchNote('Spoken first', 'first', at); await settleEngine(); });
+  const order = ['Spoken second', 'Spoken first', old.text];
+  expect(page.result.current.notes.map(note => note.text)).toEqual(order);
+  expect((harness.server.value?.scratch as { text: string }[]).map(note => note.text)).toEqual(order);
+});

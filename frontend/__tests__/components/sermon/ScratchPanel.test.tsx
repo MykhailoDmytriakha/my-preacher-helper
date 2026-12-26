@@ -356,7 +356,7 @@ describe('ScratchPanel', () => {
     expect(screen.queryByRole('textbox', { name: 'scratch.capture.manualLabel' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'audio.newRecording' }));
-    await waitFor(() => expect(addRecordedScratchNote).toHaveBeenCalledWith('Voice scratch note', expect.any(String)));
+    await waitFor(() => expect(addRecordedScratchNote).toHaveBeenCalledWith('Voice scratch note', expect.any(String), undefined));
     expect(transcribeThoughtAudioMock()).toHaveBeenCalledTimes(1);
   });
 
@@ -392,6 +392,29 @@ describe('ScratchPanel', () => {
     expect(deleteScratchNote).not.toHaveBeenCalled();
   });
 
+  it('records the next note while the previous ones are still on their way to the pool', async () => {
+    const answers: ((value: { polishedText: string }) => void)[] = [];
+    transcribeThoughtAudioMock().mockImplementation(() => new Promise(resolve => { answers.push(resolve); }));
+    const { user, props } = renderScratchPanel({ notes: [] });
+    const record = () => screen.getByRole('button', { name: 'audio.newRecording' });
+
+    await user.click(record());
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(record()).toBeEnabled();
+    await user.click(record());
+    expect(await screen.findAllByTestId(/^incoming-take-/)).toHaveLength(2);
+    expect(record()).toBeEnabled();
+    expect(screen.queryByText('audio.draft.title')).not.toBeInTheDocument();
+    expect(screen.queryByText('scratch.sort.poolEmpty')).not.toBeInTheDocument();
+
+    await act(async () => { answers[0]({ polishedText: 'First' }); });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => { answers[1]({ polishedText: 'Second' }); });
+    await waitFor(() => expect(screen.queryByTestId(/^incoming-take-/)).not.toBeInTheDocument());
+    expect(jest.mocked(props.addRecordedScratchNote).mock.calls.map(([text]) => text)).toEqual(['First', 'Second']);
+    expect(toastMock().error).not.toHaveBeenCalled();
+  });
+
   it('does not drop an in-flight voice transcription if the capture lock flips before completion', async () => {
     let resolveTranscription: (value: { polishedText: string }) => void = () => undefined;
     transcribeThoughtAudioMock().mockReturnValueOnce(
@@ -410,7 +433,7 @@ describe('ScratchPanel', () => {
       resolveTranscription({ polishedText: 'Voice note that must survive' });
     });
 
-    await waitFor(() => expect(props.addRecordedScratchNote).toHaveBeenCalledWith('Voice note that must survive', expect.any(String)));
+    await waitFor(() => expect(props.addRecordedScratchNote).toHaveBeenCalledWith('Voice note that must survive', expect.any(String), undefined));
   });
 
   /**

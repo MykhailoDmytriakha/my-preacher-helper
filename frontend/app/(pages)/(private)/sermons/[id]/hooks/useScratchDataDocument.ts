@@ -184,9 +184,9 @@ export function useScratchDataDocument(sermonId: string | null) {
     }, { kind: 'sermon-scratch-add' });
     return captured;
   };
-  const addRecordedScratchNote = async (text: string, recordingId: string): Promise<ScratchNote | null> => {
+  const addRecordedScratchNote = async (text: string, recordingId: string, recordedAt?: number): Promise<ScratchNote | null> => {
     if (!text.trim() || !recordingId) return null;
-    const candidate: ScratchNote = { id: `audio:${recordingId}`, text: text.trim(), createdAt: new Date().toISOString() };
+    const candidate: ScratchNote = { id: `audio:${recordingId}`, text: text.trim(), createdAt: new Date(recordedAt ?? Date.now()).toISOString() };
     if (additions.hold) return additions.hold(candidate, 'voice');
     let accepted: ScratchNote | null = null;
     // The recorder can discard its audio as soon as this resolves. Queue the note before that happens.
@@ -195,7 +195,11 @@ export function useScratchDataDocument(sermonId: string | null) {
       const notes = notesOf(sermon);
       const prior = notes.find(note => note.id === candidate.id);
       accepted = prior ?? candidate;
-      return prior ? sermon : withNotes(sermon, [candidate, ...notes]);
+      if (prior) return sermon;
+      // New notes stand on top; one recognized late (sent again after a failure) goes below those spoken after it.
+      const below = recordedAt === undefined ? 0 : notes.findIndex(note => !(Date.parse(note.createdAt) > recordedAt));
+      const at = below < 0 ? notes.length : below;
+      return withNotes(sermon, [...notes.slice(0, at), candidate, ...notes.slice(at)]);
     }, { kind: 'sermon-scratch-add' });
     return accepted;
   };

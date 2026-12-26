@@ -176,6 +176,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - лимит ИИ, тариф — who may call and what is counted → `services/usageLimits.server.ts` · gate-and-meter-an-ai-call; the message about a limit → `components/usage/UsageCapGlobalHandler.tsx` · show-an-error-once
 - какая модель, цена → `api/clients/ai/functionCatalog.ts` · gate-and-meter-an-ai-call, handle-gemini-rate-limits
 - запись голоса, расшифровка → `utils/transcriptionRetryClient.ts` · record-and-transcribe-audio
+- запись за записью без ожидания, очередь диктовок (наброски) → `hooks/useDictationQueue.ts` · record-and-transcribe-audio
 - озвучка → `components/audio/StepByStepWizard.tsx` · generate-sermon-audio
 - письмо владельцу → `services/ownerMail.server.ts` · notify-the-owner
 - права администратора → `api/admin/adminAuth.ts` · gate-and-meter-an-ai-call

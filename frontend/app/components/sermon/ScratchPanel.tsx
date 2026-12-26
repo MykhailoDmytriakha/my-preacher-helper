@@ -5,7 +5,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import TextareaAutosize from "react-textarea-autosize";
 import { toast } from "sonner";
 
-import { AudioRecoveryPanel } from "@/components/audio-recorder/AudioRecorderControls";
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import { AudioRecorder } from "@/components/AudioRecorder";
 import PointNote from '@/components/PointNote';
@@ -13,19 +12,20 @@ import AudioRecorderPortalBridge from "@/components/sermon/AudioRecorderPortalBr
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import { showUndoNotice } from "@/components/ui/showUndoNotice";
 import { useAiUsage } from "@/hooks/useAiUsage";
-import { useTextDictation } from '@/hooks/useTextDictation';
+import { useDictationQueue } from '@/hooks/useDictationQueue';
 import { transcribeThoughtAudio } from "@/services/thought.service";
 import { sayFailure } from '@/utils/actionFailureMessage';
-import { buildRecordingFilename, downloadBlobToDevice } from "@/utils/audioFormatUtils";
 import { newClientId } from '@/utils/clientId';
 import { BOARD_EDGE, INNER_FRAME_SIDE } from '@/utils/phoneWidth';
 import { outlineNoteSketches } from '@/utils/scratchPlacement';
 import { useTranslation } from "@locales/useTranslation";
 
 import ScratchSortingBoard from './scratch/ScratchSortingBoard';
+import UnsavedTakePanel from './scratch/UnsavedTakePanel';
 
 import type { ScratchNote, SermonOutline } from "@/models/models";
 import type { SectionKey } from '@/utils/outlineDnd';
+import type { RecordingDraft } from '@/utils/recordingDraftStore';
 import type { PlaceScratchNotes } from '@/utils/scratchMoveUndo';
 import type { OutlineNoteTarget } from '@/utils/sermonNoteText';
 
@@ -40,7 +40,7 @@ interface ScratchPanelProps {
   outline?: SermonOutline;
   addScratchNote: (note: ScratchNote, attemptedTexts?: readonly string[]) => Promise<ScratchNote | null>;
   isScratchNoteCaptured: (note: ScratchNote) => boolean;
-  addRecordedScratchNote: (text: string, recordingId: string) => Promise<ScratchNote | null>;
+  addRecordedScratchNote: (text: string, recordingId: string, recordedAt?: number) => Promise<ScratchNote | null>;
   restoreScratchNote: (note: ScratchNote) => Promise<ScratchNote | null>;
   updateScratchNote: (noteId: string, patch: { text?: string }) => void;
   captureScratchText?: (note: ScratchNote) => (text: string) => Promise<void>;
@@ -61,6 +61,8 @@ interface ScratchPanelProps {
   isReadOnly?: boolean;
 }
 
+/** The recorder here only records; what follows a take is the queue's. */
+const noAction = () => undefined;
 const SCRATCH_TOAST_OPTIONS = { position: "bottom-right" as const };
 /** Enough of the note to recognise which one is about to go, without a wall of text. */
 const CONFIRM_PREVIEW_LIMIT = 100;
@@ -68,16 +70,6 @@ const CONFIRM_PREVIEW_LIMIT = 100;
 function truncateForConfirm(text: string) {
   const clean = text.trim();
   return clean.length > CONFIRM_PREVIEW_LIMIT ? `${clean.slice(0, CONFIRM_PREVIEW_LIMIT)}…` : clean;
-}
-
-function createVoiceRecoveryUrl(audioBlob: Blob | null) {
-  if (!audioBlob || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return null;
-  return URL.createObjectURL(audioBlob);
-}
-
-function revokeVoiceRecoveryUrl(audioUrl: string | null) {
-  if (!audioUrl || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
-  URL.revokeObjectURL(audioUrl);
 }
 
 /**
@@ -113,7 +105,6 @@ export default function ScratchPanel({
   const [manualSaving, setManualSaving] = useState(false);
   const [unconfirmedNote, setUnconfirmedNote] = useState<ScratchNote | null>(null);
   const manualCapture = useRef<{ note: ScratchNote; draft: { text: string }; attemptedTexts: readonly string[]; saving: boolean } | null>(null);
-  const [voiceRecoveryUrl, setVoiceRecoveryUrl] = useState<string | null>(null);
   const [pendingDeleteNote, setPendingDeleteNote] = useState<ScratchNote | null>(null);
   const isCaptureLocked = isReadOnly;
   const isNoteEditingLocked = isCaptureLocked || (isScratchWritePending && !canEditQueuedNotes);
@@ -122,18 +113,6 @@ export default function ScratchPanel({
   const lockedRef = useRef(isCaptureLocked);
   lockedRef.current = isCaptureLocked;
   const manualInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const storedVoiceBlobRef = useRef<Blob | null>(null);
-  const voiceRecoveryUrlRef = useRef<string | null>(null);
-
-  const replaceStoredVoiceBlob = useCallback((audioBlob: Blob | null) => {
-    revokeVoiceRecoveryUrl(voiceRecoveryUrlRef.current);
-    storedVoiceBlobRef.current = audioBlob;
-    const nextUrl = createVoiceRecoveryUrl(audioBlob);
-    voiceRecoveryUrlRef.current = nextUrl;
-    setVoiceRecoveryUrl(nextUrl);
-  }, []);
-
-  useEffect(() => () => revokeVoiceRecoveryUrl(voiceRecoveryUrlRef.current), []);
   useEffect(() => { if (isManualCaptureOpen) manualInputRef.current?.focus(); }, [isManualCaptureOpen, manualFocusRequest]);
 
   /** Closing keeps what was typed — a stray click on the head must not eat a draft. */
@@ -178,25 +157,19 @@ export default function ScratchPanel({
     }
   }, [addScratchNote, finishManualCapture, manualDraft, t]);
 
-  const voice = useTextDictation({
-    recordingContext: { context: 'scratch', contextId: sermonId },
+  const voice = useDictationQueue({
+    context: 'scratch',
+    contextId: sermonId,
     transcribe: transcribeThoughtAudio,
     fallbackErrorKey: VOICE_ERROR_KEY,
-    acceptAfterText: true,
-    onText: async (text, sourceId) => {
-      if (!sourceId) throw new Error('The scratch recording identity is required');
-      const note = await addRecordedScratchNote(text, sourceId);
-      if (!note) throw new Error('The voice note was not accepted');
-      replaceStoredVoiceBlob(null);
-      toast.success(t('scratch.voice.success'), SCRATCH_TOAST_OPTIONS);
+    paused: isCaptureLocked,
+    onText: async (text, sourceId, recordedAt) => {
+      if (!await addRecordedScratchNote(text, sourceId, recordedAt)) throw new Error('The voice note was not accepted');
     },
-    onEmpty: () => toast.error(t(VOICE_ERROR_KEY)),
-    onError: words => toast.error(sayFailure(words, t)),
+    onFailed: words => toast.error(sayFailure(words, t)),
   });
-  const isVoiceProcessing = voice.isProcessing;
-  const voiceErrorMessage = voice.error ? sayFailure(voice.error, t) : null;
-  const showVoiceRecovery = Boolean(voiceErrorMessage && storedVoiceBlobRef.current && voiceRecoveryUrl);
-  const voiceRetryCount = voice.retryCount;
+  const { inLine } = voice;
+  const isUnfinished = useCallback((draft: RecordingDraft) => !inLine(draft), [inLine]);
   // Check the destination and portal in render so a replacement recorder never sees an old request.
   const voiceStartAsked = voiceStartRequest?.key === voice.recordingKey && voiceStartRequest.portal === capturePortal;
   useEffect(() => {
@@ -213,18 +186,6 @@ export default function ScratchPanel({
     setIsVoiceRecording(active);
     if (active) setVoiceStartRequest(null);
   };
-  const handleVoiceComplete = (audioBlob: Blob) => {
-    replaceStoredVoiceBlob(audioBlob);
-    voice.complete(audioBlob);
-  };
-  const handleRetryVoice = () => voice.retry();
-  const handleClearVoiceError = () => { replaceStoredVoiceBlob(null); voice.clear(); };
-  const handleDiscardVoice = async () => { await voice.discard(); handleClearVoiceError(); };
-  const handleDownloadVoiceRecovery = useCallback(() => {
-    const blob = storedVoiceBlobRef.current;
-    if (blob) downloadBlobToDevice(blob, buildRecordingFilename(blob.type));
-  }, []);
-
   const hiddenNoteId = hasCapturedManualNote ? null : unconfirmedNote?.id;
   const capturedNotes = useMemo(() => hiddenNoteId ? notes.filter(note => note.id !== hiddenNoteId) : notes,
     [notes, hiddenNoteId]);
@@ -394,16 +355,14 @@ export default function ScratchPanel({
       <div ref={setCapturePortal} />
       <AudioRecorderPortalBridge
         key={voice.recordingKey}
-        onDiscardRecording={handleDiscardVoice}
         RecorderComponent={AudioRecorder}
         portalTarget={capturePortal}
-        onRecordingComplete={handleVoiceComplete}
-        isProcessing={isVoiceProcessing}
-        onRetry={handleRetryVoice}
-        retryCount={voiceRetryCount}
-        maxRetries={3}
+        onRecordingComplete={voice.enqueue}
+        isProcessing={false}
+        onRetry={noAction}
+        retryCount={0}
         transcriptionError={null}
-        onClearError={handleClearVoiceError}
+        onClearError={noAction}
         hideKeyboardShortcuts
         isReadOnly={isCaptureLocked}
         isRecorderDisabled={isCaptureLocked || transcriptionBlocked}
@@ -419,25 +378,12 @@ export default function ScratchPanel({
         onRecordingStateChange={handleRecordingStateChange}
       />
       {renderManualCaptureForm()}
-      <AudioRecoveryPanel
-        show={showVoiceRecovery}
-        audioUrl={voiceRecoveryUrl}
-        errorMessage={voiceErrorMessage}
-        appliedVariant="standard"
-        retryCount={voiceRetryCount}
-        maxRetries={3}
-        isProcessing={isVoiceProcessing}
-        onRetry={handleRetryVoice}
-        onRecordAgain={handleClearVoiceError}
-        onDiscard={() => { void handleDiscardVoice().catch(() => toast.error(t('audio.draft.discardFailed'))); }}
-        onDownload={handleDownloadVoiceRecovery}
-        t={t}
-        className="mt-2"
-      />
-      <RecordingDraftBanner context="scratch" contextId={sermonId} isProcessing={isVoiceProcessing}
-        resendDisabled={transcriptionBlocked || isCaptureLocked} excludeDraftIds={voice.appliedDraftIds}
+      {voice.unsaved.map(take => <UnsavedTakePanel key={take.id} blob={take.blob}
+        onRetry={() => voice.saveAgain(take.id)} onDiscard={() => { void voice.discardUnsaved(take.id); }} />)}
+      <RecordingDraftBanner context="scratch" contextId={sermonId} filterDraft={isUnfinished}
+        resendDisabled={transcriptionBlocked || isCaptureLocked} className="mt-2"
         onPresenceChange={setHasRecordingDraftBanner}
-        onResend={(_blob, source) => voice.recover(source)} />
+        onResend={(_blob, source) => voice.requeue(source)} />
     </>
   );
 
@@ -456,7 +402,8 @@ export default function ScratchPanel({
             setVoiceStartRequest({ key: voice.recordingKey, portal: capturePortal });
           }
         }}
-        captureBusy={isVoiceRecording || isVoiceProcessing || showVoiceRecovery || hasRecordingDraftBanner}
+        incomingTakes={voice.takes}
+        captureBusy={isVoiceRecording || voice.takes.length > 0 || voice.unsaved.length > 0 || hasRecordingDraftBanner}
         railVoiceUnavailable={transcriptionBlocked ? transcriptionUnavailableLabel ?? null : null}
         isReadOnly={isReadOnly}
         isReviewing={isReviewing} isNoteLocked={isNoteEditingLocked} isScratchDraft={isScratchDraft}

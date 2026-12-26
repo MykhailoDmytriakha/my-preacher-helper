@@ -285,11 +285,35 @@ describe("useAudioRecorderLifecycle recorder lifetime", () => {
     }
   );
 
+  it("hands the take over at once, so leaving right after «Stop» does not lose it", async () => {
+    mockedAudioFormatUtils.logAudioInfo.mockReturnValueOnce(new Promise<void>(() => undefined));
+    const args = makeArgs({});
+    const { result, unmount } = renderHook(() => useAudioRecorderLifecycle(args));
+    await act(async () => { await result.current.startRecording(); });
+    await waitFor(() => expect(result.current.isRecording).toBe(true));
+    act(() => { dataHandler?.({ data: new Blob(["final audio"], { type: "audio/webm" }) as Blob } as BlobEvent); });
+    act(() => { result.current.stopRecording(); });
+    unmount();
+    expect(args.onRecordingComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands over the audio the browser finishes only after the screen was left", async () => {
+    const args = makeArgs({});
+    const { result, unmount } = renderHook(() => useAudioRecorderLifecycle(args));
+    await act(async () => { await result.current.startRecording(); });
+    await waitFor(() => expect(result.current.isRecording).toBe(true));
+    const finalize = stopHandler;
+    stopHandler = null;
+    act(() => { result.current.stopRecording(); });
+    unmount();
+    dataHandler?.({ data: new Blob(["final audio"], { type: "audio/webm" }) as Blob } as BlobEvent);
+    await finalize?.();
+    expect(args.onRecordingComplete).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps activity true through permission, recording, pause, and pending finalization, then resets on completion or cancel", async () => {
     let resolveStream: ((stream: MediaStream) => void) | undefined;
     getUserMedia.mockReturnValueOnce(new Promise<MediaStream>(resolve => { resolveStream = resolve; }));
-    let resolveAudioInfo: (() => void) | undefined;
-    mockedAudioFormatUtils.logAudioInfo.mockReturnValueOnce(new Promise<void>(resolve => { resolveAudioInfo = resolve; }));
     const onRecordingStateChange = jest.fn();
     const args = makeArgs({ onRecordingStateChange });
     const { result } = renderHook(() => useAudioRecorderLifecycle(args));
@@ -311,12 +335,15 @@ describe("useAudioRecorderLifecycle recorder lifetime", () => {
     expect(onRecordingStateChange).toHaveBeenLastCalledWith(true);
 
     act(() => { dataHandler?.({ data: new Blob(["final audio"], { type: "audio/webm" }) as Blob } as BlobEvent); });
+    // The browser hands the final audio over a moment after «Stop».
+    const finalize = stopHandler;
+    stopHandler = null;
     act(() => { result.current.stopRecording(); });
     expect(result.current.isRecording).toBe(false);
     expect(onRecordingStateChange).toHaveBeenLastCalledWith(true);
 
     await act(async () => {
-      resolveAudioInfo?.();
+      void finalize?.();
       await Promise.resolve();
       await Promise.resolve();
     });

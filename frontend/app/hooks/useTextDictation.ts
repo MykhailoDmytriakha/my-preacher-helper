@@ -35,6 +35,13 @@ class RecordingPreservationError extends Error {
   constructor(cause: unknown) { super('Recording preservation failed'); this.cause = cause; }
 }
 
+interface AttemptHooks {
+  /** Asked under the take's lock: another tab may have decided about it since it was listed. */
+  wanted?: (source: RecordingDraft) => boolean;
+  /** Awaited before the lock is let go, so no other tab takes the take up meanwhile. */
+  onFailed?: (outcome: Extract<DictationOutcome, { kind: 'failed' }>) => Promise<void>;
+}
+
 interface HeldRecording {
   id: string;
   blob: Blob;
@@ -42,6 +49,7 @@ interface HeldRecording {
   transcriptPersisted?: boolean;
   recovered?: true;
   persisted: boolean;
+  hooks?: AttemptHooks;
   retryAllowed: boolean;
 }
 interface DictationState {
@@ -50,6 +58,15 @@ interface DictationState {
   error: FailureWords | null;
   retries: number;
 }
+/**
+ * How one attempt ended. `untouched`: nothing was decided about the take — another tab works on it, it is
+ * gone, or the screen was left; whoever holds it may simply try again.
+ */
+export type DictationOutcome =
+  | { kind: 'accepted' }
+  | { kind: 'untouched' }
+  | { kind: 'failed'; words?: FailureWords; cause?: unknown };
+const UNTOUCHED: DictationOutcome = { kind: 'untouched' };
 const idle = (): DictationState => ({ recording: false, processing: false, error: null, retries: 0 });
 
 /** Raw source, provider result and accepted field text have distinct lifetimes. */
@@ -139,6 +156,7 @@ export function useTextDictation(options: TextDictationOptions) {
       if (held.persisted) {
         const source = await getRecordingDraft(held.id, ownerId);
         if (!source || !recordingMatchesDestination(source, context, contextId, callbacks.current.linkedSourceIds)) return false;
+        if (held.hooks?.wanted?.(source) === false) return false;
         if (source.transcript !== undefined) {
           held.transcript = source.transcript;
           held.transcriptPersisted = true;
@@ -179,13 +197,17 @@ export function useTextDictation(options: TextDictationOptions) {
     if (textIsDurable) await captureAcceptance()().catch(() => undefined);
   };
 
-  const transcribe = async (held: HeldRecording): Promise<boolean> => {
-    if (!live() || ownership.busy || ownership.applied.has(held.id)) return false;
+  const transcribe = async (held: HeldRecording): Promise<DictationOutcome> => {
+    if (!live() || ownership.busy || ownership.applied.has(held.id)) return UNTOUCHED;
     // In work until this attempt ends: the «unfinished recording» card does not offer it meanwhile,
     // here or in another tab (BUG-20261117-recording-card-during-transcription).
     ownership.busy = true;
     patch({ processing: true, error: null });
     const startedAt = Date.now();
+    const failed = async (outcome: Extract<DictationOutcome, { kind: 'failed' }>) => {
+      await held.hooks?.onFailed?.(outcome);
+      return outcome;
+    };
     let releaseWork: Awaited<ReturnType<typeof claimRecordingDraftWork>> = null;
     try {
       callbacks.current.onStart?.();
@@ -200,42 +222,41 @@ export function useTextDictation(options: TextDictationOptions) {
       if (work.status === 'rejected') throw work.reason;
       releaseWork = work.value;
       if (saved.status === 'rejected') throw saved.reason;
-      if (!releaseWork || !live()) return false;
+      if (!releaseWork || !live()) return UNTOUCHED;
       ownership.held = held;
       ownership.known.add(held.id);
       // Recheck the parked source under the lock in case another tab acted on it.
-      if (!await prepareSource(held)) { ownership.held = null; return false; }
-      if (!live()) return false;
+      if (!await prepareSource(held)) { ownership.held = null; return UNTOUCHED; }
+      if (!live()) return UNTOUCHED;
       callbacks.current.onSourcePersisted?.(held.id);
-      if (callbacks.current.canTranscribe?.() === false) return false;
+      if (callbacks.current.canTranscribe?.() === false) return UNTOUCHED;
       const text = await recognizeSource(held);
-      if (text === null) { ownership.held = null; return false; }
+      if (text === null) { ownership.held = null; return UNTOUCHED; }
       recordDiagnostic('dictation', { source: 'field', result: text ? 'text' : 'empty', elapsedMs: Date.now() - startedAt });
-      if (!live()) return false;
+      if (!live()) return UNTOUCHED;
       if (!text) {
         callbacks.current.onEmpty();
-        return false;
+        return await failed({ kind: 'failed' });
       }
       await publishSourceText(held, text);
-      if (!live()) return false;
+      if (!live()) return { kind: 'accepted' };
       ownership.held = null;
       patch({ error: null, retries: 0 });
       // The auxiliary usage read must not hold published words or destination ownership.
       void refresh().catch(() => undefined);
-      return false; // The field writer, rather than recognition, owns source retirement.
+      return { kind: 'accepted' }; // The field writer, rather than recognition, owns source retirement.
     } catch (cause) {
       recordDiagnostic('dictation', { source: 'field', result: 'failed', code: diagnosticErrorCode(cause), elapsedMs: Date.now() - startedAt });
       if (isUsageCapReachedError(cause)) {
         held.retryAllowed = false;
-        return false;
+        return await failed({ kind: 'failed', cause });
       }
-      if (live()) {
-        const words = cause instanceof RecordingPreservationError ? { key: 'audio.draft.saveFailed' }
-          : transcriptionFailureWords(cause, callbacks.current.fallbackErrorKey ?? 'errors.audioProcessing');
-        patch({ error: words });
-        callbacks.current.onError?.(words);
-      }
-      return false;
+      if (!live()) return UNTOUCHED;
+      const words = cause instanceof RecordingPreservationError ? { key: 'audio.draft.saveFailed' }
+        : transcriptionFailureWords(cause, callbacks.current.fallbackErrorKey ?? 'errors.audioProcessing');
+      patch({ error: words });
+      callbacks.current.onError?.(words);
+      return await failed({ kind: 'failed', words, cause });
     } finally {
       await releaseWork?.();
       ownership.busy = false;
@@ -253,10 +274,18 @@ export function useTextDictation(options: TextDictationOptions) {
     patch({ retries: shown.retries + 1 });
     void transcribe(held);
   };
-  const recover = (draft: RecordingDraft) => {
-    if (!context || !contextId || draft.ownerId !== ownerId || !recordingMatchesDestination(draft, context, contextId, callbacks.current.linkedSourceIds)) return Promise.resolve(false);
-    return transcribe({ id: draft.id, blob: draft.blob, persisted: true, recovered: true, retryAllowed: true });
+  /** Work on a parked take and say how it ended. */
+  const attempt = async (draft: RecordingDraft, hooks?: AttemptHooks): Promise<DictationOutcome> => {
+    if (!context || !contextId || draft.ownerId !== ownerId || !recordingMatchesDestination(draft, context, contextId, callbacks.current.linkedSourceIds)) return UNTOUCHED;
+    if (hooks && ownership.applied.has(draft.id)) {
+      // Its text is already kept here; only letting the audio go had failed.
+      await retireSources([draft.id]).catch(() => undefined);
+      return { kind: 'accepted' };
+    }
+    return transcribe({ id: draft.id, blob: draft.blob, persisted: true, recovered: true, retryAllowed: true, hooks });
   };
+  /** For the «unfinished recording» card: always false, because the field's writer retires the source, not the card. */
+  const recover = (draft: RecordingDraft): Promise<boolean> => attempt(draft).then(() => false);
 
   return {
     isProcessing: shown.processing,
@@ -268,7 +297,7 @@ export function useTextDictation(options: TextDictationOptions) {
     maxRetries: 3,
     transcriptionBlocked,
     blockedLabelKey: blockedLabelKey('dictation'),
-    complete, retry, clear, discard, accept, recover, captureAcceptance, releaseApplied, carryTo,
+    complete, retry, clear, discard, accept, attempt, recover, captureAcceptance, releaseApplied, carryTo,
     appliedDraftIds: [...ownership.applied],
     recordingContext: options.recordingContext,
     recordingKey: JSON.stringify([ownerId, context, contextId]),

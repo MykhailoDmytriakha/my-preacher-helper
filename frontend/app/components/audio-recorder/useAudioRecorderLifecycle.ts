@@ -59,6 +59,9 @@ export function useAudioRecorderLifecycle({
   const hasAutoStartedRef = useRef(false);
   const isRecordingRef = useRef(false);
   const isPausedRef = useRef(false);
+  /** The attempt «Stop» was pressed on: its audio is handed over even if the screen is left before the browser finishes it. */
+  const stoppedSession = useRef<number | null>(null);
+  const activeSession = useRef<number | null>(null);
 
   const cleanup = useCallback(() => {
     if (timerRef.current) {
@@ -196,7 +199,9 @@ export function useAudioRecorderLifecycle({
 
     const session = begin();
     if (session === null) return;
+    activeSession.current = session;
     initializeRecordingState();
+    const taken = chunks.current;
 
     try {
       const stream = await acquireMediaStream();
@@ -221,20 +226,23 @@ export function useAudioRecorderLifecycle({
       }
 
       const handleDataAvailable = (event: BlobEvent) => {
-        if (owns(session) && event.data.size > 0) {
-          chunks.current.push(event.data);
+        if ((owns(session) || stoppedSession.current === session) && event.data.size > 0) {
+          taken.push(event.data);
         }
       };
 
       const handleStop = async () => {
-        if (!owns(session)) return;
+        if (!owns(session)) {
+          if (stoppedSession.current === session && taken.length > 0) onRecordingComplete(new Blob(taken, { type: recorder.mimeType || bestFormat }));
+          return;
+        }
         try {
           if (chunks.current.length > 0) {
             const mimeType = mediaRecorder.current?.mimeType || bestFormat;
             const blob = new Blob(chunks.current, { type: mimeType });
 
-            await logAudioInfo(blob, "AudioRecorder Output");
-            if (!owns(session)) return;
+            // Never before the hand-off: a person who leaves right after «Stop» would lose the take to a log line.
+            void logAudioInfo(blob, "AudioRecorder Output").catch(() => undefined);
             console.log(`AudioRecorder: Chunks count: ${chunks.current.length}`);
 
             if (blob.size === 0) {
@@ -264,13 +272,14 @@ export function useAudioRecorderLifecycle({
         if (owns(session)) handleError(new Error("MediaRecorder error"), ERROR_KEYS.AUDIO_PROCESSING);
       };
 
-      mediaRecorder.current = createConfiguredMediaRecorder(
+      const recorder = createConfiguredMediaRecorder(
         stream,
         bestFormat,
         handleDataAvailable,
         handleStop,
         handleRecorderError
       );
+      mediaRecorder.current = recorder;
 
       initiateRecording();
       setStoredAudioBlob(null);
@@ -297,6 +306,7 @@ export function useAudioRecorderLifecycle({
     if (!isRecording || !mediaRecorder.current) return;
 
     try {
+      stoppedSession.current = activeSession.current;
       mediaRecorder.current.stop();
       isRecordingRef.current = false;
       isPausedRef.current = false;

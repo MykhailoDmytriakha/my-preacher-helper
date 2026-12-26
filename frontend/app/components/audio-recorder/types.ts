@@ -81,12 +81,14 @@ export interface AudioRecoveryPanelProps {
   /** The month's allowance is spent, so trying the same step again cannot succeed. */
   limitReached?: boolean;
   onRetry: () => void;
-  onRecordAgain: () => void;
+  /** Absent where the microphone is free anyway. */
+  onRecordAgain?: () => void;
   onDiscard: () => void;
   /** Save the recording to disk — the last line of defense against losing a thought. */
   onDownload?: () => void;
   t: TranslationFn;
   className?: string;
+  titleKey?: string;
   /** Anchored recovery beside a microphone, rather than an ordinary in-flow card. */
   floating?: boolean;
 }

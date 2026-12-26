@@ -2384,6 +2384,7 @@
       "download": "Download",
       "discard": "Discard",
       "listen": "Listen",
+      "unsavedTitle": "Recording is not saved",
       "saveFailed": "The recording could not be saved on this device. Keep this window open and download it before leaving.",
       "discardFailed": "The recording could not be deleted. It is still available here.",
       "resendFailed": "The recording could not be restored. It is still saved here.",
@@ -3641,7 +3642,8 @@
     },
     "voice": {
       "title": "Voice capture",
-      "success": "Voice scratch note added to the pool.",
+      "waiting": "Recording is next in line",
+      "offline": "The recording is saved and will go through when the connection is back",
       "error": "Could not transcribe this scratch note.",
       "applyInProgress": "Your recording is saved. Finish applying the structure, then retry transcription."
     },

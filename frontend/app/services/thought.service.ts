@@ -3,6 +3,7 @@ import { Thought } from '@/models/models';
 import { logFailureOnce } from '@/utils/actionFailureMessage';
 import { withStatus } from '@/utils/aiTimeFailure';
 import { apiClient } from '@/utils/apiClient';
+import { isConnectionFailure } from '@/utils/connectionFailure';
 import { getTranscriptionAuthorizationHeaders } from '@/utils/transcriptionRetryClient';
 
 const AUDIO_RETRY_DELAY_MS = process.env.NODE_ENV === 'test' ? 0 : 1200;
@@ -187,7 +188,9 @@ export const transcribeThoughtAudio = async (audioBlob: Blob): Promise<ThoughtTr
     let data: { success?: boolean; polishedText?: string; originalText?: string; warning?: string; error?: string; kind?: string } | null = null;
     try {
       data = await response.json();
-    } catch {
+    } catch (error) {
+      // An answer cut off on its way is the network's failure, not an empty answer: it is worth trying again.
+      if (isConnectionFailure(error)) throw error;
       data = null;
     }
 

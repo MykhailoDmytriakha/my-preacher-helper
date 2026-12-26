@@ -329,6 +329,7 @@ export const AudioRecoveryPanel = ({
   t,
   className = "",
   floating = false,
+  titleKey = "audio.savedRecording",
 }: AudioRecoveryPanelProps) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
   usePanelPosition(panelRef, Boolean(floating && show && audioUrl && errorMessage), className);
@@ -353,7 +354,7 @@ export const AudioRecoveryPanel = ({
           </svg>
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-slate-900 dark:text-white">{t("audio.savedRecording")}</p>
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">{t(titleKey)}</p>
           <p className="mt-0.5 text-sm leading-6 text-slate-500 dark:text-slate-400">{errorMessage}</p>
         </div>
       </div>
@@ -388,9 +389,9 @@ export const AudioRecoveryPanel = ({
       )}
 
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" onClick={onRecordAgain} disabled={isProcessing} className={quietAction}>
+        {onRecordAgain && <button type="button" onClick={onRecordAgain} disabled={isProcessing} className={quietAction}>
           {t("audio.recordAgain")}
-        </button>
+        </button>}
         {onDownload && (
           <button type="button" onClick={onDownload} className={quietAction}>
             {t("audio.downloadRecording")}

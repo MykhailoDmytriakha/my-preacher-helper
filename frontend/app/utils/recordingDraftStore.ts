@@ -20,6 +20,10 @@ export interface RecordingDraft {
   contextId?: string;
   sizeBytes: number;
   transcript?: string;
+  /** Still to be recognized without asking the person (`useDictationQueue`); absent — the «unfinished recording» card offers it. */
+  queued?: true;
+  /** Asked for again by the person: by now later recordings may already have their place. */
+  sentAgain?: true;
   destination?: { sectionId: string; pointId?: string; subPointId?: string };
 }
 
@@ -108,10 +112,22 @@ export async function saveRecordingDraft(
       context: input.context, contextId: input.contextId,
       createdAt: Date.now(), sizeBytes: input.blob.size,
       ...(input.destination ? { destination: input.destination } : {}),
+      ...(input.queued ? { queued: true as const } : {}),
     };
   }, current);
   publish();
   return id;
+}
+
+/** Hand a take back to the queue, or out of it to the person after an attempt that failed. */
+export async function setRecordingDraftQueued(id: string, ownerId: string, queued: boolean): Promise<void> {
+  if (!hasOwner(ownerId)) throw new Error('Recording owner is required');
+  await updateStoredValue<StoredRecording | undefined>(id, existing => {
+    if (!isDraft(existing) || existing.ownerId !== ownerId) return existing;
+    const { queued: _was, ...draft } = existing;
+    return queued ? { ...draft, queued: true, sentAgain: true } : draft;
+  }, requireStore());
+  publish();
 }
 
 

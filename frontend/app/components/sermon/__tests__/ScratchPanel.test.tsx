@@ -34,7 +34,6 @@ jest.mock("react-i18next", () => ({
         "scratch.capture.empty": "No scratch notes yet.",
         "scratch.capture.toBoard": "Work on the plan",
         "scratch.capture.back": "Scratch notes",
-        "scratch.voice.success": "Voice note added to scratch notes.",
         "scratch.voice.error": "Could not transcribe this scratch note.",
         "scratch.card.edit": "Edit note",
         "scratch.card.delete": "Delete note",

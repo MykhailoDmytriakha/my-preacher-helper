@@ -22,8 +22,10 @@ import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { getSectionLabel } from '@lib/sections';
 import { useTranslation } from '@locales/useTranslation';
 
+import IncomingTakeRow from './IncomingTakeRow';
 import ScratchSketchCard, { noteDropId, type ScratchMoveTarget } from './ScratchSketchCard';
 
+import type { QueuedTake } from '@/hooks/useDictationQueue';
 import type { ScratchNote, SermonOutline } from '@/models/models';
 import type { OutlineNoteTarget } from '@/utils/sermonNoteText';
 
@@ -92,6 +94,8 @@ interface ScratchSortingBoardProps {
   onRailCapture?: (kind: 'voice' | 'write') => void;
   /** Keep the pool open during recording, transcription, or while recovery controls are shown. */
   captureBusy?: boolean;
+  /** Recordings on their way to becoming notes; they stand on top of the pool, newest first. */
+  incomingTakes?: readonly QueuedTake[];
   /** Why the rail's microphone cannot record now (voice notes unavailable); nothing — it can. */
   railVoiceUnavailable?: string | null;
 }
@@ -209,7 +213,7 @@ function DropZone({ id, className, activeClass, readyClass = '', children, ariaL
 export default function ScratchSortingBoard({
   notes, outline, capture, isReadOnly, isNoteLocked = false, isScratchDraft, isReviewing = false, pointThoughtCount, renderText, onDelete,
   onPlace, onCreatePoint, onAddPoint, onAddSubPoint, onRemovePoint, onRenameTitle, onRemoveSubPoint, onRailCapture,
-  captureBusy = false, railVoiceUnavailable = null,
+  captureBusy = false, incomingTakes = [], railVoiceUnavailable = null,
 }: ScratchSortingBoardProps) {
   const { t } = useTranslation();
   const placementLocked = isReadOnly || isReviewing;
@@ -772,8 +776,9 @@ export default function ScratchSortingBoard({
             </div>
             {/* The rail stays beside the plan while the page scrolls; its own list scrolls inside it. */}
             <div className="flex flex-col gap-2 p-2.5 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain">
+              {incomingTakes.map((take) => <IncomingTakeRow key={take.id} take={take} />)}
               {displayed.pool.map((note) => card(note, 'pool', true))}
-              {displayed.pool.length === 0 && (
+              {displayed.pool.length === 0 && incomingTakes.length === 0 && (
                 <p className="rounded-xl border border-dashed border-gray-300 px-4 py-5 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">{t('scratch.sort.poolEmpty')}</p>
               )}
             </div>
