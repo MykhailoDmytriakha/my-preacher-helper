@@ -29,7 +29,7 @@ import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
 import { searchToKeep } from './searchKeeping';
-import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesToJudge, type Circle, type Intent, type OpenTarget } from './searchModel';
+import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesToJudge, type Circle, type Intent, type MorePressed, type OpenTarget } from './searchModel';
 import { SearchPreparationFailure } from './SearchPreparationFailure';
 import { SearchResults, type ReadLabels, type VerseRow } from './SearchResults';
 import { SignBar, type SearchSign } from './SignBar';
@@ -149,6 +149,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const [meaningOf, setMeaningOf] = useState<string | null>(null);
   /** The circle he chose to see whole; none for another line. */
   const [circle, setCircle] = useState<Circle | null>(null);
+  /** The last press under the verses, and the line it was made on: another line has none. */
+  const [pressedOn, setPressedOn] = useState<(MorePressed & { line: string }) | null>(null);
   /** How many times the history was cleared or a search taken out of it: an answer that comes after puts nothing back. */
   const historyRemoved = useRef(0);
   // The row the arrows are on, by what it is — a verse that moves down as books arrive stays chosen.
@@ -244,6 +246,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       return known && !isBrowserOffline() ? askWhichSay(asked, versesToJudge(searchIndexState(bible, order), query, known, options)) : undefined;
     };
     if (intent.kind === 'mapWord') {
+      setPressedOn(null);
       if (intent.is === 'own' && index.wordFormsReady && !index.index.knows(onlyItself(intent.word, language))) {
         toast.error(t('bible.wordPick.near.absent', { name: intent.word }));
         return;
@@ -252,8 +255,11 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       // His own word is worth reading at once; a word put out only takes away.
       if (intent.is === 'own') await readNew({ with: intent.word });
     } else {
-      if (intent.kind === 'readMore') { await askWhichSay(asked, intent.verses); return; }
-      if (await askMoreOfThought(asked, sourcesOf(query))) await readNew();
+      const mine = { by: intent.kind, count: model.rows.find((row) => row.type === 'map')?.count ?? 0, done: false, line: lineOf(bible, deferred, asWords) };
+      setPressedOn(mine);
+      if (intent.kind === 'readMore') await askWhichSay(asked, intent.verses);
+      else if (await askMoreOfThought(asked, sourcesOf(query))) await readNew();
+      setPressedOn((now) => (now === mine ? { ...mine, done: true } : now));
     }
   };
   const byDictionary = useDictionary(!thought && hasThought(chosenReading) ? chosenReading.query.text : thought && !thought.known && chosenReading.kind === 'search' ? chosenReading.query.text : null, bible, index, language, learnedNow());
@@ -266,10 +272,11 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       reading, books, answer, index, bible, locale, t, wide, asWords, bookReadAs: readAs?.kind === 'book' ? readAs.bookId : null, allBooks, fixChapters,
       opened: openedFrom(bible, searched, asWords), offline, layoutFixed, limit: limitFor(text),
       booksBegun, similar: text === deferred ? similar : null, thought: text === deferred ? thought : asked && thoughtNow(asked), circle, wordsRead, byDictionary: text === deferred ? byDictionary : null,
+      pressed: pressedOn?.line === lineOf(bible, text, asWords) ? pressedOn : null,
     }, (bookId, chapter, verse) => index.index.verseText(bookId, chapter, verse));
     return { model, searched, hits: reading.kind === 'search' ? answer?.hits ?? [] : [], keep: searchToKeep(reading, answer, searched, asWords, model.rows.some((row) => row.type === 'verse')) };
     // `index` changes whenever a book joins it: a new book answers again.
-  }, [bible, books, hereBook, asWords, index, answering, locale, t, wide, allBooks, fixChapters, offline, limitFor, deferred, chosen, similar, thought, phraseOf, circle, wordsRead, byDictionary]);
+  }, [bible, books, hereBook, asWords, index, answering, locale, t, wide, allBooks, fixChapters, offline, limitFor, deferred, chosen, similar, thought, phraseOf, circle, wordsRead, byDictionary, pressedOn]);
 
   const { model, searched: searchedLine, hits, keep } = useMemo(() => understand(deferred), [understand, deferred]);
 

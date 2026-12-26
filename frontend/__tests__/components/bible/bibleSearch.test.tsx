@@ -843,12 +843,43 @@ describe('verses like the line, and the line by its thought', () => {
 
   it('those not read yet are counted, never dropped in silence', async () => {
     await searchMercy();
-    expect(await screen.findByText(/^bible\.search\.meaning\.unread/)).toBeInTheDocument();
+    expect(await screen.findByText(/^bible\.search\.meaning\.readMoreText/)).toBeInTheDocument();
     askSaying.mockImplementation(async ({ verses: asked }) => ({ yes: asked, no: [] }));
     await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.meaning\.readMore/ }));
     await waitFor(() => expect(circle('near')).toBeInTheDocument());
     await userEvent.click(circle('near'));
     expect(found()).toContain('Лк 7:13');
+  });
+
+  // The owner, 2026-12-26: «я не увидел… кружочек, динамически показывающий загрузку».
+  it('whatever is being asked, a circle turns; the button pressed turns until all of it has come, and what it added is told', async () => {
+    const circles = () => document.querySelectorAll('[data-busy-circle]').length;
+    let give: (value: { yes: string[]; no: string[] }) => void = () => undefined;
+    const hold = () => askSaying.mockReturnValue(new Promise((done) => { give = done; }));
+    hold();
+    await searchMercy();
+    // The first reading: under the thought, over the verses.
+    const reading = await screen.findByText(/^bible\.search\.meaning\.judging/);
+    expect(circles()).toBe(1);
+    expect(reading.compareDocumentPosition(screen.getByRole('listbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => { give({ yes: [], no: ['Luke 7:13'] }); });
+    expect(circles()).toBe(0);
+
+    hold();
+    const button = screen.getByRole('button', { name: /^bible\.search\.meaning\.readMore/ });
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toBeDisabled();
+    expect(button.querySelector('[data-busy-circle]')).not.toBeNull();
+    expect(screen.queryByText(/^bible\.search\.meaning\.judging/)).not.toBeInTheDocument();
+    const { verses: wanted } = askSaying.mock.calls[1][0];
+    await act(async () => { give({ yes: wanted.slice(0, 1), no: wanted.slice(1) }); });
+    expect(await screen.findByText('bible.search.meaning.added{"count":1}')).toBeInTheDocument();
+    expect(circles()).toBe(0);
+
+    askThought.mockResolvedValueOnce({ ...MERCY });
+    await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.meaning\.findMore/ }));
+    expect(await screen.findByText('bible.search.meaning.noMore')).toBeInTheDocument();
   });
 
   it('a word is put out of the search and brought back, his own is added and its verses read at once', async () => {

@@ -3,6 +3,7 @@
 import { PlusIcon, XMarkIcon } from '@heroicons/react/20/solid';
 import { memo, useRef, useState } from 'react';
 
+import { BusyCircle } from '@/components/ui/BusyCircle';
 import { foundWordTone } from '@/utils/themeColors';
 import { TOUCH_AREA } from '@/utils/touchTarget';
 import { useTranslation } from '@locales/useTranslation';
@@ -100,7 +101,7 @@ export const FoundWordsLead = memo(function FoundWordsLead({ words, senses, thou
         <FoundWordGroup key={sense.word.term} sense={sense} at={words.terms.indexOf(sense.word.term)} close={close} words={words} />
       ))}
       <div role="status" className="space-y-1.5 empty:hidden">
-        {asking ? <p className="motion-safe:animate-pulse">{t('bible.wordPick.asking')}</p> : null}
+        {asking ? <p className="flex items-center gap-2"><BusyCircle className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300" />{t('bible.wordPick.asking')}</p> : null}
         {refused.length || thought?.refused ? (
           <p>
             {refused.length ? t('bible.wordPick.refused', { words: refused.map(({ word }) => `«${word.shown}»`).join(', ') }) : t('bible.search.meaning.refusedTitle')}{' '}

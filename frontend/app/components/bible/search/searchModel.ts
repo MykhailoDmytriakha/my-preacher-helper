@@ -50,6 +50,10 @@ export type Intent =
   /** Show the verses up to `limit`; the arrows go to `next`, the first of the new ones. */
   | { kind: 'more'; limit: number; next: string };
 
+export type MoreWay = { label: string; text: string; run: Extract<Intent, { kind: 'readMore' | 'findMore' }> };
+/** The last press under the verses: which button, how many verses there were, and whether all it asked for has come. */
+export type MorePressed = { by: MoreWay['run']['kind']; count: number; done: boolean };
+
 export type ModelRow =
   | { type: 'head'; key: string; title: string }
   /**
@@ -61,13 +65,14 @@ export type ModelRow =
   | { type: 'chapters'; key: string; bookId: string; count: number; pick: (chapter: number) => Intent }
   | { type: 'verse'; key: string; ref: string; pieces: Array<{ text: string; lit: boolean }>; seen: boolean; run: Intent }
   | { type: 'fix'; key: string; title: string; text: string; actions: ModelAction[]; chapters: { bookId: string; count: number; pick: (chapter: number) => Intent } | null }
-  | { type: 'more'; key: string; text: string }
+  /** A line of plain words; `busy` — something is on its way, and a circle turns beside it. */
+  | { type: 'more'; key: string; text: string; busy?: boolean }
   /** The thought of the line as the model read it, over the verses that say it. */
   | { type: 'said'; key: string; label: string; text: string }
   /** The words the thought is searched by, idea by idea, and the circles with their verses. */
   | { type: 'map'; key: string; ideas: { name: string; of?: string; sense?: string; words: (MapWord & { count: number })[] }[]; circles: { circle: Circle; count: number }[]; circle: Circle | null; count: number; ready: boolean }
-  /** Under the last verse: how many are not read yet, or more to be asked for. */
-  | { type: 'findMore'; key: string; label: string; text: string; busy: boolean; offline: boolean; run: Intent; second: { label: string; text: string; run: Intent } | null }
+  /** Under the last verse: the verses not read yet, and new words to be asked for; `busy` — the one at work, `note` — what the last press brought. */
+  | { type: 'findMore'; key: string; busy: MoreWay['run']['kind'] | null; offline: boolean; note: string | null; ways: MoreWay[] }
   /** The verses beyond those shown: pressed, the next ones join the list. */
   | { type: 'showMore'; key: string; title: string; meta: string; run: Intent };
 
@@ -147,6 +152,7 @@ export type ModelInput = {
   circle?: Circle | null;
   /** False while the words of the thought are looked up in the Bible, a few at a time (`useWordsRead`). */
   wordsRead?: boolean;
+  pressed?: MorePressed | null;
   /** What his dictionary finds for the phrase, while the AI was not asked (`useDictionary`). */
   byDictionary?: SetsFound | null;
 };
@@ -613,7 +619,7 @@ function groupedRows(input: ModelInput, verses: readonly InCircle[], limit: numb
  * look. The verses with his words stand while the AI is asked, and stay when it does not answer.
  */
 function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, empty: SearchModel, verseTextOf: VerseTextOf): SearchModel {
-  const { t, answer, similar, offline, index, limit } = input;
+  const { t, answer, similar, offline, index, limit, pressed } = input;
   const { query } = reading;
   const { known } = state;
   if (!known) {
@@ -674,6 +680,8 @@ function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, 
       ideas: (found?.ideas ?? known.ideas).map(({ name, of, sense, words }) => ({ name, of, sense, words: words.map((one) => ({ ...one, count: inWords.get(one.word) ?? 0 })) })),
     },
   ];
+  // Under the thought, not under the last verse: there it was out of sight, and the search looked finished (the owner, 2026-12-26).
+  const sayBusy = (key: string, text: string) => rows.splice(rows.findIndex(({ type }) => type === 'map') + 1, 0, { type: 'more', key, text, busy: true });
   const headOf = (circle: Circle, count: number): ModelRow => ({ type: 'head', key: `circle-${circle}`, title: `${t(`bible.search.meaning.circles.${circle === 'own' && like ? 'like' : circle}`)} · ${count}` });
   if (chosen) {
     rows.push(...groupedRows(input, chosen.verses, limit, matchers, true));
@@ -687,19 +695,29 @@ function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, 
       if (verses.length > few) rows.push({ type: 'showMore', key: `all-${circle}`, title: t('bible.search.meaning.showCircle', { count: verses.length }), meta: '', run: { kind: 'circle', circle } });
     });
   }
-  if (input.wordsRead === false) rows.push({ type: 'more', key: 'words-read', text: t('bible.search.meaning.walking') });
-  else if (waits) rows.push({ type: 'more', key: 'loading', text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) });
+  const working = pressed && !pressed.done ? pressed.by : null;
+  if (!working && input.wordsRead === false) sayBusy('words-read', t('bible.search.meaning.walking'));
+  else if (!working && waits) rows.push({ type: 'more', key: 'loading', busy: true, text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) });
   else if (offline) {
     if (!taken.size) rows.push({ type: 'more', key: 'nothing', text: t('bible.search.meaning.nothingText') });
     if (unread.length) rows.push({ type: 'more', key: 'unread', text: t('bible.search.meaning.unread', { count: unread.length }) });
   }
-  else if (isReading) rows.push({ type: 'more', key: 'judging', text: t('bible.search.meaning.judging', { count: Math.min(unread.length, JUDGED_MOST) }) });
+  else if (!working && isReading) sayBusy('judging', t('bible.search.meaning.judging', { count: Math.min(unread.length, JUDGED_MOST) }));
   else {
-    if (!taken.size) rows.push({ type: 'more', key: 'nothing', text: t('bible.search.meaning.nothingText') });
-    const said = state.more === 'refused' || state.judging === 'refused' ? 'refusedTitle' : state.more === 'nothing' ? 'noMore' : 'findMoreText';
+    if (!taken.size && !working) rows.push({ type: 'more', key: 'nothing', text: t('bible.search.meaning.nothingText') });
+    const added = pressed?.done ? taken.size - pressed.count : 0;
+    const note = working ? null
+      : state.more === 'refused' || state.judging === 'refused' ? t('bible.search.meaning.refusedTitle')
+        : added > 0 ? t('bible.search.meaning.added', { count: added })
+          : pressed ? t(`bible.search.meaning.${pressed.by === 'readMore' ? 'noneOfRead' : state.more === 'nothing' ? 'noMore' : 'onlyWords'}`) : null;
+    const next = Math.min(unread.length, JUDGED_MOST);
     rows.push({
-      type: 'findMore', key: 'find-more', busy: state.more === 'asking', offline, label: t('bible.search.meaning.findMore'), text: t(`bible.search.meaning.${said}`), run: { kind: 'findMore' },
-      second: unread.length && isWhole(index) ? { label: t('bible.search.meaning.readMore', { count: Math.min(unread.length, JUDGED_MOST) }), text: t('bible.search.meaning.unread', { count: unread.length }), run: { kind: 'readMore', verses: unread.map(({ key }) => key) } } : null,
+      type: 'findMore', key: 'find-more', busy: working, offline, note,
+      ways: [
+        // Pressed, its button stays in its place while the verses it asked for are read.
+        ...((unread.length && isWhole(index)) || working === 'readMore' ? [{ label: t('bible.search.meaning.readMore', { count: next }), text: t('bible.search.meaning.readMoreText', { count: unread.length }), run: { kind: 'readMore' as const, verses: unread.map(({ key }) => key) } }] : []),
+        { label: t('bible.search.meaning.findMore'), text: t('bible.search.meaning.findMoreText'), run: { kind: 'findMore' as const } },
+      ],
     });
   }
   return { ...empty, rows, offline: offline ? t('bible.search.meaning.offlineTitle') : null };
@@ -723,7 +741,7 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
     // The view offers the lexical-data retry; a missing dictionary is not a missing Bible.
     if (index.wordFormsError) return { ...empty, rows };
     // No book to search yet: on its way, or none came.
-    if (index.loading) rows.push({ type: 'more', key: 'loading', text: t(index.wordFormsReady ? 'bible.search.loadingBooks' : 'bible.search.preparingSearch') });
+    if (index.loading) rows.push({ type: 'more', key: 'loading', busy: true, text: t(index.wordFormsReady ? 'bible.search.loadingBooks' : 'bible.search.preparingSearch') });
     else rows.push(fix(t('bible.search.unavailableTitle'), t('bible.search.unavailableText')));
     return { ...empty, rows };
   }
@@ -742,10 +760,10 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
   const like = similar && similar !== 'pending' ? similar : null;
   if (!answer.hits.length && !prefixBooks.length) {
     // Books still arriving: nothing found yet is not «nothing»; nor while the verses like the line are looked for.
-    if (similar === 'pending' && !query.scope && coverage !== 'loading') rows.push({ type: 'more', key: 'looking', text: t('bible.search.similar.looking') });
+    if (similar === 'pending' && !query.scope && coverage !== 'loading') rows.push({ type: 'more', key: 'looking', busy: true, text: t('bible.search.similar.looking') });
     // With the verses like it there, «check the spelling» is no help: they are.
     else if (like?.hits.length && !query.scope) rows.push({ type: 'more', key: 'none-exact', text: query.terms.length > 1 ? t('bible.search.similar.noneExact') : t('bible.search.similar.noWord', { word: query.terms[0] }) });
-    else rows.push(coverage === 'loading' ? { type: 'more', key: 'loading', text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) } : nothingRow(input, query, answer, coverage));
+    else rows.push(coverage === 'loading' ? { type: 'more', key: 'loading', busy: true, text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) } : nothingRow(input, query, answer, coverage));
   }
   if (like?.hits.length) {
     rows.push({ type: 'head', key: 'similar-head', title: t('bible.search.similar.head', { count: like.hits.length }) });

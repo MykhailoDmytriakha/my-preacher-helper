@@ -3,6 +3,7 @@
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, DocumentDuplicateIcon, QuestionMarkCircleIcon, SignalSlashIcon, SparklesIcon } from '@heroicons/react/24/outline';
 import { memo } from 'react';
 
+import { BusyCircle } from '@/components/ui/BusyCircle';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -274,7 +275,12 @@ function OtherRow({ row, touch, textLang, showHowTo, onRun, onHowTo }: { row: Ex
     case 'fix':
       return <FixRow row={row} touch={touch} showHowTo={showHowTo} onRun={onRun} onHowTo={onHowTo} />;
     default:
-      return <p role="status" className="px-4 py-3 text-[13px] text-gray-500 dark:text-gray-400">{row.text}</p>;
+      return (
+        <p role="status" className="flex items-center gap-2 px-4 py-3 text-[13px] text-gray-500 dark:text-gray-400">
+          {row.busy ? <BusyCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-300" /> : null}
+          <span className="min-w-0">{row.text}</span>
+        </p>
+      );
   }
 }
 
@@ -287,7 +293,7 @@ function WidenBar({ widen, touch, wide, onRun }: { widen: NonNullable<SearchMode
   const failed = widen === 'refused' || widen === 'offline';
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-gray-100 px-4 py-2 dark:border-gray-800">
-      {widen === 'asking' ? <SparklesIcon className="h-4 w-4 text-indigo-600 motion-safe:animate-pulse dark:text-indigo-300" aria-hidden="true" /> : (
+      {widen === 'asking' ? <BusyCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-300" /> : (
         <button type="button" disabled={widen === 'offline'}
           // A mouse keeps the line its keys; a finger lets the phone's keyboard down.
           onMouseDown={(event) => { if (wide || !touch) event.preventDefault(); }}

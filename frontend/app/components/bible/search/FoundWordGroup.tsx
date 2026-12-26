@@ -3,6 +3,7 @@
 import { CheckIcon, PlusIcon, SparklesIcon, XMarkIcon } from '@heroicons/react/20/solid';
 import { useEffect, useRef, useState } from 'react';
 
+import { BusyCircle } from '@/components/ui/BusyCircle';
 import hover from '@/components/ui/HoverActions.module.css';
 import { foundWordTone } from '@/utils/themeColors';
 import { TOUCH_AREA } from '@/utils/touchTarget';
@@ -156,7 +157,7 @@ export function FoundWordGroup({ sense, at, close: offered, words }: {
             </form>
           ) : null}
           <button type="button" onClick={askOnceMore} disabled={!sense.askAgain || sense.asking} className={QUIET}>
-            <SparklesIcon className="h-4 w-4" aria-hidden="true" />{t('bible.wordPick.near.ask')}
+            {sense.asking ? <BusyCircle /> : <SparklesIcon className="h-4 w-4" aria-hidden="true" />}{t('bible.wordPick.near.ask')}
           </button>
         </div>
       ) : null}

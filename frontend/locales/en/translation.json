@@ -1095,11 +1095,11 @@
         "noWord": "This Bible does not have the word “{{word}}”."
       },
       "meaning": {
-        "asking": "AI is finding close words and the same thought…",
+        "asking": "Looking for close words and the same thought…",
         "thought": "The thought:",
         "again": "Try again",
-        "refusedTitle": "AI did not answer. The verses with your words are here.",
-        "offlineTitle": "Offline: your words, similar verses and your dictionary. AI will help when the connection is back.",
+        "refusedTitle": "It did not work this time. The verses with your words are here.",
+        "offlineTitle": "Offline: your words, similar verses and your dictionary. The rest will be found when the connection is back.",
         "judging": "Checking which say the same thought. Verses: {{count}}…",
         "nothingText": "No verses with this thought were found. Try saying it in other words.",
         "meant": "Most likely you were looking for",
@@ -1111,11 +1111,13 @@
         "addWord": "Add your own word: {{idea}}",
         "lists": "Circles of the search",
         "unread": "Found by the words but not checked yet: {{count}}",
-        "readMore": "Check {{count}} more",
-        "findMore": "Find more",
-        "findMoreText": "AI will look for other words and verses; what is found stays",
-        "finding": "Looking for more…",
-        "noMore": "AI found nothing new",
+        "readMore_one": "Check {{count}} more verse",
+        "readMore_other": "Check {{count}} more verses",
+        "readMoreText": "They have close words. Those with the same thought will be added. Left: {{count}}",
+        "findMore": "Get more words",
+        "findMoreText": "Finds new close words and the verses with them. The earlier ones stay.",
+        "noMore": "No new words or verses found.",
+        "onlyWords": "New words are added; they bring no new verses.",
         "widen": "Search wider",
         "widenText": "close words and the same thought",
         "circles": {
@@ -1125,7 +1127,9 @@
           "thought": "The same thought",
           "like": "Like your words"
         },
-        "showCircle": "Show all {{count}}"
+        "showCircle": "Show all {{count}}",
+        "added": "Verses added: {{count}}. They are above, in their lists.",
+        "noneOfRead": "Checked: none of these verses has the same thought."
       }
     },
     "copy": {
@@ -1178,7 +1182,7 @@
         "add": "More words close to “{{word}}”",
         "own": "Your own word",
         "save": "Add the word",
-        "ask": "Ask AI for more",
+        "ask": "Get more words",
         "nothing": "No other close words were found.",
         "waits": "It will be added when the whole Bible has loaded.",
         "more": "{{count}} more",

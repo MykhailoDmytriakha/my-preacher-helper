@@ -3,6 +3,7 @@
 import { CheckIcon, ChevronDownIcon, PlusIcon } from '@heroicons/react/20/solid';
 import { useState } from 'react';
 
+import { BusyCircle } from '@/components/ui/BusyCircle';
 import { TOUCH_AREA } from '@/utils/touchTarget';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -112,25 +113,27 @@ export function ThoughtMap({ row, touch, textLang, onRun }: Props) {
   );
 }
 
-/** Under the last verse: more to be asked for, and what the words found that is not read yet. */
+/**
+ * Under the last verse, the two ways to more: to have the verses with near words read, and to be given new words. Each button says what
+ * it brings, the one pressed turns until all its work is done, and what it added is told: the verses join their circles far above.
+ */
 export function FindMoreRow({ row, touch, onRun }: { row: Extract<ModelRow, { type: 'findMore' }>; touch: boolean; onRun: (intent: Intent) => void }) {
-  const { t } = useTranslation();
-  const button = `inline-flex shrink-0 items-center rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-800 ${touch ? 'h-11' : 'h-9'} ${FOCUS}`;
-  const text = 'min-w-0 flex-1 basis-48 text-[13px] text-gray-500 dark:text-gray-400';
   return (
-    <div className="space-y-2.5 border-t border-gray-100 px-4 py-3 dark:border-gray-800">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <button type="button" disabled={row.busy || row.offline} onClick={() => onRun(row.run)} className={button}>
-          {row.busy ? <span className="motion-safe:animate-pulse">{t('bible.search.meaning.finding')}</span> : row.label}
-        </button>
-        <p role="status" className={text}>{row.offline ? t('bible.search.meaning.offlineTitle') : row.text}</p>
-      </div>
-      {row.second && !row.offline ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <button type="button" disabled={row.busy} onClick={() => onRun(row.second!.run)} className={button}>{row.second.label}</button>
-          <p className={text}>{row.second.text}</p>
-        </div>
-      ) : null}
+    <div className="space-y-3 border-t border-gray-100 px-4 py-3 dark:border-gray-800">
+      <p role="status" className="text-[13px] font-medium text-gray-900 empty:hidden dark:text-gray-100">{row.note}</p>
+      {row.ways.map((way) => {
+        const isBusy = row.busy === way.run.kind;
+        return (
+          <div key={way.run.kind} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <button type="button" disabled={row.busy !== null || row.offline} aria-busy={isBusy} onClick={() => onRun(way.run)}
+              className={`inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-800 ${isBusy ? '' : 'disabled:opacity-50'} ${touch ? 'h-11' : 'h-9'} ${FOCUS}`}>
+              {isBusy ? <BusyCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-300" /> : null}
+              {way.label}
+            </button>
+            <p className="min-w-0 flex-1 basis-48 text-[13px] text-gray-500 dark:text-gray-400">{way.text}</p>
+          </div>
+        );
+      })}
     </div>
   );
 }
