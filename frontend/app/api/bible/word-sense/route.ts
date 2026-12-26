@@ -4,17 +4,18 @@ import { NextResponse } from 'next/server';
 
 import { getRequiredAuthenticatedUid } from '@/api/auth/requireAuthenticatedUid.server';
 import { usageCapResponse } from '@/api/errors/usageCapResponse';
-import { readBookText } from '@/services/bibleText.server';
+import { verseNameOf, versePlaceOf, versePlacesOf, verseTextOf } from '@/services/bibleVerse.server';
 import { keepSense, readSense, senseOf, sensesSince, type SensePlace } from '@/services/bibleWordSenses.server';
 import { consumeSlidingWindowRateLimit } from '@/services/rateLimit.server';
 import { storeFailureResponse, withStore } from '@/services/storeAvailability.server';
 import { isUsageCapReachedError } from '@/services/usageLimits';
-import { getBookIds, getLocalizedAbbrev } from '@/utils/bibleBooks';
-import { BIBLES, isBibleId, type BibleId } from '@/utils/bibles';
+import { getLocalizedAbbrev } from '@/utils/bibleBooks';
+import { BIBLES, isBibleId } from '@/utils/bibles';
 import { wordsOfText } from '@/utils/bibleSearch/words';
-import { verseWords } from '@/utils/bibleText';
 import { senseHolds, VERSES_ASKED } from '@/utils/wordSense';
 import { askWordSense } from '@clients/wordSense.structured';
+
+import type { VersePlace } from '@/utils/versification';
 
 /**
  * /api/bible/word-sense — what a word means in its verse, and where else this Bible speaks of the same thing.
@@ -29,33 +30,29 @@ import { askWordSense } from '@clients/wordSense.structured';
  * GET `?bible=<id>&since=<milliseconds>[&row=<id>]`: the entries of a Bible kept since, for a device catching up.
  * Auth first, before the body is read: a question spends the caller's AI allowance.
  */
-type Place = { book: string; chapter: number; verse: number };
-const PLACE = /^([1-3]? ?[A-Za-z ]+) (\d{1,3}):(\d{1,3})$/;
-const BOOKS = new Set(getBookIds());
 /** A row of the map, as `next` names it. */
 const ROW = /^[0-9a-f]{40}$/;
 /** A device catches up once an hour with the Bible it reads, a new one in a few passes; the day's reads are shared by the whole app. */
 const PASSES_AN_HOUR = 20;
 const isText = (value: unknown, longest: number): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= longest;
 
-function placeOf(name: unknown): Place | null {
-  const at = typeof name === 'string' ? PLACE.exec(name) : null;
-  return at && BOOKS.has(at[1]) ? { book: at[1], chapter: Number(at[2]), verse: Number(at[3]) } : null;
-}
-
 /** The entry a person asks about once more: its verse and its word. */
 function entryOf(value: unknown): { verse: string; term: string } | null {
   const { verse, term } = (value ?? {}) as Record<string, unknown>;
-  const at = placeOf(verse);
-  return at && isText(term, 40) ? { verse: keyOf(at), term } : null;
+  const at = versePlaceOf(verse);
+  return at && isText(term, 40) ? { verse: verseNameOf(at), term } : null;
 }
 
-const keyOf = ({ book, chapter, verse }: Place) => `${book} ${chapter}:${verse}`;
-
-async function textOf({ book, chapter, verse }: Place, bible: BibleId): Promise<string | null> {
-  const raw = (await readBookText(book, bible)).chapters[chapter - 1]?.[verse - 1];
-  return raw ? verseWords(raw) : null;
-}
+/** «скинию Молохову» over «скинию» is the verse again, twice for its two words (the owner, 2026-12-25): then the word stands alone; so it does when a Russian
+ * or Ukrainian word was explained in English. */
+const CYRILLIC = /\p{Script=Cyrillic}/u;
+const LETTERS = /\p{L}/gu;
+const saysMore = (sense: string, verse: string) => {
+  const own = new Set(wordsOfText(verse));
+  const words = wordsOfText(sense);
+  const script = CYRILLIC.test(verse) ? CYRILLIC : /\p{Script=Latin}/u;
+  return (sense.match(LETTERS) ?? []).every((letter) => script.test(letter)) && words.filter((word) => !own.has(word)).length * 2 >= words.length && words.length > 0;
+};
 
 const refused = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -67,18 +64,18 @@ export async function POST(request: Request) {
   const body: unknown = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') return refused('The body must be a JSON object');
   const { bible, verse, term, shown, others, again } = body as Record<string, unknown>;
-  const at = placeOf(verse);
+  const at = versePlaceOf(verse);
   if (!isBibleId(bible) || !at || !isText(term, 40) || !isText(shown, 60)) return refused('The Bible, the verse and the word are required');
-  const places = Array.isArray(others) && others.length <= VERSES_ASKED ? [...new Set(others)].map(placeOf) : null;
-  if (!places || places.some((place) => place === null)) return refused(`The other verses must be at most ${VERSES_ASKED} places`);
+  const places = versePlacesOf(others, VERSES_ASKED);
+  if (!places) return refused(`The other verses must be at most ${VERSES_ASKED} places`);
   const seen = again === undefined ? null : entryOf(again);
   if (again !== undefined && !seen) return refused('The entry asked about again is a verse and a word');
 
   try {
-    const text = await textOf(at, bible);
+    const text = await verseTextOf(at, bible);
     // The word must stand in the verse: the question, and the map after it, are about this Bible and nothing else.
     if (!text || !text.includes(shown) || wordsOfText(shown)[0] !== term) return refused('The verse does not have this word');
-    const asked = { bible, verse: keyOf(at), term };
+    const asked = { bible, verse: verseNameOf(at), term };
     const known = seen ? null : await readSense(asked, startedAt);
     if (known && senseHolds(known, places.length)) return NextResponse.json(known);
     // Asked once more, the words of the entry seen must be in hand. It speaks for this verse only if it is of it or named it.
@@ -87,8 +84,8 @@ export async function POST(request: Request) {
     const given = speaks?.close ?? [];
 
     const { language } = BIBLES[bible];
-    const named = (place: Place) => `${getLocalizedAbbrev(place.book, language)} ${place.chapter}:${place.verse}`;
-    const found = (await Promise.all((places as Place[]).map(async (place) => ({ key: keyOf(place), place: named(place), text: await textOf(place, bible) }))))
+    const named = (place: VersePlace) => `${getLocalizedAbbrev(place.book, language)} ${place.chapter}:${place.verse}`;
+    const found = (await Promise.all(places.map(async (place) => ({ key: verseNameOf(place), place: named(place), text: await verseTextOf(place, bible) }))))
       .flatMap((one) => (one.text ? [{ ...one, text: one.text }] : []));
     const answer = await askWordSense({ bible, place: named(at), verse: text, word: shown, others: found, given }, uid);
     const keys = (numbers: readonly number[]) => numbers.map((number) => found[number].key);
@@ -96,7 +93,7 @@ export async function POST(request: Request) {
     const other = keys(answer.other);
     // Told once to be of one sense, two verses stay so until told otherwise: what a person wrote at the one is read at the other.
     if (speaks && speaks.verse !== asked.verse && !same.includes(speaks.verse) && !other.includes(speaks.verse)) same.push(speaks.verse);
-    const sense = { ...asked, sense: answer.sense, same, other, close: [...new Set([...given, ...answer.close])], asked: found.length, at: Date.now() };
+    const sense = { ...asked, sense: saysMore(answer.sense, text) ? answer.sense : '', same, other, close: [...new Set([...given, ...answer.close])], asked: found.length, at: Date.now() };
     return NextResponse.json(await keepSense(sense));
   } catch (error) {
     if (isUsageCapReachedError(error)) return usageCapResponse(error);

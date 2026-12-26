@@ -2,17 +2,21 @@ import { getLocalizedAbbrev, getLocalizedBookName } from '@/utils/bibleBooks';
 import { phraseWordMatchers } from '@/utils/bibleSearch/phrases';
 import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSearch/place';
 import { canShowWordSearch, readSearch, type BookGroups, type LineReading, type SearchQuery, type SearchScope } from '@/utils/bibleSearch/query';
-import { scopeBookIds, type SearchAnswer, type WiderStep } from '@/utils/bibleSearch/results';
+import { inScope, scopeBookIds, type SearchAnswer, type WiderStep } from '@/utils/bibleSearch/results';
+import { verseName, versesInCloseWords, type CloseVerses } from '@/utils/bibleSearch/verseWords';
 import { matchesSurface, type WordMatcher } from '@/utils/bibleSearch/wordForms';
 import { piecesOfText } from '@/utils/bibleSearch/words';
+import { JUDGED_MOST, LONGEST_PHRASE, placesOfThought, type BibleThought } from '@/utils/bibleThought';
 import { formatScriptureReference } from '@/utils/scriptureReference';
 import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
 import { chapterCount, verseCount } from '@/utils/versification';
 
+import type { ThoughtState } from './thoughts';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BibleId } from '@/utils/bibles';
 import type { BooksBegun } from '@/utils/bibleSearch/lineChoice';
 import type { SearchIndexState } from '@/utils/bibleSearch/searchIndexStore';
+import type { SimilarVerses } from '@/utils/bibleSearch/similar';
 import type { TFunction } from 'i18next';
 
 /**
@@ -31,6 +35,8 @@ export type Intent =
   | { kind: 'open'; target: OpenTarget; fromSearch: boolean; withFound?: boolean }
   | { kind: 'write'; line: string; asWords?: boolean }
   | { kind: 'asWords'; on: boolean }
+  /** The line searched by its thought, or by its words again; asked once more after a refusal by the same press. */
+  | { kind: 'byMeaning'; on: boolean }
   | { kind: 'showChapters' }
   /** Show the verses up to `limit`; the arrows go to `next`, the first of the new ones. */
   | { kind: 'more'; limit: number; next: string };
@@ -47,6 +53,8 @@ export type ModelRow =
   | { type: 'verse'; key: string; ref: string; pieces: Array<{ text: string; lit: boolean }>; seen: boolean; run: Intent }
   | { type: 'fix'; key: string; title: string; text: string; actions: ModelAction[]; chapters: { bookId: string; count: number; pick: (chapter: number) => Intent } | null }
   | { type: 'more'; key: string; text: string }
+  /** The thought of the line as the model read it, over the verses that say it. */
+  | { type: 'said'; key: string; label: string; text: string }
   /** The verses beyond those shown: pressed, the next ones join the list. */
   | { type: 'showMore'; key: string; title: string; meta: string; run: Intent };
 
@@ -69,6 +77,8 @@ export type SearchModel = {
   offline: string | null;
   /** The line was typed with the English layout: what it was read as. */
   layout: string | null;
+  /** How the line is searched, for the switch over the results; null — no words to search, no switch. */
+  by: 'words' | 'meaning' | null;
 };
 
 type ChoiceRow = Extract<ModelRow, { type: 'place' | 'book' | 'verse' | 'showMore' }>;
@@ -115,6 +125,10 @@ export type ModelInput = {
   layoutFixed: string | null;
   /** The books the line's first letters may stand for, and which reading is shown (`chooseReading`). */
   booksBegun: BooksBegun | null;
+  /** Verses like the line (`similar.ts`), worked out once the line rests; 'pending' until then, null — not looked for. */
+  similar?: SimilarVerses | 'pending' | null;
+  /** The line is searched by its thought: what is known of it. */
+  thought?: ThoughtState | null;
 };
 
 const placeKey = (bookId: string, chapter: number, verse: number) => `${bookId} ${chapter}:${verse}`;
@@ -480,8 +494,110 @@ function offlineNote(input: ModelInput, scope: SearchScope | null, coverage: Cov
   return t(coverage === 'saved' ? 'bible.search.offline' : 'bible.search.partial', { kept: kept ? kept.length : index.indexed, total: ids ? ids.length : index.total, named });
 }
 
+type VerseAt = { book: string; chapter: number; verse: number; text: string };
+function verseRow(input: ModelInput, hit: VerseAt, matchers: readonly WordMatcher[]): ModelRow {
+  const key = placeKey(hit.book, hit.chapter, hit.verse);
+  return {
+    type: 'verse', key, ref: verseRef(hit.book, hit.chapter, hit.verse, input.locale), pieces: litPieces(hit.text, matchers), seen: input.opened.has(key),
+    run: { kind: 'open', target: { bookId: hit.book, chapter: hit.chapter, verse: hit.verse, toVerse: hit.verse }, fromSearch: true },
+  };
+}
+
+/** Whether the line has a thought to search by: words of its own, not signs and not a phrase asked for to the letter. */
+export const hasThought = (reading: LineReading): reading is Extract<LineReading, { kind: 'search' }> =>
+  reading.kind === 'search' && canShowWordSearch(reading.query) && reading.query.terms.length > 0 && !reading.query.phrases.length && !reading.query.terms.some((term) => /[*_]/.test(term)) && reading.query.text.length <= LONGEST_PHRASE;
+
+/** Verses like the line are looked for when its words together find few, or none: under a hundred of its own nobody reads them. */
+const FEW_HITS = 12;
+export const wantsSimilar = (reading: LineReading, answer: SearchAnswer | null): boolean =>
+  hasThought(reading) && answer !== null && answer.hits.length <= FEW_HITS && (answer.hits.length === 0 || reading.query.terms.length > 1);
+
+/** The walk over the whole Bible is kept for the answer shown: «Показать ещё» and a row chosen do not make it again. */
+let lastClose: { of: string; verses: CloseVerses } | null = null;
+function closeVersesOf({ index, version }: SearchIndexState, query: SearchQuery, close: BibleThought['close']): CloseVerses {
+  const of = `${index.id} ${version} ${JSON.stringify([query.terms, close])}`;
+  if (lastClose?.of !== of) lastClose = { of, verses: versesInCloseWords(index, query.terms, close, query.language, { andItself: true }) };
+  return lastClose.verses;
+}
+
+const canBeJudged = (index: SearchIndexState): boolean => index.wordFormsReady && index.indexed >= index.total;
+
+/** The verses found by the close words alone, of the whole Bible: to be read for the thought. None while the Bible is not all here:
+ * a book that comes later would be left out as if it had been read. */
+export function versesToJudge(index: SearchIndexState, query: SearchQuery, known: BibleThought): string[] {
+  if (!canBeJudged(index)) return [];
+  const has = new Set(placesOfThought(known));
+  return closeVersesOf(index, query, known.close).hits.map(verseName).filter((name) => !has.has(name));
+}
+
+/** The next hundred of `hits`, a press away. */
+function showMoreRow({ t, limit }: ModelInput, hits: readonly Omit<VerseAt, 'text'>[]): ModelRow {
+  const next = hits[limit];
+  return {
+    type: 'showMore', key: 'show-more',
+    title: t('bible.search.showMore', { count: Math.min(SHOWN_VERSES, hits.length - limit) }),
+    meta: t('bible.search.shownOf', { shown: limit, count: hits.length }),
+    run: { kind: 'more', limit: limit + SHOWN_VERSES, next: placeKey(next.book, next.chapter, next.verse) },
+  };
+}
+
+/** How many of the close words the line over their verses names. */
+const CLOSE_SHOWN = 6;
+
+/** The verses that say what the line says, nearest first, under the thought as it was understood: a person sees at once if it was not. */
+function thoughtModel(input: ModelInput, query: SearchQuery, state: ThoughtState, empty: SearchModel, verseTextOf: VerseTextOf): SearchModel {
+  const { t, answer, similar, offline, index, limit } = input;
+  const by = 'meaning' as const;
+  const { known } = state;
+  if (state.asking) return { ...empty, by, rows: [{ type: 'more', key: 'thinking', text: t('bible.search.meaning.asking') }] };
+  if (!known) {
+    return { ...empty, by, rows: [fix(t(offline ? 'bible.search.meaning.offlineTitle' : 'bible.search.meaning.refusedTitle'), t(offline ? 'bible.search.meaning.offlineText' : 'bible.search.meaning.refusedText'),
+      [{ label: t('bible.search.meaning.again'), primary: true, run: { kind: 'byMeaning', on: true } }])] };
+  }
+  const matchers = [...(answer?.matchers ?? []), ...(similar && similar !== 'pending' ? similar.matchers : [])];
+  const versesOfPlaces = (places: readonly string[]) => places.flatMap((key): VerseAt[] => {
+    const at = key.lastIndexOf(' ');
+    const [chapter, verse] = key.slice(at + 1).split(':').map(Number);
+    const hit = { book: key.slice(0, at), chapter, verse };
+    const text = verseTextOf(hit.book, chapter, verse);
+    // Its book is not on this device yet: the place is told, its words come with the book.
+    if (!inScope(hit, query.scope) || (!text && index.index.has(hit.book))) return [];
+    return [{ ...hit, text: text ?? '…' }];
+  });
+  const shades = known.shades.map(({ says, places }) => ({ says, verses: versesOfPlaces(places) })).filter((shade) => shade.verses.length);
+  const verses = shades.flatMap((shade) => shade.verses);
+  const said: ModelRow = { type: 'said', key: 'said', label: t('bible.search.meaning.thought'), text: known.thought };
+  // Then the line in this Bible's other words: a model names a dozen verses, the words it names find them all.
+  const has = new Set(verses.map((verse) => placeKey(verse.book, verse.chapter, verse.verse)));
+  // The answer kept is there before the words of the Bible are: it stands, and the close words join it when they can be told.
+  const inClose = index.wordFormsReady ? closeVersesOf(index, query, known.close) : null;
+  const found = (inClose?.hits ?? []).filter((hit) => !has.has(placeKey(hit.book, hit.chapter, hit.verse)) && inScope(hit, query.scope));
+  // Read for the thought, only those that say it stay.
+  const saying = known.saying && new Set(known.saying);
+  const others = saying ? found.filter((hit) => saying.has(verseName(hit))) : found;
+  const waits = index.loading && index.indexed < index.total;
+  if (!verses.length && !others.length && !waits) return { ...empty, by, rows: [said, fix(query.scope ? notFoundTitle(query.scope, input.locale, t) : t('bible.search.nothingTitle'), t('bible.search.meaning.nothingText'))] };
+  const rows: ModelRow[] = [said, ...shades.flatMap((shade, at): ModelRow[] => [
+    // One side needs no name of its own: the thought over it says it.
+    ...(shades.length > 1 && shade.says ? [{ type: 'head' as const, key: `shade-${at}`, title: shade.says }] : []),
+    ...shade.verses.map((verse) => verseRow(input, verse, [...matchers, ...(inClose?.matchers ?? [])])),
+  ])];
+  if (waits) rows.push({ type: 'more', key: 'loading', text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) });
+  // To be read for the thought: the list does not show what it may take back.
+  if (!saying && !offline && state.judging !== 'refused' && (waits || canBeJudged(index)) && others.length) {
+    if (!waits) rows.push({ type: 'more', key: 'judging', text: t('bible.search.meaning.judging', { count: Math.min(others.length, JUDGED_MOST) }) });
+    return { ...empty, by, rows };
+  }
+  if (inClose && others.length) {
+    rows.push({ type: 'head', key: 'close-head', title: saying ? t('bible.search.meaning.alsoSaid', { count: others.length }) : t('bible.search.meaning.inOtherWords', { words: inClose.words.slice(0, CLOSE_SHOWN).join(', '), count: others.length }) });
+  }
+  others.slice(0, limit).forEach((hit) => rows.push(verseRow(input, hit, inClose?.matchers ?? [])));
+  if (others.length > limit) rows.push(showMoreRow(input, others));
+  return { ...empty, by, rows };
+}
+
 function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 'search' }>, empty: SearchModel): SearchModel {
-  const { answer, index, opened, locale, t, limit } = input;
+  const { answer, index, t, limit, similar } = input;
   const { query, prefixBooks } = reading;
   const words = vocabulary(input);
   const rows: ModelRow[] = [];
@@ -505,28 +621,27 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
     if (answer.kin && position === answer.kin.own) {
       rows.push({ type: 'head', key: 'kin-head', title: t('bible.search.kinHead', { words: answer.kin.forms.slice(0, KIN_FORMS_SHOWN).join(', '), count: answer.hits.length - answer.kin.own }) });
     }
-    const key = placeKey(hit.book, hit.chapter, hit.verse);
-    rows.push({
-      type: 'verse', key, ref: verseRef(hit.book, hit.chapter, hit.verse, locale), pieces: litPieces(hit.text, highlightMatchers), seen: opened.has(key),
-      run: { kind: 'open', target: { bookId: hit.book, chapter: hit.chapter, verse: hit.verse, toVerse: hit.verse }, fromSearch: true },
-    });
+    rows.push(verseRow(input, hit, highlightMatchers));
   });
   if (answer.hits.length > limit) {
     // The rest are a press away, a step at a time: «Господь» finds thousands, and the list stays quick.
-    const next = answer.hits[limit];
-    rows.push({
-      type: 'showMore', key: 'show-more',
-      title: t('bible.search.showMore', { count: Math.min(SHOWN_VERSES, answer.hits.length - limit) }),
-      meta: t('bible.search.shownOf', { shown: limit, count: answer.hits.length }),
-      run: { kind: 'more', limit: limit + SHOWN_VERSES, next: placeKey(next.book, next.chapter, next.verse) },
-    });
+    rows.push(showMoreRow(input, answer.hits));
   }
+  const like = similar && similar !== 'pending' ? similar : null;
   if (!answer.hits.length && !prefixBooks.length) {
-    // Books still arriving: nothing found yet is not «nothing».
-    rows.push(coverage === 'loading' ? { type: 'more', key: 'loading', text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) } : nothingRow(input, query, answer, coverage));
+    // Books still arriving: nothing found yet is not «nothing»; nor while the verses like the line are looked for.
+    if (similar === 'pending' && !query.scope && coverage !== 'loading') rows.push({ type: 'more', key: 'looking', text: t('bible.search.similar.looking') });
+    // With the verses like it there, «check the spelling» is no help: they are.
+    else if (like?.hits.length && !query.scope) rows.push({ type: 'more', key: 'none-exact', text: query.terms.length > 1 ? t('bible.search.similar.noneExact') : t('bible.search.similar.noWord', { word: query.terms[0] }) });
+    else rows.push(coverage === 'loading' ? { type: 'more', key: 'loading', text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) } : nothingRow(input, query, answer, coverage));
+  }
+  if (like?.hits.length) {
+    rows.push({ type: 'head', key: 'similar-head', title: t('bible.search.similar.head', { count: like.hits.length }) });
+    like.hits.forEach((hit) => rows.push(verseRow(input, hit, like.matchers)));
   }
   return {
     rows,
+    by: hasThought(reading) ? 'words' : null,
     head: answer.hits.length ? searchHead(input, query, answer, coverage) : null,
     offline: coverage === 'saved' || coverage === 'loaded' ? offlineNote(input, query.scope, coverage) : null,
     layout: input.layoutFixed,
@@ -535,7 +650,7 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
 
 export function buildSearchModel(input: ModelInput, verseTextOf: VerseTextOf): SearchModel {
   const { reading, bible, t, layoutFixed } = input;
-  const empty: SearchModel = { rows: [], head: null, offline: null, layout: layoutFixed };
+  const empty: SearchModel = { rows: [], head: null, offline: null, layout: layoutFixed, by: null };
   switch (reading.kind) {
     case 'empty':
       return { ...empty, layout: null };
@@ -549,7 +664,7 @@ export function buildSearchModel(input: ModelInput, verseTextOf: VerseTextOf): S
     case 'tooShort':
       return { ...empty, rows: [fix(t('bible.search.tooShortTitle'), t('bible.search.tooShortText', { example: t(`bible.search.examples.${bible}.tooShort`) }))] };
     case 'search':
-      return searchModel(input, reading, empty);
+      return input.thought && hasThought(reading) ? thoughtModel(input, reading.query, input.thought, empty, verseTextOf) : searchModel(input, reading, empty);
     default:
       return { ...empty, rows: placeRows(input, verseTextOf) };
   }

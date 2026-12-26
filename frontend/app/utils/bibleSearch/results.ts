@@ -53,7 +53,7 @@ export function scopeBookIds(scope: SearchScope): readonly string[] {
   return scope.kind === 'book' ? [scope.bookId] : scope.bookIds;
 }
 
-function inScope(hit: VerseHit, scope: SearchScope | null): boolean {
+export function inScope(hit: Omit<VerseHit, 'text'>, scope: SearchScope | null): boolean {
   if (!scope) return true;
   if (scope.kind !== 'book') return scope.bookIds.includes(hit.book);
   if (hit.book !== scope.bookId) return false;

@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, DocumentDuplicateIcon, QuestionMarkCircleIcon, SignalSlashIcon } from '@heroicons/react/24/outline';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, DocumentDuplicateIcon, QuestionMarkCircleIcon, SignalSlashIcon, SparklesIcon } from '@heroicons/react/24/outline';
 import { memo } from 'react';
 
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -260,11 +260,40 @@ function OtherRow({ row, touch, showHowTo, onRun, onHowTo }: { row: Exclude<Mode
       return <p className="px-4 pb-1.5 pt-3.5 text-xs font-semibold text-gray-500 dark:text-gray-400">{row.title}</p>;
     case 'chapters':
       return <div className="px-4 pb-4"><ChapterTiles count={row.count} touch={touch} onPick={(chapter) => onRun(row.pick(chapter))} /></div>;
+    case 'said':
+      return (
+        <p className="px-4 pb-2 pt-3 text-[15px] leading-relaxed text-gray-900 dark:text-white">
+          <span className="mr-1.5 text-[13px] text-gray-500 dark:text-gray-400">{row.label}</span>{row.text}
+        </p>
+      );
     case 'fix':
       return <FixRow row={row} touch={touch} showHowTo={showHowTo} onRun={onRun} onHowTo={onHowTo} />;
     default:
       return <p role="status" className="px-4 py-3 text-[13px] text-gray-500 dark:text-gray-400">{row.text}</p>;
   }
+}
+
+/** By the line's words, which finds as one types, or by its thought, which asks a model: only pressed, never by itself. */
+function SearchBySwitch({ by, touch, wide, onRun }: { by: 'words' | 'meaning'; touch: boolean; wide: boolean; onRun: (intent: Intent) => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="border-b border-gray-100 px-4 py-2 dark:border-gray-800">
+      <div role="group" aria-label={t('bible.search.meaning.by')} className="inline-flex rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800">
+        {(['words', 'meaning'] as const).map((one) => (
+          <button key={one} type="button" aria-pressed={by === one}
+            // A mouse keeps the line its keys; a finger lets the phone's keyboard down.
+            onMouseDown={(event) => { if (wide || !touch) event.preventDefault(); }}
+            onClick={() => { if (by !== one) onRun({ kind: 'byMeaning', on: one === 'meaning' }); }}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${touch ? 'h-10' : 'h-7'} ${by === one
+              ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-600 dark:text-white'
+              : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'}`}>
+            {one === 'meaning' ? <SparklesIcon className="h-4 w-4 text-indigo-600 dark:text-indigo-300" aria-hidden="true" /> : null}
+            {t(`bible.search.meaning.${one}`)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /** Where it looked, how many, the forms and the wider places; then, when many, the books to narrow to. */
@@ -355,6 +384,7 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
           {t('bible.search.layoutFixed')} <span className="font-semibold text-gray-900 dark:text-white">«{model.layout}»</span>
         </p>
       ) : null}
+      {model.by ? <SearchBySwitch by={model.by} touch={touch} wide={wide} onRun={onRun} /> : null}
       {head ? <SearchHeadView head={head} chipHeight={chipHeight} onRun={onRun} onToggleBooks={onToggleBooks} /> : null}
       {before.map(other)}
       {choices.length ? (

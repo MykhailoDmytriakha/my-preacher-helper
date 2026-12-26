@@ -10,12 +10,13 @@ import { useStableHandler } from '@/hooks/useStableHandler';
 import { BIBLES, type BibleId } from '@/utils/bibles';
 import { answeringOf, chooseReading } from '@/utils/bibleSearch/lineChoice';
 import { canShowWordSearch, readLine, readSearch } from '@/utils/bibleSearch/query';
-import { loadSearchIndex, useSearchIndex } from '@/utils/bibleSearch/searchIndexStore';
+import { loadSearchIndex, searchIndexState, useSearchIndex } from '@/utils/bibleSearch/searchIndexStore';
 import { searchVerseWords } from '@/utils/bibleSearch/verseWords';
 import { lineKey } from '@/utils/bibleSearch/words';
 import { isBrowserOffline } from '@/utils/connectivity';
 import { withModifier } from '@/utils/keyboardModifier';
 import { verseCopyText } from '@/utils/verseCopy';
+import { withinDeadline } from '@/utils/withinDeadline';
 import { useTranslation } from '@locales/useTranslation';
 
 import { booksOf, bookSequence } from '../bookOrder';
@@ -27,13 +28,16 @@ import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
 import { searchToKeep } from './searchKeeping';
-import { buildSearchModel, rowForEnter, SHOWN_VERSES, type Intent, type OpenTarget } from './searchModel';
+import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesToJudge, type Intent, type OpenTarget } from './searchModel';
 import { SearchPreparationFailure } from './SearchPreparationFailure';
 import { SearchResults, type ReadLabels, type VerseRow } from './SearchResults';
 import { SignBar, type SearchSign } from './SignBar';
+import { askThought, askWhichSay, comesFrom, isByMeaning, lineOf, setByMeaning, thoughtNow, useThought, type ThoughtPhrase } from './thoughts';
 import { useSearchKeeping } from './useSearchKeeping';
+import { useSimilar } from './useSimilar';
 
 import type { AppLocale } from '@/utils/appLocale';
+import type { LineReading } from '@/utils/bibleSearch/query';
 
 /**
  * THE ONE LINE OF THE BIBLE (canvas v58, the owner 2026-10-23: «вот это то, что нужно»): a place to open
@@ -81,6 +85,8 @@ export type BibleSearchProps = {
   keepsLine?: boolean;
 };
 
+/** So long a search by the thought waits for the books still on their way, to see where the line comes from; then it asks without. */
+const BOOKS_AWAITED_MS = 8_000;
 const ICON_BUTTON = 'inline-flex shrink-0 items-center justify-center rounded-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
 
 /** The row lit in the results: on a touch screen only one chosen by a press or the arrows, on a computer the arrows' row. */
@@ -136,6 +142,10 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const [line, setLine] = useState('');
   const [panel, setPanel] = useState<Panel>(() => (openWithRecent ? (history.length ? 'history' : 'help') : 'none'));
   const [asWords, setAsWords] = useState(false);
+  // The line searched by its thought (`thoughts.ts`): the very line it was asked of; another one is searched by its words again.
+  const [meaningOf, setMeaningOf] = useState<string | null>(null);
+  /** How many times the history was cleared or a search taken out of it: an answer that comes after puts nothing back. */
+  const historyRemoved = useRef(0);
   // The row the arrows are on, by what it is — a verse that moves down as books arrive stays chosen.
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   // A row chosen by the person — pressed, or reached by the arrows (an iPad's keyboard too): on a touch screen it alone
@@ -178,18 +188,31 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // How many verses a line shows: forty, or as many as «Показать ещё» opened on this very line.
   const limitFor = useCallback((text: string) => (more && more.line === lineKey(text) && more.asWords === asWords ? more.limit : SHOWN_VERSES), [more, asWords]);
   const answering = useMemo(() => answeringOf(index.index, index.indexed, books, index.wordFormsReady), [index, books]);
+  const chosen = useMemo(() => chooseReading(deferred, { bible, books, hereBook, asWords }, answering), [deferred, bible, books, hereBook, asWords, answering]);
+  const similar = useSimilar(chosen, index, language);
+  // The thought asked of this very line, in this Bible; another line, or another Bible, is searched by its words.
+  const phraseOf = useCallback((text: string, reading: LineReading): ThoughtPhrase | null =>
+    (meaningOf !== null && meaningOf === lineOf(bible, text, asWords) && hasThought(reading) ? { bible, phrase: reading.query.text } : null), [meaningOf, bible, asWords]);
+  const thought = useThought(phraseOf(deferred, chosen.reading));
+  const { reading: chosenReading } = chosen;
+  useEffect(() => {
+    const asked = phraseOf(deferred, chosenReading);
+    if (!asked || !thought?.known || thought.known.saying || thought.judging || offline || chosenReading.kind !== 'search') return;
+    void askWhichSay(asked, versesToJudge(index, chosenReading.query, thought.known));
+  }, [phraseOf, deferred, chosenReading, thought, offline, index]);
   const understand = useCallback((text: string) => {
-    const { reading, answer, layoutFixed, booksBegun } = chooseReading(text, { bible, books, hereBook, asWords }, answering);
+    const { reading, answer, layoutFixed, booksBegun } = text === deferred ? chosen : chooseReading(text, { bible, books, hereBook, asWords }, answering);
     const searched = layoutFixed ?? text;
+    const asked = text === deferred ? null : phraseOf(text, reading);
     const readAs = asWords ? readSearch(searched, { bible, books }).scope : null;
     const model = buildSearchModel({
       reading, books, answer, index, bible, locale, t, wide, asWords, bookReadAs: readAs?.kind === 'book' ? readAs.bookId : null, allBooks, fixChapters,
       opened: openedFrom(bible, searched, asWords), offline, layoutFixed, limit: limitFor(text),
-      booksBegun,
+      booksBegun, similar: text === deferred ? similar : null, thought: text === deferred ? thought : asked && thoughtNow(asked),
     }, (bookId, chapter, verse) => index.index.verseText(bookId, chapter, verse));
     return { model, searched, hits: reading.kind === 'search' ? answer?.hits ?? [] : [], keep: searchToKeep(reading, answer, searched, asWords, model.rows.some((row) => row.type === 'verse')) };
     // `index` changes whenever a book joins it: a new book answers again.
-  }, [bible, books, hereBook, asWords, index, answering, locale, t, wide, allBooks, fixChapters, offline, limitFor]);
+  }, [bible, books, hereBook, asWords, index, answering, locale, t, wide, allBooks, fixChapters, offline, limitFor, deferred, chosen, similar, thought, phraseOf]);
 
   const { model, searched: searchedLine, hits, keep } = useMemo(() => understand(deferred), [understand, deferred]);
 
@@ -235,6 +258,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
 
   const write = (next: string, wordsOn = false) => {
     setLine(next);
+    setMeaningOf(null);
     setAsWords(wordsOn);
     setSelectedKey(null);
     setAllBooks(false);
@@ -249,6 +273,9 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
    */
   const writeKept = (kept: string, wordsOn: boolean) => {
     write(kept, wordsOn);
+    // Left by its thought, it comes back so: the answer is on the device.
+    const of = lineOf(bible, kept, wordsOn);
+    if (isByMeaning(of)) setMeaningOf(of);
     const last = lastSearchOf(bible, kept, wordsOn);
     if (last) {
       if (last.limit > SHOWN_VERSES) setMore({ line: lineKey(kept), asWords: wordsOn, limit: last.limit });
@@ -285,6 +312,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const copyVerse = (row: VerseRow) => {
     if (row.run.kind !== 'open') return;
     const { bookId, chapter, verse } = row.run.target;
+    // Told by its place alone, its words not here yet: there is nothing to copy.
+    if (index.index.verseText(bookId, chapter, verse) === null) return;
     setCopiedKey(row.key);
     keepShown();
     void copyToClipboard(verseCopyText([{ chapter, verse, words: row.pieces.map((piece) => piece.text).join('') }], 'quote', copyNamesOf(bible, bookId, i18n.language, t)));
@@ -317,6 +346,36 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
         setSelectedKey(null);
         if (!touch) focusLine();
         break;
+      case 'byMeaning': {
+        setSelectedKey(null);
+        setChosenKey(null);
+        if (!intent.on) {
+          setByMeaning(lineOf(bible, from, asWords), false);
+          setMeaningOf(null);
+          break;
+        }
+        // The line as it stands in the field: the rows pressed over may still be of a shorter one.
+        const { reading, layoutFixed } = line === deferred ? chosen : chooseReading(line, { bible, books, hereBook, asWords }, answering);
+        const searched = layoutFixed ?? line;
+        const of = lineOf(bible, searched, asWords);
+        if (!hasThought(reading)) break;
+        setByMeaning(of, true);
+        setMeaningOf(lineOf(bible, line, asWords));
+        const removed = historyRemoved.current;
+        void askThought({ bible, phrase: reading.query.text }, async () => {
+          // Pressed before the whole Bible is here, the line would seem to come from the few books that are (2026-12-25).
+          await withinDeadline(() => loadSearchIndex(bible, order), performance.now() + BOOKS_AWAITED_MS, () => new Error('The books are still on their way')).catch(() => undefined);
+          const here = searchIndexState(bible, order);
+          return here.wordFormsReady ? comesFrom(here.index, reading.query, books, bible) : [];
+        }, { again: true })
+          .then((known) => {
+            // Refused, the line comes back by its words. Found by its thought, it is worth coming back to though its words found
+            // nothing — unless the person has gone back to the words or cleared the history since.
+            if (!known) setByMeaning(of, false);
+            else if (known.shades.length && isByMeaning(of) && removed === historyRemoved.current) rememberSearch(searched, bible, asWords);
+          });
+        break;
+      }
       case 'showChapters':
         setFixChapters(true);
         break;
@@ -352,6 +411,11 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const historyRows: HistoryRow[] = history.map((entry, i) => ({ entry, count: historyCounts?.[i] ?? null }));
   const historyActive = history.length ? Math.min(historySelected, history.length - 1) : null;
 
+  const removeEntry = (entry: SearchHistoryEntry) => {
+    historyRemoved.current += 1;
+    forgetEntry(entry);
+  };
+
   const openPanel = (next: Panel) => {
     setPanel((now) => (now === next ? 'none' : next));
     setHistorySelected(0);
@@ -378,7 +442,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     // Shift+Delete takes the chosen search out of the history, as in a browser's address line.
     if (panel === 'history' && event.key === 'Delete' && event.shiftKey && historyActive !== null) {
       event.preventDefault();
-      forgetEntry(history[historyActive]);
+      removeEntry(history[historyActive]);
       return;
     }
     if (panel === 'history' && choosing) {
@@ -494,8 +558,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     if (!first || !onOpenFound) return;
     run({ kind: 'open', target: { bookId: first.bookId, chapter: first.chapter, verse: first.verse }, fromSearch: true, withFound: true });
   });
-  const allInBible = useMemo(() => (onOpenFound && hits.length && model.head ? { label: t('bible.search.allInBible', { count: hits.length }), count: hits.length, onPress: openAllFound } : null),
-    [onOpenFound, hits.length, model.head, t, openAllFound]);
+  const allInBible = useMemo(() => (onOpenFound && hits.length && model.head && model.by !== 'meaning' ? { label: t('bible.search.allInBible', { count: hits.length }), count: hits.length, onPress: openAllFound } : null),
+    [onOpenFound, hits.length, model.head, model.by, t, openAllFound]);
   const showKeys = !touch && pickable.length > 1;
   const keysCopy = activeRow?.type === 'verse' ? withModifier('C') : null;
   const keysHint = useMemo(() => (showKeys ? { esc: t('bible.search.keysClear'), copy: keysCopy } : null), [showKeys, keysCopy, t]);
@@ -533,6 +597,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             value={line}
             onChange={(event) => {
               setLine(event.target.value);
+              setMeaningOf(null);
               setSelectedKey(null);
               setAsWords(false);
               setAllBooks(false);
@@ -606,9 +671,10 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             example={t(`bible.search.examples.${bible}.book`)}
             onPick={writeAgain}
             onTry={(example) => write(example)}
-            onRemove={forgetEntry}
+            onRemove={removeEntry}
             onClear={() => {
               declineAll();
+              historyRemoved.current += 1;
               setCleared(clearSearchHistory());
             }}
             onUndo={() => {

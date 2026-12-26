@@ -1087,7 +1087,29 @@
       "booksPlaceTitle": "Which book?",
       "booksPlaceText": "The place is in each of them: {{books}}.",
       "booksWhole": "Search the books whole",
-      "allInBible": "All {{count}} in the Bible"
+      "allInBible": "All {{count}} in the Bible",
+      "similar": {
+        "head": "Similar · {{count}}",
+        "looking": "Looking for similar verses…",
+        "noneExact": "No verse has all these words.",
+        "noWord": "This Bible does not have the word “{{word}}”."
+      },
+      "meaning": {
+        "by": "Search by",
+        "words": "By words",
+        "meaning": "By meaning",
+        "asking": "Looking for verses with the same thought…",
+        "thought": "The thought:",
+        "again": "Try again",
+        "refusedTitle": "Search by meaning did not answer",
+        "refusedText": "Search by words works as usual.",
+        "offlineTitle": "Search by meaning needs a connection",
+        "offlineText": "Search by words works offline too.",
+        "judging": "Reading more verses with close words: {{count}}…",
+        "alsoSaid": "The same thought in other verses · {{count}}",
+        "nothingText": "No verses with this thought were found. Try saying it in other words.",
+        "inOtherWords": "In these and close words: {{words}} · {{count}}"
+      }
     },
     "copy": {
       "menu": "Verse {{place}}",
@@ -1147,7 +1169,8 @@
         "covered": "“{{name}}” is already found with “{{word}}”.",
         "short": "“{{name}}” is too short a word to search for.",
         "failed": "It was not saved. Please try again."
-      }
+      },
+      "thoughtFirst": "By the thought first · {{count}}, then by the words"
     },
     "found": {
       "position": "{{at}} of {{count}}",

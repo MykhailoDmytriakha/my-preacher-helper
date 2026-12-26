@@ -14,9 +14,11 @@ import { BookNavigator, SearchPicker } from '@/components/bible/BiblePicker';
 import { BibleSearch } from '@/components/bible/search/BibleSearch';
 import { closeFound, showFound, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { rememberOpened, resetLastSearchForTests } from '@/components/bible/search/lastSearch';
+import { isByMeaning, lineOf, resetThoughtsForTests } from '@/components/bible/search/thoughts';
 import { rememberSearch, resetSearchHistoryForTests } from '@/components/bible/searchHistoryStore';
 import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
 import { SermonScripturePicker } from '@/components/sermon/SermonScripturePicker';
+import { fetchBibleThought, fetchVersesSaying } from '@/services/bibleThought.service';
 import { leadingReference } from '@/utils/bibleLink';
 import { resetSearchIndexesForTests } from '@/utils/bibleSearch/searchIndexStore';
 import { bookSlug, fetchBookText } from '@/utils/bibleText';
@@ -33,6 +35,10 @@ jest.mock('@/utils/bibleText', () => {
   return { ...actual, fetchBookText: jest.fn(async (bookId: string, bible: string) => readBook(bookId, bible)) };
 });
 
+jest.mock('@/services/bibleThought.service', () => ({ fetchBibleThought: jest.fn(), fetchVersesSaying: jest.fn() }));
+const askThought = jest.mocked(fetchBibleThought);
+const askSaying = jest.mocked(fetchVersesSaying);
+
 // The words with what they were given: «bible.search.verses{"count":9}».
 const t = (key: string, options?: Record<string, unknown>) => (options && Object.keys(options).length ? `${key}${JSON.stringify(options)}` : key);
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t, i18n: { language: 'ru' } }) }));
@@ -46,6 +52,9 @@ beforeEach(() => {
   resetSearchIndexesForTests();
   resetSearchHistoryForTests();
   resetLastSearchForTests();
+  resetThoughtsForTests();
+  askThought.mockReset();
+  askSaying.mockReset().mockRejectedValue(new Error('silent'));
   closeFound();
 });
 
@@ -663,6 +672,184 @@ describe('the line under pressure (Codex review, 2026-10-23)', () => {
     await userEvent.keyboard('{Enter}');                     // the first search of the history
     await screen.findByText('bible.search.verses{"count":2}');
     await waitFor(() => expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true'));
+  });
+});
+
+// The owner, 2026-12-25: «хотелось бы, чтобы был нечёткий поиск», and from the same line the search by the thought.
+describe('verses like the line, and the line by its thought', () => {
+  const verses = () => options().filter((row) => row.getAttribute('role') === 'option').map((row) => row.textContent ?? '');
+  const byMeaning = () => screen.getByRole('button', { name: 'bible.search.meaning.meaning' });
+  const FIRE = { thought: 'Бог спасает от гибели.', shades: [{ says: 'Спасенный из огня', places: ['Amos 4:11', '1 Corinthians 3:15'] }, { says: 'Спасать других', places: ['Jude 1:23'] }], close: [] };
+
+  it('a line no verse has whole shows the verses like it, the mistyped word lit', async () => {
+    const { line } = renderLine();
+    fireEvent.change(line, { target: { value: 'звезда бога вашего римфана' } });
+    expect(await screen.findByText('bible.search.similar.head{"count":2}', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText('bible.search.similar.noneExact')).toBeInTheDocument();
+    expect(verses()[0]).toContain('Ам 5:26');
+    expect(screen.getAllByText('Ремфана')[0].tagName).toBe('MARK');
+    expect(askThought).not.toHaveBeenCalled();
+  });
+
+  it('stands after the verses found and never repeats them; words in quotes stay to the letter', async () => {
+    const { line } = renderLine();
+    fireEvent.change(line, { target: { value: 'головня из огня' } });
+    await screen.findByText(/^bible\.search\.similar\.head/, {}, { timeout: 5000 });
+    const found = verses().map((text) => /^\S+ \d+:\d+/.exec(text)?.[0]);
+    expect(found.slice(0, 2)).toEqual(['Ам 4:11', 'Зах 3:2']);
+    expect(new Set(found).size).toBe(found.length);
+    fireEvent.change(line, { target: { value: '"свет велекий"' } });
+    await screen.findByText('bible.search.nothingTitle');
+    expect(screen.queryByRole('button', { name: 'bible.search.meaning.meaning' })).not.toBeInTheDocument();
+  });
+
+  it('«По смыслу» asks once with the verses the line comes from, shows their order, and opens again without asking', async () => {
+    askThought.mockResolvedValue(FIRE);
+    const { line } = renderLine();
+    fireEvent.change(line, { target: { value: 'головня из огня' } });
+    await screen.findByText(/^bible\.search\.verses/, {}, { timeout: 5000 });
+    await userEvent.click(byMeaning());
+    expect(await screen.findByText('Бог спасает от гибели.')).toBeInTheDocument();
+    expect(askThought.mock.calls[0][0]).toMatchObject({ bible: 'rst', phrase: 'головня из огня', found: ['Amos 4:11', 'Zechariah 3:2'] });
+    expect(verses().map((text) => /^\S+ \d+:\d+/.exec(text)?.[0])).toEqual(['Ам 4:11', '1Кор 3:15', 'Иуд 1:23']);
+    // Each side of the thought stands under its name.
+    expect(screen.getByText('Спасенный из огня').compareDocumentPosition(screen.getByText('Спасать других'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await userEvent.click(screen.getByRole('button', { name: 'bible.search.meaning.words' }));
+    expect(screen.queryByText('Бог спасает от гибели.')).not.toBeInTheDocument();
+    await userEvent.click(byMeaning());
+    expect(screen.getByText('Бог спасает от гибели.')).toBeInTheDocument();
+    expect(askThought).toHaveBeenCalledTimes(1);
+    // Another line is searched by its words again.
+    fireEvent.change(line, { target: { value: 'головня' } });
+    await waitFor(() => expect(screen.queryByText('Бог спасает от гибели.')).not.toBeInTheDocument());
+  });
+
+  // Codex review, 2026-12-25, of this and the next.
+  it('the words chosen while the answer is on its way stay chosen; the answer is kept, the history is not written', async () => {
+    let give: (value: typeof FIRE) => void = () => undefined;
+    askThought.mockReturnValue(new Promise((done) => { give = done; }));
+    const { line } = renderLine();
+    fireEvent.change(line, { target: { value: 'головня из огня' } });
+    await screen.findByText(/^bible\.search\.verses/, {}, { timeout: 5000 });
+    await userEvent.click(byMeaning());
+    await screen.findByText('bible.search.meaning.asking');
+    await userEvent.click(screen.getByRole('button', { name: 'bible.search.meaning.words' }));
+    await act(async () => { give(FIRE); });
+    expect(screen.queryByText('Бог спасает от гибели.')).not.toBeInTheDocument();
+    expect(isByMeaning(lineOf('rst', 'головня из огня', false))).toBe(false);
+    expect(window.localStorage.getItem('bible:search-history')).toBeNull();
+    await userEvent.click(byMeaning());
+    expect(screen.getByText('Бог спасает от гибели.')).toBeInTheDocument();
+    expect(askThought).toHaveBeenCalledTimes(1);
+  });
+
+  it('a search taken out of the history while the answer is on its way is not put back, and a line typed anew is searched by its words', async () => {
+    let give: (value: typeof FIRE) => void = () => undefined;
+    askThought.mockReturnValue(new Promise((done) => { give = done; }));
+    rememberSearch('головня из огня', 'rst');
+    const { line } = renderLine();
+    fireEvent.change(line, { target: { value: 'головня из огня' } });
+    await screen.findByText(/^bible\.search\.verses/, {}, { timeout: 5000 });
+    await userEvent.click(byMeaning());
+    await userEvent.click(screen.getByRole('button', { name: 'bible.search.history' }));
+    await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.historyRemove/ }));
+    await act(async () => { give(FIRE); });
+    expect(JSON.parse(window.localStorage.getItem('bible:search-history') ?? '{"entries":[]}').entries).toEqual([]);
+    fireEvent.change(line, { target: { value: 'головня' } });
+    fireEvent.change(line, { target: { value: 'головня из огня' } });
+    await screen.findByText(/^bible\.search\.verses/, {}, { timeout: 5000 });
+    expect(screen.queryByText('Бог спасает от гибели.')).not.toBeInTheDocument();
+  });
+
+  it('a search kept by its thought opens so from the history, before the words of the Bible are here too; Enter opens its verse', async () => {
+    askThought.mockResolvedValue(FIRE);
+    const first = render(<BibleSearch bible="rst" locale="ru" wide surface="page" onOpen={jest.fn()} />);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'НЗ головня из огня' } });
+    await waitFor(() => expect(byMeaning()).toBeInTheDocument(), { timeout: 5000 });
+    await userEvent.click(byMeaning());
+    await screen.findByText('Бог спасает от гибели.');
+    first.unmount();
+    resetSearchIndexesForTests();
+    jest.mocked(fetchBookText).mockImplementationOnce(() => new Promise(() => undefined));
+    const { line, onOpen } = renderLine({ startSearch: { line: 'НЗ головня из огня', asWords: false } });
+    expect(await screen.findByText('Бог спасает от гибели.')).toBeInTheDocument();
+    await waitFor(() => expect(verses()[0]).toContain('впрочем сам спасется'), { timeout: 5000 });
+    fireEvent.keyDown(line, { key: 'Enter' });
+    expect(onOpen.mock.calls[0][0]).toMatchObject({ bookId: '1 Corinthians', chapter: 3, verse: 15 });
+    expect(askThought).toHaveBeenCalledTimes(1);
+  });
+
+  // The owner, 2026-12-25: «помиловал Господь… сжалился или пожалел — вот эти вот не собралось».
+  const MERCY = { thought: 'Бог милует людей.', shades: [{ says: 'Он милует', places: ['Isaiah 49:13'] }], close: [{ of: 'помиловал', words: ['сжалиться', 'пожалеть', 'умилосердиться'] }, { of: 'господь', words: ['бог'] }] };
+  const searchMercy = async () => {
+    askThought.mockResolvedValue(MERCY);
+    const { line } = renderLine();
+    fireEvent.change(line, { target: { value: 'помиловал Господь' } });
+    await screen.findByText(/^bible\.search\.verses/, {}, { timeout: 5000 });
+    await userEvent.click(byMeaning());
+    await screen.findByText('Бог милует людей.');
+    return { line, found: () => verses().map((text) => /^\S+ \d+:\d+/.exec(text)?.[0]) };
+  };
+
+  it('the verses in the Bible’s other words are read for the thought: those that say it join the list, once and for good', async () => {
+    let give: (value: string[]) => void = () => undefined;
+    askSaying.mockReturnValue(new Promise((done) => { give = done; }));
+    const { found } = await searchMercy();
+    expect(await screen.findByText(/^bible\.search\.meaning\.judging/)).toBeInTheDocument();
+    expect(found()).toEqual(['Ис 49:13']);
+    const [asked] = askSaying.mock.calls[0];
+    expect(asked).toMatchObject({ bible: 'rst', phrase: 'помиловал господь', thought: 'Бог милует людей.' });
+    expect(asked.verses).toEqual(expect.arrayContaining(['Luke 7:13', '2 Kings 13:23', 'Philippians 2:27']));
+    expect(asked.verses).not.toContain('Isaiah 49:13');
+    expect(asked.verses.length).toBeLessThanOrEqual(100);
+    await act(async () => { give(['Philippians 2:27', 'Luke 7:13']); });
+    expect(screen.getByText('bible.search.meaning.alsoSaid{"count":2}')).toBeInTheDocument();
+    expect(found()[0]).toBe('Ис 49:13');
+    expect(found().slice(1).sort()).toEqual(['Лк 7:13', 'Флп 2:27']);
+    await userEvent.click(screen.getByRole('button', { name: 'bible.search.meaning.words' }));
+    await userEvent.click(byMeaning());
+    expect(found()).toHaveLength(3);
+    expect(askSaying).toHaveBeenCalledTimes(1);
+  });
+
+  // The owner, 2026-12-25: «помиловал Господь… сжалился или пожалел — вот эти вот не собралось».
+  it('not read for the thought, they stay as the words found them, both words together', async () => {
+    const { found } = await searchMercy();
+    await screen.findByText(/^bible\.search\.meaning\.inOtherWords/);
+    expect(found()[0]).toBe('Ис 49:13');
+    expect(found()).toEqual(expect.arrayContaining(['Лк 7:13', '4Цар 13:23', 'Флп 2:27']));
+    expect(verses().find((text) => text.startsWith('Мф 14:14'))).toBeUndefined();
+    expect(screen.getByText(/^bible\.search\.meaning\.inOtherWords/).textContent).toContain('сжалиться');
+    expect(askSaying).toHaveBeenCalledTimes(1);
+  });
+
+  it('pressed before the whole Bible is here, waits for it to see where the line comes from', async () => {
+    let bring: () => void = () => undefined;
+    const read = jest.mocked(fetchBookText).getMockImplementation() as typeof fetchBookText;
+    const held = new Promise<void>((done) => { bring = done; });
+    jest.mocked(fetchBookText).mockImplementation(async (...args) => { if (args[0] === 'Amos') await held; return read(...args); });
+    askThought.mockResolvedValue(FIRE);
+    const { line } = renderLine();
+    fireEvent.change(line, { target: { value: 'головня из огня' } });
+    await waitFor(() => expect(byMeaning()).toBeInTheDocument(), { timeout: 5000 });
+    await userEvent.click(byMeaning());
+    expect(await screen.findByText('bible.search.meaning.asking')).toBeInTheDocument();
+    expect(askThought).not.toHaveBeenCalled();
+    await act(async () => { bring(); });
+    await screen.findByText('Бог спасает от гибели.', {}, { timeout: 5000 });
+    expect(askThought.mock.calls[0][0].found).toContain('Amos 4:11');
+    jest.mocked(fetchBookText).mockImplementation(read);
+  });
+
+  it('a place named before the words holds the thought in it, and a refusal is said with the way on', async () => {
+    askThought.mockRejectedValueOnce(new Error('silent')).mockResolvedValue(FIRE);
+    const { line } = renderLine();
+    fireEvent.change(line, { target: { value: 'НЗ головня из огня' } });
+    await waitFor(() => expect(byMeaning()).toBeInTheDocument(), { timeout: 5000 });
+    await userEvent.click(byMeaning());
+    await userEvent.click(await screen.findByRole('button', { name: 'bible.search.meaning.again' }));
+    await screen.findByText('Бог спасает от гибели.');
+    expect(verses().map((text) => /^\S+ \d+:\d+/.exec(text)?.[0])).toEqual(['1Кор 3:15', 'Иуд 1:23']);
   });
 });
 

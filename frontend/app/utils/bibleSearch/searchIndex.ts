@@ -18,7 +18,11 @@ const KEPT_FLAGS = 48;
 export type IndexedVerse = { book: string; chapter: number; verse: number; text: string; words: Uint32Array };
 export type VerseHit = { book: string; chapter: number; verse: number; text: string };
 
+let made = 0;
+
 export class BibleSearchIndex {
+  /** Its own number: what is kept of one Bible's index is never taken for another's. */
+  readonly id = (made += 1);
   private readonly vocabulary: string[] = [];
   private readonly ids = new Map<string, number>();
   private readonly books = new Map<string, IndexedVerse[]>();
@@ -120,6 +124,44 @@ export class BibleSearchIndex {
         if (at.some((places) => places.some((matcher) => matcher >= 0))) {
           yield { book: verse.book, chapter: verse.chapter, verse: verse.verse, text: verse.text, at };
         }
+      }
+    }
+  }
+
+  /** Every distinct word of the books in the index, each once. */
+  get words(): readonly string[] {
+    return this.vocabulary;
+  }
+
+  get verseCount(): number {
+    let count = 0;
+    this.books.forEach((verses) => { count += verses.length; });
+    return count;
+  }
+
+  /**
+   * Every verse that holds any of the words asked about, with how near its nearest word is to each of them and where it stands
+   * (`near[n]` from 0 to 1, `at[n]` -1 — none). `weights[n]` — for every word of the vocabulary, by its number. One walk over the
+   * numbers of the text; what is given back is written over at the next verse.
+   */
+  weigh(weights: readonly Float32Array[], take: (verse: IndexedVerse, near: Float32Array, at: Int32Array) => void): void {
+    const near = new Float32Array(weights.length);
+    const at = new Int32Array(weights.length);
+    for (const bookId of this.order) {
+      for (const verse of this.books.get(bookId) ?? []) {
+        near.fill(0);
+        at.fill(-1);
+        let any = false;
+        for (let place = 0; place < verse.words.length; place += 1) {
+          for (let word = 0; word < weights.length; word += 1) {
+            const weight = weights[word][verse.words[place]];
+            if (weight <= near[word]) continue;
+            near[word] = weight;
+            at[word] = place;
+            any = true;
+          }
+        }
+        if (any) take(verse, near, at);
       }
     }
   }

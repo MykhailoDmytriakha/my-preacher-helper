@@ -18,6 +18,8 @@
  */
 import { zodResponseFormat } from 'openai/helpers/zod';
 
+import { BibleThoughtResponseSchema } from '@/config/schemas/zod/bibleThought.zod';
+import { BibleSayingResponseSchema } from '@/config/schemas/zod/bibleSaying.zod';
 import { BrainstormSuggestionSchema } from '@/config/schemas/zod/brainstorm.zod';
 import { ComposePlanResponseSchema } from '@/config/schemas/zod/composePlan.zod';
 import { CutNoteResponseSchema } from '@/config/schemas/zod/cutNote.zod';
@@ -42,6 +44,8 @@ const STRUCTURED_OUTPUT_SCHEMAS: Array<[string, z.ZodType]> = [
   ['thought', ThoughtResponseSchema],
   ['occasion_meaning', OccasionMeaningResponseSchema],
   ['word_sense', WordSenseResponseSchema],
+  ['bible_thought', BibleThoughtResponseSchema],
+  ['bible_saying', BibleSayingResponseSchema],
   ['insights', InsightsResponseSchema],
   ['topics', TopicsResponseSchema],
   ['verses', VersesResponseSchema],

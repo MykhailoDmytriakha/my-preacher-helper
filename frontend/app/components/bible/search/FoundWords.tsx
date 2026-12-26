@@ -11,6 +11,7 @@ import { changeFoundWords, type FoundWordsSearch } from './foundInBible';
 import { FoundWordGroup } from './FoundWordGroup';
 
 import type { FoundOrder } from './foundOrder';
+import type { useWordsThought } from './thoughts';
 import type { FoundVerses } from './useFoundVerses';
 import type { VerseWordSense } from '../wordPick/useVerseWordSenses';
 
@@ -82,29 +83,31 @@ export function FoundOrderRow({ by, count, onOrder }: { by: FoundOrder; count: n
  * What stands over the first verse and goes away with it when the list is scrolled: each word with its sense in its verse, the
  * order's own measure, and its close words (`FoundWordGroup`).
  */
-export const FoundWordsLead = memo(function FoundWordsLead({ words, senses, found, by }: {
-  words: FoundWordsSearch; senses: readonly VerseWordSense[]; found: Pick<FoundVerses, 'close' | 'part' | 'together'>; by: FoundOrder;
+export const FoundWordsLead = memo(function FoundWordsLead({ words, senses, thought, found, by }: {
+  words: FoundWordsSearch; senses: readonly VerseWordSense[]; thought: ReturnType<typeof useWordsThought>; found: Pick<FoundVerses, 'close' | 'part' | 'together' | 'thought'>; by: FoundOrder;
   /** Drawn as it was: the person reads further down, and the list waits for him (`FoundPanel`). */
   still: boolean;
 }) {
   const { t } = useTranslation();
-  const { close = [], part, together } = found;
+  const { close = [], part, together, thought: said } = found;
   const refused = senses.filter((sense) => sense.refused);
-  const asking = senses.some((sense) => sense.asking);
+  const asking = senses.some((sense) => sense.asking) || Boolean(thought?.asking);
+  const askAgain = () => { refused.forEach((sense) => sense.askAgain?.()); if (thought?.refused) thought.again(); };
   return (
     <div className="space-y-1.5 px-2.5 pb-1 pt-1 text-xs leading-snug text-gray-500 empty:hidden dark:text-gray-400">
+      {said ? <p className="text-[13px] text-gray-900 dark:text-gray-100"><span className="mr-1 text-gray-500 dark:text-gray-400">{t('bible.search.meaning.thought')}</span>{said.said}</p> : null}
       {senses.filter(({ known, refused: none, own }) => known || none || own.length).map((sense) => (
         <FoundWordGroup key={sense.word.term} sense={sense} at={words.terms.indexOf(sense.word.term)} close={close} words={words} />
       ))}
       <div role="status" className="space-y-1.5 empty:hidden">
         {asking ? <p className="motion-safe:animate-pulse">{t('bible.wordPick.asking')}</p> : null}
-        {refused.length ? (
+        {refused.length || thought?.refused ? (
           <p>
-            {t('bible.wordPick.refused', { words: refused.map(({ word }) => `«${word.shown}»`).join(', ') })}{' '}
-            <button type="button" onClick={() => refused.forEach((sense) => sense.askAgain?.())} className={`inline-flex min-h-8 items-center rounded-lg px-1.5 font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/60 ${FOCUS}`}>{t('bible.wordPick.again')}</button>
+            {refused.length ? t('bible.wordPick.refused', { words: refused.map(({ word }) => `«${word.shown}»`).join(', ') }) : `${t('bible.search.meaning.refusedTitle')}.`}{' '}
+            <button type="button" onClick={askAgain} className={`inline-flex min-h-8 items-center rounded-lg px-1.5 font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/60 ${FOCUS}`}>{t('bible.wordPick.again')}</button>
           </p>
         ) : null}
-        {by === 'meaning' && together !== undefined && !part ? <p>{t(together ? 'bible.wordPick.togetherFirst' : 'bible.wordPick.togetherNone', { count: together })}</p> : null}
+        {by === 'meaning' && said ? <p>{t('bible.wordPick.thoughtFirst', { count: said.count })}</p> : by === 'meaning' && together !== undefined && !part ? <p>{t(together ? 'bible.wordPick.togetherFirst' : 'bible.wordPick.togetherNone', { count: together })}</p> : null}
         {part ? <p>{part.loading ? t('bible.search.stillLoading', { done: part.done, total: part.total }) : t('bible.search.onlySaved')}</p> : null}
       </div>
     </div>

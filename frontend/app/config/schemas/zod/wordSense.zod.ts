@@ -6,7 +6,7 @@ import { z } from "zod";
  * (`__tests__/api/clients/structuredOutputSchemas.test.ts`).
  */
 export const WordSenseResponseSchema = z.object({
-  sense: z.string().describe("What the word means in this verse: 2 to 6 words, in the language of the verse."),
+  sense: z.string().describe("What this one word means in this verse: 3 to 7 other words, in the language of the verse, never the words of the verse again."),
   same: z.array(z.number()).describe("Numbers of the listed verses a preacher on this verse would read beside it."),
   other: z.array(z.number()).describe("Numbers of the listed verses where the word speaks of something else."),
   close: z

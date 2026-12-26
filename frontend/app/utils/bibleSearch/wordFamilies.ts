@@ -116,11 +116,14 @@ function matchingIds(own: WordMatcher, language: SearchLanguage, index: FamilyIn
 export function familyMatcher(own: WordMatcher, language: SearchLanguage): WordMatcher | null {
   if (own.pattern) return null;
   const index = indexOf(language);
-  const readings = matchingIds(own, language, index);
+  const linked = matchingIds(own, language, index);
+  // A word linked with no other has forms of its own that its ending does not give: «воссияет» of «воссиял» (the owner, 2026-12-25).
+  const alone = !linked.length && language !== 'en' && !own.lemma ? lexicalIdsOf(own.term, language) : [];
+  const readings = linked.length ? linked : alone.length === 1 ? alone : [];
   if (!readings.length) return null;
   const families = readings.map(reading => relatedTo(reading, language, index));
   const related = [...families[0]].filter(id => families.every(family => family.has(id)));
-  if (!related.length) return null;
+  if (!related.length && !alone.length) return null;
   const key = `family:${language}:${readings.join('|')}`;
   const relatedIds = new Set(related);
   if (language === 'en') {

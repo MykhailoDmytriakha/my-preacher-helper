@@ -290,6 +290,26 @@ export const PROMPT_REGISTRY: Record<string, PromptDescriptor> = {
     hasPrompt: true,
     legacyNames: [],
   },
+  "bible.saying": {
+    area: "bible",
+    areaLabel: "Библия",
+    stageLabel: "Поиск по смыслу",
+    step: "3",
+    display: "Библия · Поиск по смыслу · какие из стихов с близкими словами говорят эту мысль",
+    where: "Библия → строка поиска → «По смыслу», сразу после ответа",
+    hasPrompt: true,
+    legacyNames: [],
+  },
+  "bible.thought": {
+    area: "bible",
+    areaLabel: "Библия",
+    stageLabel: "Поиск по смыслу",
+    step: "2",
+    display: "Библия · Поиск по смыслу · стихи с той же мыслью",
+    where: "Библия → строка поиска → «По смыслу»; меню стиха → «Найти слово», несколько слов",
+    hasPrompt: true,
+    legacyNames: [],
+  },
 };
 
 /** Старое имя → новый ключ. Строится из реестра, руками не поддерживается. */

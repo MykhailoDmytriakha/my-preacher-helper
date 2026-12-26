@@ -11,6 +11,12 @@
     "app/api/bible/word-sense/route.ts": {
       "maxDuration": 60
     },
+    "app/api/bible/thought/route.ts": {
+      "maxDuration": 60
+    },
+    "app/api/bible/thought/saying/route.ts": {
+      "maxDuration": 60
+    },
     "app/api/insights/route.ts": {
       "maxDuration": 60
     },

@@ -18,6 +18,7 @@ import { FoundPanel, type FoundOfWords } from './FoundPanel';
 import { FoundWordChips, FoundWordsLead } from './FoundWords';
 import { rememberOpened } from './lastSearch';
 import { SHOWN_VERSES } from './searchModel';
+import { useWordsThought } from './thoughts';
 import { useFoundVerses } from './useFoundVerses';
 
 import type { MinimapFound } from '../BibleMinimap';
@@ -78,12 +79,13 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   const verses = useFoundVerses(shown, bible);
   // Words taken from a verse: what each means there is asked here, once, and the list stands by the answer.
   const senses = useVerseWordSenses(shown?.words ?? null, bible);
+  const thought = useWordsThought(shown?.words ?? null, bible);
   const { by } = foundOrder.useChoice();
   const words = shown?.words;
   const printed = words ? words.terms.map((term) => words.offered.find((word) => word.term === term)?.shown ?? term).join(' ') : undefined;
   const ofWords: FoundOfWords | undefined = words && verses ? {
     chips: <FoundWordChips words={words} />,
-    lead: (still) => <FoundWordsLead words={words} senses={senses} found={verses} by={by} still={still} />,
+    lead: (still) => <FoundWordsLead words={words} senses={senses} thought={thought} found={verses} by={by} still={still} />,
     by,
     onOrder: (order) => foundOrder.save({ by: order }),
     of: [by, ...words.terms, '+', ...words.close, '+', ...words.offered.map((word) => word.verse), ...senses.map((sense) => sense.again)].join(' '),

@@ -2,9 +2,8 @@ import { getRequiredAuthenticatedUid } from '@/api/auth/requireAuthenticatedUid.
 import { GET, POST } from '@/api/bible/word-sense/route';
 import { consumeSlidingWindowRateLimit } from '@/services/rateLimit.server';
 import { UsageCapReachedError } from '@/services/usageLimits';
+import { SENSE_EDITION, type WordSense } from '@/utils/wordSense';
 import { callWithStructuredOutput } from '@clients/structuredOutput';
-
-import type { WordSense } from '@/utils/wordSense';
 
 jest.mock('@/api/auth/requireAuthenticatedUid.server', () => ({ getRequiredAuthenticatedUid: jest.fn() }));
 jest.mock('@clients/structuredOutput', () => ({ callWithStructuredOutput: jest.fn() }));
@@ -103,6 +102,12 @@ describe('POST /api/bible/word-sense', () => {
     expect(prompt).toContain('Verse Откр 3:19: Кого Я люблю, тех обличаю и наказываю. Итак будь ревностен и покайся.');
     expect(prompt).toContain('2. Тит 2:14 Который дал Себя за нас');
     expect(options).toMatchObject({ userId: 'owner', promptName: 'bible.word.sense' });
+  });
+
+  // The owner, 2026-12-25: «скинию Молохову» stood twice, over each of its two words.
+  it.each(['будь ревностен', 'diligent in good works', 'будь ревностен shrine', 'σπουδή και ζήλος', 'будь ревностен и покайся усердно'])('«%s» — the verse again, or another language — is no caption', async (sense) => {
+    answered({ sense });
+    expect(await (await POST(request(question))).json()).toMatchObject({ sense: '', same: ['Titus 2:14'] });
   });
 
   it('a word asked once is known to everyone: the second person spends no question', async () => {
@@ -224,7 +229,7 @@ describe('POST /api/bible/word-sense', () => {
 });
 
 describe('GET /api/bible/word-sense: a device catching up', () => {
-  const kept = (verse: string, at: number, edition = 1): WordSense & { edition: number } => ({ bible: 'rst', verse, term: 'ревностен', sense: 's', same: [], other: [], close: [], asked: 1, at, edition });
+  const kept = (verse: string, at: number, edition = SENSE_EDITION): WordSense & { edition: number } => ({ bible: 'rst', verse, term: 'ревностен', sense: 's', same: [], other: [], close: [], asked: 1, at, edition });
 
   it('gives what was kept since of the Bible asked, oldest first, of this edition of the question', async () => {
     mockMap.set('rst/a', kept('Titus 2:14', 30)); mockMap.set('rst/b', kept('John 2:17', 20)); mockMap.set('rst/c', kept('Romans 10:2', 5)); mockMap.set('rst/d', kept('Galatians 4:18', 25, 0));

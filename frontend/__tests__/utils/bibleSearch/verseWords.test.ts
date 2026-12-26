@@ -5,9 +5,9 @@ prepareWordForms(['ru', 'uk']);
 import fs from 'fs';
 import path from 'path';
 
-import { bookSequence, SYNODAL_BOOKS } from '@/components/bible/bookOrder';
+import { bookSequence, booksOf, SYNODAL_BOOKS } from '@/components/bible/bookOrder';
 import { BibleSearchIndex } from '@/utils/bibleSearch/searchIndex';
-import { canTakeWord, searchVerseWords, type VerseWordsSearch, writtenWord } from '@/utils/bibleSearch/verseWords';
+import { canTakeWord, searchVerseWords, verseName, versesInCloseWords, type VerseWordsSearch, writtenWord } from '@/utils/bibleSearch/verseWords';
 import { bookSlug, type BookText } from '@/utils/bibleText';
 
 /** The whole Synodal text from the files the app serves: the numbers below are the real ones. */
@@ -157,5 +157,40 @@ describe('a word a person writes beside a word of a verse', () => {
   it('is found as a close word is, whether a model named it or not', () => {
     const { close, hits } = ask({ words: [{ term: 'ревностен', close: ['старание'] }], closeTaken: new Set(['старание']) });
     expect(close).toEqual([{ of: 'ревностен', word: 'старание', count: hits.length - 83 }]);
+  });
+});
+
+// The owner, 2026-12-25: «помиловал Господь» did not bring «сжалился», «пожалел»: named in dictionary form, a close word was found
+// in that form and few others — «сжалиться» in one verse of fourteen, «умилосердиться» in none of sixteen — and only when pressed.
+describe('a close word is found in all its forms, and beside the rest of the line', () => {
+  const MERCY = ['сжалиться', 'пожалеть', 'умилосердиться'];
+  it('counts every form of the word named', () => {
+    const { close } = ask({ words: [{ term: 'помиловал', close: MERCY }] });
+    expect(close.map(({ word, count }) => `${word} ${count}`)).toEqual(['сжалиться 14', 'пожалеть 26', 'умилосердиться 16']);
+  });
+
+  it('gives the verses where each word of the line stands, itself or by a close word, the nearest words first', () => {
+    const near = versesInCloseWords(rst, ['помиловал', 'Господь'], [{ of: 'помиловал', words: MERCY }, { of: 'господь', words: ['бог'] }], 'ru');
+    const found = near.hits.map(verseName);
+    expect(found).toEqual(expect.arrayContaining(['Luke 7:13', 'Amos 7:3', 'Psalms 84:2', 'Philippians 2:27']));
+    // Compassion of another, and the line in its own words.
+    expect(found).not.toEqual(expect.arrayContaining(['Matthew 14:14']));
+    expect(found).not.toContain('Mark 5:19');
+    expect(found.indexOf('Luke 7:13')).toBeLessThan(found.indexOf('Psalms 84:2'));
+    const all = versesInCloseWords(rst, ['помиловал', 'Господь'], [{ of: 'помиловал', words: MERCY }], 'ru', { andItself: true });
+    expect(all.hits.slice(0, 5).map(verseName)).toEqual(expect.arrayContaining(['2 Kings 13:23', 'Mark 5:19']));
+  });
+
+  // Codex review, 2026-12-25: each word took the nearest place for itself, and two of them the same one.
+  it('seats the words apart, though one stands nearest to two of them', () => {
+    const kjvOrder = bookSequence(booksOf('kjv'));
+    const malachi = new BibleSearchIndex(kjvOrder);
+    malachi.addBook(JSON.parse(fs.readFileSync(path.join(__dirname, '../../../public/bible-text/kjv/v1/malachi.json'), 'utf8')) as BookText);
+    const near = versesInCloseWords(malachi, ['lord', 'god'], [{ of: 'lord', words: ['master'] }, { of: 'god', words: ['lord'] }], 'en');
+    expect(near.hits.map(verseName)).toContain('Malachi 1:6');
+  });
+
+  it('has nothing to say without a close word', () => {
+    expect(versesInCloseWords(rst, ['помиловал', 'Господь'], [], 'ru').hits).toEqual([]);
   });
 });

@@ -76,10 +76,12 @@ export function FoundPanel({ line, title = line, words, found, atKey, arrived = 
   // there and never moves the verses under his eyes, nor when a verse of another book opens and the list is made anew.
   const wanted = words?.by === 'meaning' ? found.nearest ?? found.verses : found.verses;
   const [away, setAway] = useState((placeKept?.top ?? 0) > LIST_TOP_PX);
-  const [held, setHeld] = useState(() => ({ list: placeKept?.list ?? wanted, of: words?.of }));
+  const [held, setHeld] = useState(() => ({ list: placeKept?.list ?? wanted, of: words?.of, piecesOf: found.piecesOf }));
   const waits = Boolean(words) && away && held.of === words?.of;
   const list = waits ? held.list : wanted;
-  if (!waits && (held.list !== wanted || held.of !== words?.of)) setHeld({ list: wanted, of: words?.of });
+  // The words lit wait too: one more made bold may take a line more, and the verses under it would move.
+  const piecesOf = waits ? held.piecesOf : found.piecesOf;
+  if (!waits && (held.list !== wanted || held.of !== words?.of || held.piecesOf !== found.piecesOf)) setHeld({ list: wanted, of: words?.of, piecesOf: found.piecesOf });
   const at = atKey && !words ? list.findIndex((verse) => verse.key === atKey) : -1;
   const [range, setRange] = useState<FoundRange | null>(placeKept?.range ?? null);
   const shown = drawnAround(range, at, SHOWN_VERSES, list.length);
@@ -213,7 +215,7 @@ export function FoundPanel({ line, title = line, words, found, atKey, arrived = 
           </li>
         ) : null}
         {drawn.map((verse) => (
-          <FoundRow key={verse.key} verse={verse} here={verse.key === atKey} locale={locale} piecesOf={found.piecesOf} onGo={go} />
+          <FoundRow key={verse.key} verse={verse} here={verse.key === atKey} locale={locale} piecesOf={piecesOf} onGo={go} />
         ))}
         {more > 0 ? (
           <li>

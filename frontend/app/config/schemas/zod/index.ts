@@ -117,3 +117,9 @@ export {
   WordSenseResponseSchema,
   type WordSenseResponse
 } from './wordSense.zod';
+
+export {
+  BibleThoughtResponseSchema,
+  type BibleThoughtResponse
+} from './bibleThought.zod';
+export { BibleSayingResponseSchema, type BibleSayingResponse } from './bibleSaying.zod';

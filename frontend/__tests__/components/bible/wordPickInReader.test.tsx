@@ -11,8 +11,10 @@ import { readPlaceTrail, resetPlaceTrailForTests } from '@/components/bible/plac
 import { closeFound } from '@/components/bible/search/foundInBible';
 import { foundOrder } from '@/components/bible/search/foundOrder';
 import { takeableWords } from '@/components/bible/wordPick/useWordPick';
+import { resetThoughtsForTests } from '@/components/bible/search/thoughts';
 import { resetWordSensesForTests } from '@/components/bible/wordPick/wordSenses';
 import { LONG_PRESS_MS } from '@/hooks/useLongPress';
+import { fetchBibleThought } from '@/services/bibleThought.service';
 import { askWordSense } from '@/services/bibleWordSense.service';
 import { resetSearchIndexesForTests } from '@/utils/bibleSearch/searchIndexStore';
 import { verseWords, type BookText } from '@/utils/bibleText';
@@ -47,7 +49,9 @@ jest.mock('@/components/bible/marks/verseWordDom', () => ({
 
 jest.mock('idb-keyval', () => ({ ...jest.requireActual('idb-keyval'), entries: jest.fn(async () => []), setMany: jest.fn(async () => undefined) }));
 jest.mock('@/services/bibleWordSense.service', () => ({ askWordSense: jest.fn(), fetchSensesSince: jest.fn(async () => ({ senses: [], next: null })) }));
+jest.mock('@/services/bibleThought.service', () => ({ fetchBibleThought: jest.fn() }));
 const askSense = jest.mocked(askWordSense);
+const askThought = jest.mocked(fetchBibleThought);
 
 /*
  * «Найти слово» in the menu of a verse (the owner's canvas «От стиха к слову», the third way, 2026-12-19), through the real
@@ -90,6 +94,8 @@ beforeEach(() => {
   foundOrder.resetForTests();
   // The model's answer is on its way until a test gives one.
   askSense.mockReset().mockReturnValue(new Promise(() => undefined));
+  askThought.mockReset().mockReturnValue(new Promise(() => undefined));
+  resetThoughtsForTests();
   global.fetch = jest.fn(async (url: string) => answer(publicFile(url.slice(1)))) as unknown as typeof fetch;
   Element.prototype.scrollIntoView = jest.fn();
   window.scrollTo = jest.fn() as unknown as typeof window.scrollTo;
@@ -525,3 +531,23 @@ describe('the words a verse offers', () => {
     expect(takeableWords(raw, '3:19', bible).map((word) => word.term)).toEqual(terms);
   });
 });
+
+// The owner, 2026-12-25: «сам спасется, но так, как бы из огня» stood three hundredth beside «головня из огня».
+it('several words are searched by what they say together: those verses first, though they have none of the words', async () => {
+  askThought.mockResolvedValue({ thought: 'Бог очищает людей для добра.', shades: [{ says: 'Очищенный народ', places: ['Ephesians 2:10', 'Titus 2:14'] }], close: [{ of: 'ревностный', words: ['усердный'] }] });
+  const bar = await takeWords();
+  press('ревностный');
+  press('делам');
+  await userEvent.click(searchButton(bar));
+  const list = await screen.findByRole('navigation', { name: '«ревностный делам»' });
+  expect(await within(list).findByText('Бог очищает людей для добра.', {}, { timeout: 20000 })).toBeInTheDocument();
+  expect(rows(list).slice(0, 2)).toEqual(['Titus 2:14', 'Ephesians 2:10']);
+  expect(askThought.mock.calls).toEqual([[expect.objectContaining({ bible: 'rst', phrase: 'ревностный делам', found: ['Titus 2:14'] })]]);
+  expect(within(list).getByText(/^bible\.wordPick\.thoughtFirst/)).toBeInTheDocument();
+}, 30000);
+
+it('one word is asked its sense, not a thought', async () => {
+  await findZealous();
+  expect(askSense).toHaveBeenCalled();
+  expect(askThought).not.toHaveBeenCalled();
+}, 30000);

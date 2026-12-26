@@ -23,9 +23,18 @@ export type WordSense = {
 };
 
 /** The edition of the question. Another wording of it is another map: an answer of the old one is not mixed with the new. */
-export const SENSE_EDITION = 1;
-/** As many verses as one question holds: the word's own forms first. */
+export const SENSE_EDITION = 2;
+/** As many verses as one question holds. */
 export const VERSES_ASKED = 120;
+
+/**
+ * The verses a question holds of a longer list, taken evenly from the whole of it: the first hundred and twenty of «огонь» ended at
+ * 2 Samuel, and the New Testament was never judged (the owner, 2026-12-25).
+ */
+export function versesToAsk<T>(verses: readonly T[]): T[] {
+  if (verses.length <= VERSES_ASKED) return [...verses];
+  return Array.from({ length: VERSES_ASKED }, (_, at) => verses[Math.floor((at * verses.length) / VERSES_ASKED)]);
+}
 
 export const senseKey = (sense: Pick<WordSense, 'bible' | 'verse' | 'term'>): string => `${sense.bible} ${sense.verse} ${sense.term}`;
 

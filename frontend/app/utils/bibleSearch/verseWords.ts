@@ -1,7 +1,7 @@
 import { seated } from './seated';
 import { shortNounFormsOf } from './shortNounForms';
 import { familyMatcher } from './wordFamilies';
-import { lexemeIdOf, lexicalIdsOf } from './wordFormLexicon';
+import { formsOfLexeme, lexemeIdOf, lexicalIdsOf } from './wordFormLexicon';
 import { matcherOf, type SearchLanguage, type WordMatcher } from './wordForms';
 import { normalizeWord } from './words';
 
@@ -74,7 +74,8 @@ type Known = { own: WordMatcher; kin: WordMatcher | null; close: Map<string, Wor
 
 /**
  * A close word is searched only in the forms that are no other word's: «дороги» of Isaiah 30:11
- * is of «дорога», though «дорогой» has that form too (the owner's picture, 2026-12-20).
+ * is of «дорога», though «дорогой» has that form too (the owner's picture, 2026-12-20). In all of those: named as a dictionary has it,
+ * «сжалиться» was not found as «сжалился» (the owner, 2026-12-25).
  */
 function onlyItself(name: string, language: SearchLanguage): WordMatcher {
   const matcher = matcherOf(normalizeWord(name), language);
@@ -82,7 +83,8 @@ function onlyItself(name: string, language: SearchLanguage): WordMatcher {
   const readings = lexicalIdsOf(matcher.term, language);
   const id = lexemeIdOf(matcher.term, language) ?? (readings.length === 1 ? readings[0] : undefined);
   if (id === undefined) return matcher;
-  return { ...matcher, key: `itself:${language}:${id}`, testSurface: undefined, test: (word) => matcher.test(word) && lexicalIdsOf(word, language).every((one) => one === id) };
+  const forms = new Set(formsOfLexeme(id, language).filter((form) => lexicalIdsOf(form, language).length === 1));
+  return { ...matcher, key: `itself:${language}:${id}`, testSurface: undefined, test: (word) => forms.has(word) };
 }
 
 /** What a close word brings to the search of a word: the one rule for those a model names and those a person writes. */
@@ -171,5 +173,45 @@ export function searchVerseWords(index: BibleSearchIndex, { words, language, clo
     together: known.length > 1 ? hits.filter((hit) => hit.together === known.length).length : 0,
     close: names.map((word, n) => ({ of: (offered.get(word) as { of: string }).of, word, count: closeCounts[n] })),
     lights,
+  };
+}
+
+export type CloseVerses = { hits: VerseHit[]; /** The close words that found them, as named. */ words: string[]; matchers: WordMatcher[]; /** Which of the words asked a word of a verse is a close word of; -1 — of none. */ closeOf: (word: string) => number };
+
+/**
+ * THE LINE SAID IN OTHER WORDS (the owner, 2026-12-25: «помиловал Господь» did not bring «сжалился», «пожалел»). Every word of the
+ * line stands in the verse, itself or by a close word, each at a place of its own, and one of them at least by a close word: alone a
+ * close word is found in every sense it has, beside the rest of the line it keeps to this one. The nearest words first: `close`
+ * names them in that order. `andItself` — the verses that have the line in its own words too, before the others.
+ */
+export function versesInCloseWords(index: BibleSearchIndex, terms: readonly string[], close: readonly { of: string; words: readonly string[] }[], language: SearchLanguage, { andItself = false }: { andItself?: boolean } = {}): CloseVerses {
+  const asked = [...new Set(terms.map(normalizeWord))].filter((term) => canTakeWord(term, language)).map((term) => {
+    const own = matcherOf(term, language);
+    const named = close.filter(({ of }) => normalizeWord(of) === term).flatMap(({ words }) => words);
+    return { own, close: [...closeMatchers(index, { term, close: named }, language, own, null)] };
+  });
+  if (!asked.some((word) => word.close.length)) return { hits: [], words: [], matchers: [], closeOf: () => -1 };
+  // How far each word of the Bible is from each word asked: the word itself nought, its close words one, two… as they were named.
+  const FAR = 1 + Math.max(...asked.map((word) => word.close.length));
+  const ranks = asked.map(({ own, close: near }) => Int8Array.from(index.words, (word) => {
+    if (own.test(word)) return 0;
+    const at = near.findIndex(([, matcher]) => matcher.test(word));
+    return at < 0 ? -1 : at + 1;
+  }));
+  const found: { hit: VerseHit; rank: number }[] = [];
+  const used = asked.map(() => new Set<number>());
+  index.weigh(ranks.map((each) => Float32Array.from(each, (rank) => (rank < 0 ? 0 : 1))), (verse, near) => {
+    if (near.some((weight) => weight === 0)) return;
+    const places = ranks.map((each) => Int8Array.from(verse.words, (id) => each[id]));
+    const { together, rank } = seated(places, FAR);
+    if (together < asked.length || (!andItself && rank === 0)) return;
+    if (rank > 0) places.forEach((each, n) => { if (!each.includes(0)) each.forEach((at) => { if (at > 0) used[n].add(at - 1); }); });
+    found.push({ hit: { book: verse.book, chapter: verse.chapter, verse: verse.verse, text: verse.text }, rank });
+  });
+  return {
+    hits: found.sort((a, b) => a.rank - b.rank).map(({ hit }) => hit),
+    words: asked.flatMap(({ close: near }, n) => near.filter((_, at) => used[n].has(at)).map(([name]) => name)),
+    matchers: asked.flatMap(({ own, close: near }) => [own, ...near.map(([, matcher]) => matcher)]),
+    closeOf: (word) => asked.findIndex(({ close: near }) => near.some(([, matcher]) => matcher.test(word))),
   };
 }

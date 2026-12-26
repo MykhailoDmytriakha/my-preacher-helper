@@ -105,7 +105,7 @@ export function FoundWordGroup({ sense, at, close: offered, words }: {
     <div ref={group} className="space-y-1.5">
       <p className="flex items-baseline gap-1.5">
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
-        {known ? <span lang={language}><span className="sr-only">{word.shown}: </span>{known.sense}</span> : <span lang={language}>{word.shown}</span>}
+        <span lang={language}><span className="font-semibold text-gray-900 dark:text-gray-100">{word.shown}</span>{known?.sense ? <>: <span>{known.sense}</span></> : null}</span>
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {chips.map(({ word: name, count }) => {

@@ -28,19 +28,24 @@ const SYSTEM_PROMPT = `You help a preacher study one word of a Bible verse.
 You are given the translation, a verse, one word of it, and a numbered list of other verses of the same translation that have this word or a word of the same root. One root can carry several senses: zeal for God is not a husband's jealousy.
 
 Return:
-1. "sense": what the word means in this verse, in 2 to 6 words of the verse's language.
+1. "sense": what this one word means in this verse, in 3 to 7 other words of the language named in the question: a caption a reader understands without the verse. Not the phrase it stands in, and no word of the verse again. For "tabernacle" in "the tabernacle of Moloch": "a tent carried for an idol"; for "Moloch" there: "a god of the heathen".
 2. "same": the numbers of the listed verses where the word speaks of the same thing, so that a preacher on this verse would read them beside it. Take the sense in its full breadth: for "be zealous" both diligence in a good work and zeal for God, whoever has it, also when it is misguided. Not one shade alone.
 3. "other": the numbers of the listed verses where the word speaks of something else: another person's feeling toward another object, or a vice where the verse speaks of a virtue. For "be zealous": a husband's jealousy, envy between people. A verse you are unsure of goes into neither list.
 4. "close": up to 6 single words of another root by which this translation says the same thing, in any part of speech, dictionary form, lower case, nearest first. The test: a verse with that word says of the person what this verse says with the chosen word. Beside "zealous" pass "earnest" and "diligent"; "love", "faith" and "care" fail, since they only go along with zeal. Use this translation's own vocabulary, not modern words it does not have.
 
 Answer only with these fields. No comment, no doctrine.`;
 
-/** How the model is told which Bible this is. */
-const TRANSLATION: Record<BibleId, string> = { rst: 'Синодальный перевод', ubio: 'Переклад Огієнка', kjv: 'King James Version' };
+/** How a model is told which Bible this is, and in what language to answer: untold, it now and then explained a Russian word in English. */
+export const TRANSLATION: Record<BibleId, { name: string; language: string }> = {
+  rst: { name: 'Синодальный перевод', language: 'Russian' },
+  ubio: { name: 'Переклад Огієнка', language: 'Ukrainian' },
+  kjv: { name: 'King James Version', language: 'English' },
+};
 
 function buildPrompt({ bible, place, verse, word, others, given = [] }: WordSenseQuestion): string {
   return [
-    `Translation: ${TRANSLATION[bible]}`,
+    `Translation: ${TRANSLATION[bible].name}`,
+    `Language of "sense": ${TRANSLATION[bible].language}`,
     `Verse ${place}: ${verse}`,
     `Word: ${word}`,
     // Asked only for others «that pass the same test, or none», the model gave the same words back (one new word in six askings, 2026-12-20); asked
@@ -55,12 +60,16 @@ function buildPrompt({ bible, place, verse, word, others, given = [] }: WordSens
 const ONE_WORD = /^[\p{L}'’ʼ-]{2,40}$/u;
 const LONGEST_SENSE = 120;
 
+/** Of the words a model names, those that are one word each, once, at most `most`. */
+export const singleWords = (words: readonly string[], most: number): string[] =>
+  [...new Set(words.map((word) => word.trim().toLocaleLowerCase()).filter((word) => ONE_WORD.test(word)))].slice(0, most);
+
 export async function askWordSense(question: WordSenseQuestion, userId: string): Promise<WordSenseAnswer> {
   const result = await callWithStructuredOutput(SYSTEM_PROMPT, buildPrompt(question), WordSenseResponseSchema, {
     formatName: 'word_sense',
     userId,
     promptName: 'bible.word.sense',
-    promptVersion: 'v1',
+    promptVersion: 'v2',
     logContext: { versesCount: question.others.length, givenCount: question.given?.length ?? 0 },
     requestOptions: { timeout: 45_000, maxRetries: 0 },
   });
@@ -74,6 +83,6 @@ export async function askWordSense(question: WordSenseQuestion, userId: string):
     same: near,
     // Named in both lists it is not told apart: it stays among the near.
     other: placesOf(other).filter((place) => !near.includes(place)),
-    close: [...new Set(close.map((word) => word.trim().toLocaleLowerCase()).filter((word) => ONE_WORD.test(word)))].slice(0, 6),
+    close: singleWords(close, 6),
   };
 }

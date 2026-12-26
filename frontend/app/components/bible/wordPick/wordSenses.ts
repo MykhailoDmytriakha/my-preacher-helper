@@ -8,7 +8,7 @@ import { searchVerseWords } from '@/utils/bibleSearch/verseWords';
 import { familyMatcher } from '@/utils/bibleSearch/wordFamilies';
 import { wordFormLexiconReady } from '@/utils/bibleSearch/wordFormLexicon';
 import { matcherOf } from '@/utils/bibleSearch/wordForms';
-import { VERSES_ASKED, type WordSense } from '@/utils/wordSense';
+import { versesToAsk, type WordSense } from '@/utils/wordSense';
 
 import { keepSenses, loadSenses, readSenses, resetSenseStoreForTests, useSenses } from './senseStore.client';
 
@@ -111,7 +111,7 @@ export async function learnSense({ bible, book, chapter, verse, term, shown, ind
     await loadSenses();
     const entry = known();
     if (entry && !again) return;
-    const others = searchVerseWords(index, { words: [{ term }], language: BIBLES[bible].language }).nearest.filter((hit) => hit.key !== at).slice(0, VERSES_ASKED);
+    const others = versesToAsk(searchVerseWords(index, { words: [{ term }], language: BIBLES[bible].language }).nearest.filter((hit) => hit.key !== at));
     const answer = await askWordSense({ bible, verse: at, term, shown, others: others.map((other) => other.key), ...(entry && { again: { verse: entry.verse, term: entry.term } }) });
     // The map may have lost the entry this device still has: its words stay here all the same.
     keepSenses([{ ...answer, close: [...new Set([...(entry?.close ?? []), ...answer.close])] }]);
