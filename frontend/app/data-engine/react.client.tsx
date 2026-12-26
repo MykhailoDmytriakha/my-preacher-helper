@@ -1208,6 +1208,11 @@ export function useAnalysisReshapeActions() {
  */
 const idleEngine: EngineContextValue = { browser: null, owner: null, failures: NO_FAILURES };
 
+/** A page shown without an account (`utils/guestVisit.ts`): its data hooks answer with nothing, and no engine is ever made. */
+export function WithoutDataEngine({ children }: { children: ReactNode }) {
+  return <EngineContext.Provider value={idleEngine}>{children}</EngineContext.Provider>;
+}
+
 /*
  * A BACKGROUND FAILURE EXPLAINS ONLY A WAIT IT HAPPENED DURING
  * (BUG-20260927-engine-background-error-sticks-on-every-screen).

@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-import { deviceChoice, type DeviceChoice, type DeviceChoiceFound, type DeviceChoiceSaved } from '@/utils/deviceChoice';
+import { personalDeviceChoice } from '@/utils/personalDeviceChoice';
 
 import type { ReadingSettings } from '@/models/models';
+import type { DeviceChoice, DeviceChoiceFound, DeviceChoiceSaved } from '@/utils/deviceChoice';
 
 /*
  * A CHOICE KEPT IN THE ACCOUNT (the owner, 2026-11-02: «берём аккаунт»): a reader's setting the person makes once and
@@ -145,8 +146,9 @@ export function accountChoice<T extends object>({ part, key, parse, fallback, on
   onOtherTab?: () => void;
   onFirstRead?: (found: DeviceChoiceFound) => void;
 }): AccountChoice<T> {
+  // A guest's changes last for the visit (`guestVisit.ts`): kept here, they would go up to the next account.
   // The device's own choice: the screens' store with no bridge, and the earlier record read while there is one.
-  const device = deviceChoice<T>({ key, parse, fallback, onOtherTab, onFirstRead });
+  const device = personalDeviceChoice<T>({ key, parse, fallback, onOtherTab, onFirstRead });
   const storage = <R>(work: (store: Storage) => R, failed: R): R => {
     try {
       return work(window.localStorage);

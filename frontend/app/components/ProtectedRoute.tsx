@@ -4,23 +4,31 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
 import { PageSpinner } from '@/components/ui/PageSpinner';
+import { useGuestVisit } from '@/hooks/useGuestVisit';
 import { useAuth } from '@/providers/AuthProvider';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
   redirectTo?: string;
+  /** What a page open to guests shows without an account (`utils/guestVisit.ts`); without it the guest is led to sign in. */
+  guest?: React.ReactNode;
 }
 
-export default function ProtectedRoute({ children, redirectTo = '/' }: ProtectedRouteProps) {
+export default function ProtectedRoute({ children, redirectTo = '/', guest }: ProtectedRouteProps) {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const guestVisit = useGuestVisit();
+
+  const asksToSignIn = guest === undefined;
 
   useEffect(() => {
-    if (!loading && !user) router.replace(redirectTo);
-  }, [user, loading, router, redirectTo]);
+    if (!loading && !user && asksToSignIn) router.replace(redirectTo);
+  }, [user, loading, router, redirectTo, asksToSignIn]);
 
   // The provider waits for Firebase's persisted-session restoration. Storage keys and elapsed time
   // cannot prove that the person is signed in (BUG-20260810-auth-mirrors-in-localstorage).
-  if (loading || !user) return <PageSpinner />;
+  // Signed in while a guest's page is open (another tab): that visit ends first, so the person's page begins as their own.
+  if (loading || (user && guestVisit)) return <PageSpinner />;
+  if (!user) return guest ?? <PageSpinner />;
   return <>{children}</>;
 }

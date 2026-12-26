@@ -75,8 +75,8 @@ function requestSharedNote(token: string): Promise<ShareNoteRead> {
 
 export default function SharedNotePage() {
   const { t, language: interfaceLanguage, i18n } = useTranslation();
-  // The Bible page is behind sign-in: a reader with an account is offered it from the verse window,
-  // a reader without one reads the passage in the window and stays on the note.
+  // A reader with an account is offered the Bible page from the verse window; one without reads the
+  // passage in the window and stays on the note: a guest's Bible has no way back here (`utils/guestVisit.ts`).
   const { user, loading: authLoading } = useAuth();
   const params = useParams<{ token?: string }>();
   const token = params?.token;

@@ -154,6 +154,8 @@ export type ModelInput = {
   similar?: SimilarVerses | 'pending' | null;
   /** The line is searched by its thought: what is known of it. */
   thought?: ThoughtState | null;
+  /** False without an account: the search by the thought is not offered. */
+  canAsk?: boolean;
   /** The circle he chose to see whole; none — the beginning of each. */
   circle?: Circle | null;
   /** False while the words of the thought are looked up in the Bible, a few at a time (`useWordsRead`). */
@@ -839,7 +841,7 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
   }
   return {
     rows,
-    widen: hasThought(reading) ? (input.offline ? 'offline' : 'offer') : null,
+    widen: input.canAsk !== false && hasThought(reading) ? (input.offline ? 'offline' : 'offer') : null,
     head: answer.hits.length ? searchHead(input, query, answer, coverage) : null,
     offline: coverage === 'saved' || coverage === 'loaded' ? offlineNote(input, query.scope, coverage) : null,
     layout: input.layoutFixed,

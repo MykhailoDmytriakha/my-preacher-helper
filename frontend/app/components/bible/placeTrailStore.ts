@@ -2,7 +2,8 @@ import { accountChoice } from '@/utils/accountChoice';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { wayBackPath } from '@/utils/bibleLink';
 import { isBibleId } from '@/utils/bibles';
-import { deviceChoice } from '@/utils/deviceChoice';
+import { forgetBetweenVisits } from '@/utils/guestVisit';
+import { personalDeviceChoice } from '@/utils/personalDeviceChoice';
 import {
   arriveAt,
   DEFAULT_TRAIL_LIMITS,
@@ -73,7 +74,7 @@ function parsePrefs(raw: string | null): TrailPrefs {
   }
 }
 
-const trailChoice = deviceChoice<Trail>({ key: 'bible:place-trail', parse: parseTrail, fallback: EMPTY_TRAIL });
+const trailChoice = personalDeviceChoice<Trail>({ key: 'bible:place-trail', parse: parseTrail, fallback: EMPTY_TRAIL });
 // The settings live in the account, the same on every device (the owner, 2026-11-02); the trail itself stays here.
 const prefsChoice = accountChoice<TrailPrefs>({
   part: 'trail',
@@ -158,6 +159,12 @@ export function openedForTranslation(book: string): boolean {
   switching = null;
   return was;
 }
+
+forgetBetweenVisits(() => {
+  switching = null;
+  heading = null;
+  own = null;
+});
 
 /** The person leaves the verse they stopped at (`leaveAt`): it joins the trail, the light stays. */
 export function leaveOnTrail(place: TrailPlace): void {

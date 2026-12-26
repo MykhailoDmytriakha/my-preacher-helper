@@ -44,6 +44,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - вкладка — what a tab shows when the person returns to it → `data-engine/liveSubmittedWork.ts` · keep-a-write-across-offline
 - вкладка — whether a thing is open in another tab → `utils/openInTab.ts` · know-if-open-in-another-tab
 - аккаунт, выход — whose cache it is after the account changes → `utils/accountQueryCache.ts`; whose request → `utils/authenticatedRequest.ts` · keep-accounts-apart
+- без аккаунта, гость — which pages open without signing in, and what of the person's a guest never sees → `utils/guestVisit.ts`; the frame around it → `components/bible/GuestBible.tsx` · keep-accounts-apart
 - настройка устройства — a choice kept on this device → `utils/deviceChoice.ts`; one that follows the person → `utils/accountChoice.ts` · keep-a-device-choice
 - старые запросы, React Query — reading owner data that is not on the engine → `hooks/useServerFirstQuery.ts` · use-server-first-query
 

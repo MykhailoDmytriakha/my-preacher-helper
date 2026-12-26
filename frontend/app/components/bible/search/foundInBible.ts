@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { lineKey } from '@/utils/bibleSearch/words';
+import { forgetBetweenVisits } from '@/utils/guestVisit';
 
 import { rememberWords } from '../searchHistoryStore';
 
@@ -109,6 +110,11 @@ export function closeFound(): void {
   listPlace = null;
   tell();
 }
+
+forgetBetweenVisits(() => {
+  listAsked = false;
+  closeFound();
+});
 
 /** One search, one list: its Bible, its line and whether its first word was searched as a word. */
 export const foundListKey = (search: FoundSearch) => (search.words

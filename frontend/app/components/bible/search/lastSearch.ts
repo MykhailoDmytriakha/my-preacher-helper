@@ -1,4 +1,5 @@
 import { lineKey } from '@/utils/bibleSearch/words';
+import { forgetBetweenVisits } from '@/utils/guestVisit';
 
 import type { BibleId } from '@/utils/bibles';
 
@@ -17,6 +18,7 @@ export type LastSearch = { line: string; asWords: boolean; opened: ReadonlySet<s
 type Kept = { bible: BibleId; line: string; asWords: boolean; at: number; opened: Set<string>; lastKey: string; limit: number };
 
 let last: Kept | null = null;
+forgetBetweenVisits(() => { last = null; });
 
 /** The search of this visit when it is this one (`line` as typed or kept: `lineKey` decides). */
 export function lastSearchOf(bible: BibleId, line: string, asWords: boolean, now = Date.now()): LastSearch | null {

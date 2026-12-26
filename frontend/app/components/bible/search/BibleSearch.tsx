@@ -5,6 +5,7 @@ import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMe
 import { toast } from 'sonner';
 
 import { useClipboard } from '@/hooks/useClipboard';
+import { useGuestVisit } from '@/hooks/useGuestVisit';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useStableHandler } from '@/hooks/useStableHandler';
 import { BIBLES, type BibleId } from '@/utils/bibles';
@@ -137,6 +138,8 @@ function AllInBibleButton({ allInBible }: { allInBible: { label: string; count: 
 
 export function BibleSearch({ bible, locale, wide, surface, hereBook = null, autoFocus = false, openWithRecent = false, onOpen, onOpenFound, startSearch = null, children, actionLabel, readLabels, keepsLine = false }: BibleSearchProps) {
   const { t, i18n } = useTranslation();
+  // The search by the thought asks a model and is kept in the account: a guest searches by the words alone.
+  const guest = useGuestVisit();
   const touch = useMediaQuery('(pointer: coarse)', false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const baseId = useId();
@@ -202,10 +205,10 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // The thought asked of this very line, in this Bible; another line, or another Bible, is searched by its words.
   // One searched so before opens so by itself: what is known of it is here, and without a network too.
   const phraseOf = useCallback((text: string, reading: LineReading): ThoughtPhrase | null => {
-    if (!hasThought(reading)) return null;
+    if (guest || !hasThought(reading)) return null;
     const asked = { bible, phrase: reading.query.text };
     return (meaningOf !== null && meaningOf === lineOf(bible, text, asWords)) || thoughtNow(asked).known ? asked : null;
-  }, [meaningOf, bible, asWords]);
+  }, [guest, meaningOf, bible, asWords]);
   useThoughtsRead();
   useThoughtParts(focused || deferred.trim() !== '');
   const thought = useThought(phraseOf(deferred, chosen.reading));
@@ -268,7 +271,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       setPressedOn((now) => (now === mine ? { ...mine, done: true } : now));
     }
   };
-  const byDictionary = useDictionary(!thought && hasThought(chosenReading) ? chosenReading.query.text : thought && !thought.known && chosenReading.kind === 'search' ? chosenReading.query.text : null, bible, index, language, learnedNow());
+  const byDictionary = useDictionary(guest ? null : !thought && hasThought(chosenReading) ? chosenReading.query.text : thought && !thought.known && chosenReading.kind === 'search' ? chosenReading.query.text : null, bible, index, language, learnedNow());
   const understand = useCallback((text: string) => {
     const { reading, answer, layoutFixed, booksBegun } = text === deferred ? chosen : chooseReading(text, { bible, books, hereBook, asWords }, answering);
     const searched = layoutFixed ?? text;
@@ -276,14 +279,14 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     const readAs = asWords ? readSearch(searched, { bible, books }).scope : null;
     const model = buildSearchModel({
       reading, books, answer, index, bible, locale, t, wide, asWords, bookReadAs: readAs?.kind === 'book' ? readAs.bookId : null, allBooks, fixChapters,
-      opened: openedFrom(bible, searched, asWords), offline, layoutFixed, limit: limitFor(text),
+      opened: openedFrom(bible, searched, asWords), offline, canAsk: !guest, layoutFixed, limit: limitFor(text),
       booksBegun, similar: text === deferred ? similar : null, thought: text === deferred ? thought : asked && thoughtNow(asked), circle, wordsRead, byDictionary: text === deferred ? byDictionary : null,
       pressed: pressedOn?.line === lineOf(bible, text, asWords) ? pressedOn : null,
       unreadShown: unreadOn?.line === lineOf(bible, text, asWords) ? unreadOn.limit : 0,
     }, (bookId, chapter, verse) => index.index.verseText(bookId, chapter, verse));
     return { model, searched, hits: reading.kind === 'search' ? answer?.hits ?? [] : [], keep: searchToKeep(reading, answer, searched, asWords, model.rows.some((row) => row.type === 'verse')) };
     // `index` changes whenever a book joins it: a new book answers again.
-  }, [bible, books, hereBook, asWords, index, answering, locale, t, wide, allBooks, fixChapters, offline, limitFor, deferred, chosen, similar, thought, phraseOf, circle, wordsRead, byDictionary, pressedOn, unreadOn]);
+  }, [bible, books, hereBook, asWords, index, answering, guest, locale, t, wide, allBooks, fixChapters, offline, limitFor, deferred, chosen, similar, thought, phraseOf, circle, wordsRead, byDictionary, pressedOn, unreadOn]);
 
   const { model, searched: searchedLine, hits, keep } = useMemo(() => understand(deferred), [understand, deferred]);
 

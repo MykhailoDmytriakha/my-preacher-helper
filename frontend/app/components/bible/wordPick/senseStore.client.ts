@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react';
 
 import { fetchSensesSince, type SensePlace } from '@/services/bibleWordSense.service';
 import { answerWithin, watchedStore } from '@/utils/deviceStorage';
+import { resolveOwnerUid } from '@/utils/queryKeys';
 import { isWordSense, SENSE_EDITION, senseKey, type WordSense } from '@/utils/wordSense';
 
 import type { BibleId } from '@/utils/bibles';
@@ -103,12 +104,15 @@ export function keepSenses(senses: readonly WordSense[], upTo?: { bible: BibleId
 export async function catchUpSenses(bible: BibleId): Promise<void> {
   if (Date.now() - (askedAt.get(bible) ?? -Infinity) < EVERY_MS) return;
   askedAt.set(bible, Date.now());
+  const by = resolveOwnerUid();
   await loadSenses();
   const stood = caughtUp.get(bible) ?? { at: 0 };
   try {
     let from: SensePlace = stood.row ? stood : { at: Math.max(0, stood.at - OVERLAP_MS) };
     let latest = stood.at;
     for (let pass = 0; pass < PASSES; pass += 1) {
+      // Signed out between two pages: the map is asked for with an account only.
+      if (resolveOwnerUid() !== by) break;
       const { senses, next } = await fetchSensesSince(bible, from);
       latest = senses.reduce((last, sense) => Math.max(last, sense.at), latest);
       keepSenses(senses, { bible, place: next ?? { at: latest } });

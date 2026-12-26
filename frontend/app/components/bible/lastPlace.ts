@@ -1,4 +1,5 @@
 import { isBibleId, type BibleId } from '@/utils/bibles';
+import { isGuestVisit } from '@/utils/guestVisit';
 import { currentHistoryEntryId, HISTORY_ENTRY_KEY, newHistoryEntryId } from '@/utils/historyEntry';
 
 /**
@@ -33,7 +34,9 @@ const asLastPlace = (value: unknown): LastPlace | null => {
  */
 const isBookStart = (place: { chapter: number; verse: number }) => place.chapter === 1 && place.verse === 1;
 
+/** A guest's visit reads and leaves none: the place kept is the person's who signed in here (`utils/guestVisit.ts`). */
 export function readLastPlace(): LastPlace | null {
+  if (isGuestVisit()) return null;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     const place = asLastPlace(raw ? JSON.parse(raw) : null);
@@ -45,7 +48,7 @@ export function readLastPlace(): LastPlace | null {
 
 /** Saving the start of a book keeps the place there was: only opening a book is not reading it. */
 export function saveLastPlace(place: LastPlace): void {
-  if (isBookStart(place)) return;
+  if (isBookStart(place) || isGuestVisit()) return;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(place));
   } catch {
@@ -78,6 +81,8 @@ export function placeInBook(chapters: string[][], place: Place | null): Place | 
  * copies them into the state it is given (pushState/replaceState integration).
  */
 const ENTRY_PREFIX = 'bible:entry:';
+/** The tab keeps its history entries when the person signs out or in: a guest's place in one is another place. */
+const entryKey = (entryId: string) => `${ENTRY_PREFIX}${isGuestVisit() ? 'guest:' : ''}${entryId}`;
 
 /** The state for a new book visit; the trail owns where it was opened from. */
 export const newEntryState = (): Record<string, unknown> => ({ [HISTORY_ENTRY_KEY]: newHistoryEntryId() });
@@ -112,7 +117,7 @@ export type EntryPlace = Place & { bible: BibleId };
 
 export function readEntryPlace(entryId: string): EntryPlace | null {
   try {
-    const value: unknown = JSON.parse(window.sessionStorage.getItem(ENTRY_PREFIX + entryId) ?? 'null');
+    const value: unknown = JSON.parse(window.sessionStorage.getItem(entryKey(entryId)) ?? 'null');
     if (!value || typeof value !== 'object') return null;
     const { chapter, verse, bible } = value as Partial<EntryPlace>;
     const of = bibleOf(bible);
@@ -124,7 +129,7 @@ export function readEntryPlace(entryId: string): EntryPlace | null {
 
 export function saveEntryPlace(entryId: string, place: EntryPlace): void {
   try {
-    window.sessionStorage.setItem(ENTRY_PREFIX + entryId, JSON.stringify(place));
+    window.sessionStorage.setItem(entryKey(entryId), JSON.stringify(place));
   } catch {
     // Storage refused: Back opens the book at its start.
   }

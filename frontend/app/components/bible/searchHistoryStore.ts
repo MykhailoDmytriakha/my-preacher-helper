@@ -1,6 +1,6 @@
 import { isBibleId, type BibleId } from '@/utils/bibles';
 import { keptLine, lineKey } from '@/utils/bibleSearch/words';
-import { deviceChoice } from '@/utils/deviceChoice';
+import { personalDeviceChoice } from '@/utils/personalDeviceChoice';
 
 import type { FoundWordsSearch } from './search/foundInBible';
 
@@ -48,7 +48,7 @@ function parse(raw: string | null): SearchHistory {
   }
 }
 
-const historyChoice = deviceChoice<SearchHistory>({ key: 'bible:search-history', parse, fallback: EMPTY });
+const historyChoice = personalDeviceChoice<SearchHistory>({ key: 'bible:search-history', parse, fallback: EMPTY });
 
 /** The words and where they stand: the same words of another verse are another search, with another sense. */
 const wordsKey = (words: FoundWordsSearch) => words.terms.map((term) => `${words.offered.find((word) => word.term === term)?.verse} ${term}`).sort().join('|');

@@ -1,4 +1,5 @@
 import { bibleForLocale, isBibleId, type BibleId } from '@/utils/bibles';
+import { forgetBetweenVisits, isGuestVisit } from '@/utils/guestVisit';
 
 import type { AppLocale } from '@/utils/appLocale';
 
@@ -9,6 +10,9 @@ import type { AppLocale } from '@/utils/appLocale';
  * for the visit.
  */
 const STORAGE_KEY = 'bible:translation';
+/** A guest's choice, for the visit: the Bible kept is the choice of the person who signed in here. */
+let visitChoice: BibleId | null = null;
+forgetBetweenVisits(() => { visitChoice = null; });
 const observers = new Set<(choice: BibleId | null) => void>();
 
 export function readTranslation(locale: AppLocale): BibleId {
@@ -17,6 +21,7 @@ export function readTranslation(locale: AppLocale): BibleId {
 
 /** A real personal choice; the locale fallback is deliberately kept separate. */
 export function readStoredTranslation(): BibleId | null {
+  if (isGuestVisit()) return visitChoice;
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     if (isBibleId(stored)) return stored;
@@ -28,7 +33,8 @@ export function readStoredTranslation(): BibleId | null {
 
 export function saveTranslation(bible: BibleId): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, bible);
+    if (isGuestVisit()) visitChoice = bible;
+    else window.localStorage.setItem(STORAGE_KEY, bible);
   } catch {
     // Storage refused: the choice lasts until the page is left.
     return;

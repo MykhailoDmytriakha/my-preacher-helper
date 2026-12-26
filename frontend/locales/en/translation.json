@@ -542,6 +542,9 @@
     "copyOriginal": "Copy original copy"
   },
   "bible": {
+    "guest": {
+      "signIn": "Sign in"
+    },
     "beside": {
       "finishFirst": "Finish what is open on the page first",
       "open": "Open the Bible: press, or pull it towards the middle. Along the edge the sticker can be moved",

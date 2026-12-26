@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import FloatingTextScaleControls from '@/components/FloatingTextScaleControls';
 import { useRevealShellHeader, useShellHeader, useShellHeaderPageMoved } from '@/components/navigation/shellHeader';
 import { LeavingBar } from '@/components/ui/LeavingBar';
+import { useGuestVisit } from '@/hooks/useGuestVisit';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { scrollPinnedPageBy } from '@/hooks/useScrollLock';
 import { STICKY_PANEL_GAP_PX, useStickyOffsets } from '@/hooks/useStickyOffsets';
@@ -410,6 +411,8 @@ function useActedOpen<T extends { onOpen: (chapter: number, verse: never) => voi
 export function BibleBookReader({ bookId, bible, initialPlace, initialBible, decideMarksOnArrival = false, passageEnd = null, passageEndChapter = null, cameFrom = null, onOpenBook, onChangeBible }: BibleBookReaderProps) {
   const { t, language: interfaceLanguage } = useTranslation();
   const router = useRouter();
+  // Without an account the text is read, searched and copied; what is written, or asked of a model, has no door here.
+  const guest = useGuestVisit();
   const locale = resolveAppLocale(interfaceLanguage);
   // Beside a page the minimap stands from 680 px, as in the layout the owner accepted (2026-12-26): half of a 1440 px window has it.
   const wide = useMediaQuery(insideBeside() ? '(min-width: 680px)' : '(min-width: 768px)', false);
@@ -539,11 +542,11 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const occasion = useOccasionDoor({ bookId, bible, locale, onAdded: verseCopy.clear });
   const translations = useOtherTranslationsDoor({ bookId, bible, locale, text });
   const clearChoice = verseCopy.clear;
-  const passageDoings = useMemo<PassageDoings>(() => ({
+  const passageDoings = useMemo<PassageDoings | undefined>(() => (guest ? undefined : {
     onWrite: writeOnVerses,
     onAnalyse: (passage) => { clearChoice(); setAnalysing({ kind: 'new', passage }); },
     onToOccasion: occasion.open,
-  }), [clearChoice, occasion.open, writeOnVerses]);
+  }), [clearChoice, guest, occasion.open, writeOnVerses]);
   // The verse just chosen never hides under the bar of the verses chosen, and a comment just written stands in sight
   // (`readerSight.ts`, visual pass 2026-11-07).
   useChosenVerseInSight({ picked: verseCopy.picked, textRef, surfaceRef, readingInsetRef });
@@ -1289,8 +1292,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
         onClose={marks.elsewhere.close}
         onOpenBible={openInBible}
       />
-      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis doings={passageDoings} onTranslations={translations.open} onWords={canPickWords() ? wordPick.open : undefined} />
-      <ReaderAnalysis copy={verseCopy} text={text} wide={wide} bookId={bookId} bible={bible} locale={locale} opening={analysing} onOpening={setAnalysing} marks={marks.analysisMarks} onOpenScreen={goToScreen} onUseBible={changeBible} />
+      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis={!guest} doings={passageDoings} onTranslations={translations.open} onWords={!guest && canPickWords() ? wordPick.open : undefined} />
+      {guest ? null : <ReaderAnalysis copy={verseCopy} text={text} wide={wide} bookId={bookId} bible={bible} locale={locale} opening={analysing} onOpening={setAnalysing} marks={marks.analysisMarks} onOpenScreen={goToScreen} onUseBible={changeBible} />}
       {occasion.dialog}
       {translations.dialog}
       {/* The found verses where no column fits beside the text: a bar over the tools, the list as a sheet. It waits while
@@ -1303,14 +1306,14 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       {verseCopy.picking || wordPick.picking ? null : wide ? (
         <FloatingTextScaleControls>
           {marks.legend}
-          <BibleSettingsLink />
+          {guest ? null : <BibleSettingsLink />}
         </FloatingTextScaleControls>
       ) : (
         <PhoneReaderTools tool={marks.phoneTool} besideColumn={Boolean(found.panel)}>
           {(returnFocusRef) => <>
             {marks.legend}
             <TranslationPicker bible={bible} wide={false} onPick={changeBible} returnFocusRef={returnFocusRef} />
-            <BibleSettingsLink />
+            {guest ? null : <BibleSettingsLink />}
           </>}
         </PhoneReaderTools>
       )}

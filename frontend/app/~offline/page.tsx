@@ -12,10 +12,12 @@ import {
 } from 'react';
 
 import DashboardPage from '@/(pages)/(private)/dashboard/page';
+import { GuestBible } from '@/components/bible/GuestBible';
 import { PrivateChrome, PrivateWorkspace } from '@/components/PrivateWorkspace';
 import { useAuth } from '@/providers/AuthProvider';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { getConnectivityStatus, subscribeToConnectivity } from '@/utils/connectivity';
+import { isOpenToGuests } from '@/utils/guestVisit';
 import { isPreachingShellDocument, resolveOfflineShellRoute, type OfflineShellRoute } from '@/utils/offlineShellRoutes';
 import { runtimeErrorDetails } from '@/utils/runtimeErrorDetails';
 import { useTranslation } from '@locales/useTranslation';
@@ -178,6 +180,18 @@ export default function OfflineShell() {
 
   if (requestedPath === null) {
     return <GenericOfflineCard requestedPath="" pending />;
+  }
+
+  // The Bible opens without an account online, so it does here: a slow signal must not turn the link into a card.
+  if (!loading && !user && isOpenToGuests(requestedPath)) {
+    const { Component: Bible } = LAZY_ROUTES.bible;
+    return (
+      <OfflineRouteBoundary fallback={<GenericOfflineCard requestedPath={requestedPath} />}>
+        <GuestBible>
+          <Suspense fallback={<GenericOfflineCard requestedPath={requestedPath} pending />}><Bible /></Suspense>
+        </GuestBible>
+      </OfflineRouteBoundary>
+    );
   }
 
   // The shell stands in for private pages, which the private layout guards online. Someone signed out

@@ -31,30 +31,14 @@ import { useTranslation } from "@locales/useTranslation";
 import { AppUpdateButton } from "./AppUpdateButton";
 import ModeToggle, { type SermonMode } from "./ModeToggle";
 import { OfflineIndicator } from "./OfflineIndicator";
+import { PHONE_ROW_PADDING, PublishedRow, type PhoneRow } from './PublishedRow';
 import { usePublishedShellHeader, useShellHeaderCollapse } from './shellHeader';
 
 /** The gap a word leaves behind on the bar when it is dropped. */
 const BAR_GAP = 8;
 
-/** A phone's row: the app's own, or a page's header (`shellHeader.tsx`) open or folded while reading. */
-type PhoneRow = 'own' | 'open' | 'folded';
-const PHONE_ROW_PADDING: Record<PhoneRow, string> = { own: 'py-3', open: 'py-1', folded: 'py-0' };
 const PHONE_MENU_SIZE: Record<PhoneRow, string> = { own: 'h-12 w-12', open: 'h-12 w-12', folded: 'h-9 w-9' };
 
-/** A page's header in the phone row; folded, only its place, which opens it again. */
-function PublishedRow({ header, folded, onExpand }: { header: NonNullable<ReturnType<typeof usePublishedShellHeader>>; folded: boolean; onExpand: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="min-w-0 flex-1">
-      {folded ? (
-        <button type="button" onClick={onExpand} aria-label={t('bible.expandHeader')}
-          className="block h-9 w-full truncate pl-10 text-center text-sm font-semibold text-gray-900 dark:text-gray-100">
-          {header.compact}
-        </button>
-      ) : header.content}
-    </div>
-  );
-}
 /**
  * The room a state must have TO SPARE before the bar settles into it. It exists only to
  * absorb layout rounding — hiding a word does not always hand the zone back exactly the

@@ -1,7 +1,7 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { BibleBookList } from '@/components/bible/BibleBookList';
 import { BibleBookReader } from '@/components/bible/BibleBookReader';
@@ -9,10 +9,12 @@ import { newEntryState, parsePlaceParam, readLastPlace, type LastPlace } from '@
 import { RECENT_IN_BIBLE_HREF, type BibleListView } from '@/components/bible/recent/BibleListSwitch';
 import { useReadingBible } from '@/components/bible/useReadingBible';
 import { catchUpOnReturn, catchUpSenses } from '@/components/bible/wordPick/senseStore.client';
+import { useGuestVisit } from '@/hooks/useGuestVisit';
+import { readLanguageCookie } from '@/services/userSettings.service';
 import { resolveAppLocale } from '@/utils/appLocale';
 import { bibleAssetFetch } from '@/utils/bibleAssetFetch';
 import { bibleHref, parsePassageEndpoint, wayBackPath } from '@/utils/bibleLink';
-import { isBibleId } from '@/utils/bibles';
+import { BIBLES, isBibleId } from '@/utils/bibles';
 import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSearch/place';
 import { bookIdFromSlug, warmBibleTextOnce } from '@/utils/bibleText';
 import { replaceHistoryAddress } from '@/utils/historyEntry';
@@ -32,7 +34,8 @@ import '@locales/i18n';
  * address is built and read by `utils/bibleLink.ts`.
  */
 export default function BiblePage() {
-  const { t, language } = useTranslation();
+  const { t, language, i18n } = useTranslation();
+  const guest = useGuestVisit();
   const locale = resolveAppLocale(language);
   const searchParams = useSearchParams();
   const slug = searchParams?.get('book') ?? null;
@@ -41,26 +44,38 @@ export default function BiblePage() {
   const requestedBible = searchParams?.get('read');
   const quotedBible = searchParams?.get('visit');
   const passageEnd = parsePassageEndpoint(searchParams?.get('to'));
-  const cameFrom = wayBackPath(searchParams?.get('from'));
+  // The screens a link comes from are behind sign-in: a guest has no way back to them.
+  const cameFrom = guest ? null : wayBackPath(searchParams?.get('from'));
   const bookId = slug ? bookIdFromSlug(slug) : undefined;
   const [lastPlace, setLastPlace] = useState<LastPlace | null>(null);
   const [storageFailed, setStorageFailed] = useState(false);
   const analysisBible = searchParams?.get('analysis') && isBibleId(placeBible) ? placeBible : undefined;
-  const visitBible = isBibleId(quotedBible) ? quotedBible : analysisBible;
+  const visitBible = isBibleId(quotedBible) ? quotedBible : analysisBible
+    // A guest reads the Bible the link was made in: there is no choice of their own to put before it.
+    ?? (guest && isBibleId(placeBible) ? placeBible : undefined);
   // An unnumbered arrival waits for known numbering; an analysis visits its own Bible without replacing the device choice.
   const { bible, changeBible } = useReadingBible(Boolean(bookId && place && !isBibleId(placeBible)),
-    bookId ? (isBibleId(requestedBible) ? requestedBible : visitBible) : undefined,
-    { persistRequested: !analysisBible && isBibleId(requestedBible), visiting: Boolean(bookId) });
+    bookId ? (isBibleId(requestedBible) && !(guest && isBibleId(quotedBible)) ? requestedBible : visitBible) : undefined,
+    { persistRequested: !analysisBible && isBibleId(requestedBible), visiting: guest || Boolean(bookId) });
 
   useEffect(() => {
     if (!slug) setLastPlace(readLastPlace());
   }, [slug]);
 
+  // A guest who has chosen no language reads the page in the language of the link's Bible, as a shared note does in
+  // its own (`share/notes/[token]/page.tsx`). Nothing is stored. Decided once, by the link they came by: another Bible
+  // chosen later changes the text, not the page around it.
+  const linkLanguage = useRef(guest && isBibleId(placeBible) ? BIBLES[placeBible].language : null).current;
+  useEffect(() => {
+    if (linkLanguage && !readLanguageCookie()) void i18n.changeLanguage(linkLanguage);
+  }, [linkLanguage, i18n]);
+
   // In the background: keep this Bible and its word-search data on the device, again whenever the
   // connection returns or the person comes back to the tab. Retained resources are not reparsed.
   // Silent while it works; only a device that refuses to store is worth a word.
   useEffect(() => {
-    if (!bible) return undefined;
+    // A guest came for one place: the book is read as it opens, the whole Bible only for a search.
+    if (!bible || guest) return undefined;
     let alive = true;
     let reportedFailure = false;
     const fetchFn = bibleAssetFetch(() => {
@@ -100,7 +115,7 @@ export default function BiblePage() {
       stop();
       stopCatchingUp();
     };
-  }, [bible]);
+  }, [bible, guest]);
 
   const openBook = useCallback((nextSlug: string, at?: BibleSearchPlace) => {
     const book = bookIdFromSlug(nextSlug);
@@ -120,13 +135,20 @@ export default function BiblePage() {
   const chooseBible = useCallback((next: Parameters<typeof changeBible>[0]) => {
     // The arrival has been followed; an explicit later picker choice owns this visit.
     const query = new URLSearchParams(window.location.search);
-    if (query.has('read') || query.has('visit')) {
+    if (guest) {
+      // `tr` numbers the place and names a guest's Bible: another one chosen is said beside it, so a reload keeps it. What
+      // else the address asks stays for the person it was made for.
+      if (query.has('book')) {
+        query.set('visit', next);
+        replaceHistoryAddress(`/bible?${query.toString()}`);
+      }
+    } else if (query.has('read') || query.has('visit')) {
       query.delete('read');
       query.delete('visit');
       replaceHistoryAddress(`/bible?${query.toString()}`);
     }
     changeBible(next);
-  }, [changeBible]);
+  }, [changeBible, guest]);
 
   const openHref = useCallback((href: string) => window.history.pushState(newEntryState(), '', href), []);
 
@@ -151,7 +173,7 @@ export default function BiblePage() {
           </p>
         ) : null}
         <BibleBookList bible={bible} lastPlace={lastPlace} onOpen={openBook} onChangeBible={chooseBible}
-          view={searchParams?.get('view') === 'recent' ? 'recent' : 'books'} onView={showView} onOpenHref={openHref} />
+          view={!guest && searchParams?.get('view') === 'recent' ? 'recent' : 'books'} onView={guest ? undefined : showView} onOpenHref={openHref} />
       </>
     );
   }
