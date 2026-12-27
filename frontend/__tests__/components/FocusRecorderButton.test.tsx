@@ -909,6 +909,23 @@ describe('FocusRecorderButton', () => {
       await waitFor(() => expect(onRecordingComplete).toHaveBeenCalledWith(expect.any(Blob)));
     });
 
+    it('hands over what was said when the screen is left in the middle of a recording, and nothing after «Cancel»', async () => {
+      mockGetUserMedia.mockResolvedValue(stream());
+      const onRecordingComplete = jest.fn();
+      const left = render(<FocusRecorderButton onRecordingComplete={onRecordingComplete} />);
+      fireEvent.click(screen.getByRole('button', { name: 'audio.newRecording' }));
+      await screen.findByRole('button', { name: 'audio.stopRecording' });
+      left.unmount();
+      await waitFor(() => expect(onRecordingComplete).toHaveBeenCalledTimes(1));
+
+      const cancelled = render(<FocusRecorderButton onRecordingComplete={onRecordingComplete} />);
+      fireEvent.click(screen.getByRole('button', { name: 'audio.newRecording' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'audio.cancelRecording' }));
+      cancelled.unmount();
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+      expect(onRecordingComplete).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps «Stop» when the allowance runs out during the recording', async () => {
       mockGetUserMedia.mockResolvedValue(stream());
       const { rerender } = render(<FocusRecorderButton onRecordingComplete={jest.fn()} />);

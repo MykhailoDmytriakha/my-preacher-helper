@@ -439,6 +439,10 @@ export const FocusRecorderButton = ({
     activeSession.current = session;
     const taken: Blob[] = [];
     setIsInitializing(true);
+    // A recording cancelled in its last seconds must not hand its countdown to the next one.
+    setRecordingTime(0);
+    setIsInGracePeriod(false);
+    setGracePeriodRemaining(gracePeriodDuration);
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -493,6 +497,9 @@ export const FocusRecorderButton = ({
           if (blob && stoppedSession.current === session) onRecordingComplete(blob);
           return;
         }
+        // The browser can end it by itself: a phone call takes the microphone away.
+        setIsRecording(false);
+        setIsPaused(false);
         try {
           if (blob) {
             // Never before the hand-off: a person who leaves right after «Stop» would lose the take to a log line.
@@ -519,7 +526,7 @@ export const FocusRecorderButton = ({
     } catch (error) {
       if (owns(session)) handleError(error as Error, 'errors.microphoneUnavailable');
     }
-  }, [disabled, isProcessing, isInitializing, isRecording, onClearError, onRecordingComplete, handleError, cleanup, begin, owns]);
+  }, [disabled, isProcessing, isInitializing, isRecording, onClearError, onRecordingComplete, handleError, cleanup, begin, owns, gracePeriodDuration]);
 
   // Stop recording function
   const stopRecording = useCallback(() => {
@@ -696,10 +703,15 @@ export const FocusRecorderButton = ({
     };
   }, [isRecording, isPaused, maxDuration, stopRecording, recordingTime, isProcessing, isInGracePeriod, gracePeriodDuration]);
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return cleanup;
-  }, [cleanup]);
+  // Leaving the screen is «Stop», not «Cancel»: what was already said is handed over (`stoppedSession`).
+  const stopOnLeave = useRef(() => undefined as void);
+  stopOnLeave.current = () => {
+    const recorder = mediaRecorder.current;
+    if (!recorder || recorder.state === 'inactive') return;
+    stoppedSession.current = activeSession.current;
+    try { recorder.stop(); } catch { /* Nothing was being recorded. */ }
+  };
+  useEffect(() => () => { stopOnLeave.current(); cleanup(); }, [cleanup]);
 
   // Calculate remaining time (countdown)
   const remainingTime = maxDuration - recordingTime;

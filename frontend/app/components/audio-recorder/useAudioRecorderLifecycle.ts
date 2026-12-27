@@ -149,7 +149,11 @@ export function useAudioRecorderLifecycle({
     console.log("AudioRecorder: Cleared chunks array before starting");
     setIsInitializing(true);
     setAudioLevel(0);
-  }, []);
+    // A recording cancelled in its last seconds must not hand its countdown to the next one.
+    setRecordingTime(0);
+    setIsInGracePeriod(false);
+    setGracePeriodRemaining(gracePeriodDuration);
+  }, [gracePeriodDuration]);
 
   const acquireMediaStream = useCallback(async (): Promise<MediaStream> => {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -236,6 +240,11 @@ export function useAudioRecorderLifecycle({
           if (stoppedSession.current === session && taken.length > 0) onRecordingComplete(new Blob(taken, { type: recorder.mimeType || bestFormat }));
           return;
         }
+        // The browser can end it by itself: a phone call takes the microphone away.
+        isRecordingRef.current = false;
+        isPausedRef.current = false;
+        setIsRecording(false);
+        setIsPaused(false);
         try {
           if (chunks.current.length > 0) {
             const mimeType = mediaRecorder.current?.mimeType || bestFormat;
@@ -539,7 +548,15 @@ export function useAudioRecorderLifecycle({
     stopRecording,
   ]);
 
-  useEffect(() => cleanup, [cleanup]);
+  // Leaving the screen is «Stop», not «Cancel»: what was already said is handed over (`stoppedSession`).
+  const stopOnLeave = useRef(() => undefined as void);
+  stopOnLeave.current = () => {
+    const recorder = mediaRecorder.current;
+    if (!recorder || recorder.state === "inactive") return;
+    stoppedSession.current = activeSession.current;
+    try { recorder.stop(); } catch { /* Nothing was being recorded. */ }
+  };
+  useEffect(() => () => { stopOnLeave.current(); cleanup(); }, [cleanup]);
 
   useEffect(() => {
     if (hideKeyboardShortcuts) return;

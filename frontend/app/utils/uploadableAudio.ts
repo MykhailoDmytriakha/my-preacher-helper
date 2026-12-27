@@ -1,4 +1,5 @@
 import { getExtensionFromMimeType } from '@/utils/audioFileUtils';
+import { answerWithin } from '@/utils/deviceStorage';
 
 /**
  * A RECORDING OF ANY LENGTH THE APP ALLOWS MUST FIT INTO ONE REQUEST (the owner, 2026-12-26: 3:27 from an iPad weighed
@@ -13,6 +14,9 @@ const MP3_KBPS = 48;
 const SAMPLES_PER_FRAME = 1152;
 /** About six seconds of speech between two breaths of the page. */
 const FRAMES_AT_ONCE = 80;
+
+/** Five minutes of speech take a few seconds; a browser that never answers must not hold the line. */
+const PACK_WITHIN_MS = 60_000;
 
 /** What the host itself would answer; the screen says it in words (`transcriptionFailureWords`). */
 class RecordingTooLargeError extends Error {
@@ -60,7 +64,9 @@ export function uploadableAudio(blob: Blob): Promise<Blob> {
   if (blob.size <= SAFE_BYTES) return Promise.resolve(blob);
   let ready = packed.get(blob);
   if (!ready) {
-    ready = pack(blob).then(lighter => {
+    ready = answerWithin(pack(blob), PACK_WITHIN_MS).then(answer => {
+      if (!answer.answered) throw new Error('Packing did not end');
+      const lighter = answer.value;
       if (!lighter.size || lighter.size > SAFE_BYTES) throw new Error(`Packed to ${lighter.size} bytes`);
       return lighter;
     }).catch(cause => {
