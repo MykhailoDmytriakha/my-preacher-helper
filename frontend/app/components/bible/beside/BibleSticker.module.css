@@ -11,8 +11,8 @@
 }
 /* Past the bar's own line. */
 .sticker[data-sticker="top"] { position: absolute; top: calc(100% + 1px); }
-/* Over the page's windows and what they open; under a question asked over them and under what takes the whole screen. */
-.sticker[data-over-window] { position: fixed; z-index: 150; }
+/* Over the page's windows, a note's full-screen reading (200) among them; under the questions asked over them (210, 300). */
+.sticker[data-over-window] { position: fixed; z-index: 205; }
 .sticker[data-unmeasured] { pointer-events: none; }
 .sticker[data-roomy]::before { content: ""; position: absolute; inset: -8px; }
 .glides { transition: left 0.24s, top 0.24s; }

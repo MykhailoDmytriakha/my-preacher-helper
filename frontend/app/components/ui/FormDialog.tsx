@@ -121,7 +121,8 @@ export function useSheetViewport(active: boolean, body: RefObject<HTMLDivElement
   }, [height, body]);
 
   return active && visible ? {
-    style: { top: visible.top, bottom: 'auto', height: visible.height },
+    // The shade goes on under what covers the window's foot: over a hardware keyboard's bar the page would show through.
+    style: { top: visible.top, bottom: 'auto', height: visible.height, boxShadow: `0 ${visible.height}px rgb(0 0 0 / 0.5)` },
     onFocus: revealSheetFocus,
   } : undefined;
 }

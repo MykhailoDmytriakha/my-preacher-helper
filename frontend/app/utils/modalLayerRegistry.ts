@@ -1,4 +1,4 @@
-import { focusInside, isAvailableFocusTarget } from './focusableElements';
+import { focusableElements, focusInside, isAvailableFocusTarget } from './focusableElements';
 import { syncModalHistory, type ModalHistoryMode } from './modalHistory.client';
 
 export type ModalCloseRequest = () => void;
@@ -91,6 +91,12 @@ function focusTopLayer(): void {
   if (!top || top.external || !isAvailableFocusTarget(top.focusRoot)) return;
   if (!top.focusRoot.contains(document.activeElement) ||
     (document.activeElement instanceof HTMLElement && !isAvailableFocusTarget(document.activeElement))) focusLayerTarget(top.focusRoot);
+}
+
+/** The last control of the window on top: walking back out of what stands beside it, the keyboard comes there, not to the covered page. */
+export function focusTopWindowEnd(): void {
+  const top = layers.at(-1);
+  if (top) focusableElements(top.focusRoot).at(-1)?.focus({ preventScroll: true });
 }
 
 /** Focus the dialog as a programmatic target, leaving autofocus and existing in-window focus alone. */

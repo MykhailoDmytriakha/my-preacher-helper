@@ -2,10 +2,10 @@
 
 import { ArrowsRightLeftIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent, type TouchEvent } from 'react';
 import { toast } from 'sonner';
 
-import { hasModalLayers, hasOpenLayer, keyboardReaches, subscribeModalLayers } from '@/utils/modalLayerRegistry';
+import { focusTopWindowEnd, hasModalLayers, hasOpenLayer, keyboardReaches, subscribeModalLayers } from '@/utils/modalLayerRegistry';
 import { inPageSpring } from '@/utils/pageSpring';
 import { setPageInsets } from '@/utils/pageWidth';
 import { useTranslation } from '@locales/useTranslation';
@@ -24,8 +24,24 @@ import { SheetWaiting } from './SheetWaiting';
 import { useBesideDrag } from './useBesideDrag';
 
 
+/**
+ * A finger's press counts as it lifts. Safari holds a tap for 0.4 s, waiting for a second one, and a press that comes sooner — on a
+ * button this very tap has woken — it never tells of (iPadOS 26.1, 2026-12-27).
+ */
+function liftedOver(event: TouchEvent<HTMLElement>, press: () => void) {
+  const { clientX, clientY } = event.changedTouches[0];
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+  // No click after it.
+  if (event.cancelable) event.preventDefault();
+  if (clientX >= left - REACH && clientX <= right + REACH && clientY >= top - REACH && clientY <= bottom + REACH) press();
+}
+/** A finger's press reaches this far around a button (`.round::before`). */
+const REACH = 8;
+
 /** How long the divider's two buttons stay: after the pointer leaves, resting on the divider, after a drag. */
 const NAP = { left: 900, resting: 2500, dragged: 1500 } as const;
+/** A finger leaves the divider as it lifts, and only then goes to the button it has woken. */
+const napAfter = ({ pointerType }: { pointerType: string }) => (pointerType === 'touch' ? NAP.resting : NAP.left);
 const MENU_WIDTH = 474;
 const LAYOUT_KEYS = ['quarter', 'third', 'half', 'twoThirds', 'threeQuarters'] as const;
 const NOTHING = { left: 0, right: 0 };
@@ -266,9 +282,12 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
       ref={areaRef}
       hidden={!shown}
       data-bible-beside={isOpen ? 'open' : 'closed'}
+      data-beside-window=""
       className={`${styles.area} ${dragging ? styles.dragging : ''} ${carrying ? styles.carrying : ''}`}
       style={{ top: area.top }}
     >
+      {/* Before the Bible in the order of Tab: a step back out of it goes into the window, not to the page the window covers. */}
+      {overWindow && isOpen ? <span tabIndex={0} data-back-to-window="" onFocus={focusTopWindowEnd} /> : null}
       {/* The sheet: the Bible and its divider move as one. */}
       <div data-beside-sheet="" data-away={isOpen ? undefined : ''} className={`${styles.sheet} ${isOpen ? '' : styles.away}`} style={{ [side]: 0, width: (isOpen ? width : frameWidth) + DIVIDER }}>
       <section aria-label={t('bible.title')} inert={!isOpen} className={`${styles.pane} bg-white dark:bg-gray-900`} style={{ [side]: 0 }}>
@@ -300,8 +319,10 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
             }}
             onPointerEnter={() => stir(NAP.resting)}
             onPointerMove={() => stir(NAP.resting)}
-            onPointerLeave={() => rest(NAP.left)}
+            onPointerLeave={(event) => rest(napAfter(event))}
             onContextMenu={(event) => { event.preventDefault(); stop(); setMenu('pointer'); }}
+            // Its click would come 0.4 s late, onto what a quick finger has opened since.
+            onTouchEnd={(event) => { if (event.cancelable) event.preventDefault(); }}
             // A key's press opens the layouts; the pointer's press alone does nothing.
             onClick={(event) => { if (event.detail === 0) setMenu('keys'); }}
             onKeyDown={onStripKey}
@@ -321,9 +342,10 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
               aria-label={label}
               aria-haspopup={expanded === undefined ? undefined : 'true'}
               aria-expanded={expanded}
+              onTouchEnd={(event) => liftedOver(event, () => press(false))}
               onClick={(event) => press(event.detail === 0)}
               onPointerEnter={() => stir(null)}
-              onPointerLeave={() => rest(NAP.left)}
+              onPointerLeave={(event) => rest(napAfter(event))}
             >
               {icon}
             </button>

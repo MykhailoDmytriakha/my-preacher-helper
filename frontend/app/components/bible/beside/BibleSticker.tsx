@@ -206,7 +206,7 @@ export function BibleSticker({ bar, stickerRef, place, area, page, gone, carryin
   const shape = place.edge === 'side' ? place.side : place.edge;
   // In the hand it is under the pointer; let go, it takes the free place nearest to it.
   const box: Box = spot && !carrying ? spot : stickerBox(place, area);
-  const { awake, wake } = useAttention((x, y) => !gone && near(box, place, area, x, y - area.top), `${page} ${gone} ${shape}`);
+  const { awake, wake } = useAttention((x, y) => !gone && near(box, place, area, x, y - area.top), `${page} ${gone} ${shape} ${overWindow}`);
   const attended = over || carrying;
 
   // Carried to another edge it flies there from where it was, and follows the pointer meanwhile. Let go in that flight, it goes on from the
@@ -249,6 +249,7 @@ export function BibleSticker({ bar, stickerRef, place, area, page, gone, carryin
       data-over={overPage && !attended ? '' : undefined}
       data-roomy={roomy || undefined}
       data-over-window={overWindow || undefined}
+      data-beside-window={overWindow || undefined}
       data-gone={gone || undefined}
       data-faded={!gone && !awake && !attended ? '' : undefined}
       data-unmeasured={(!seen && !carrying) || undefined}

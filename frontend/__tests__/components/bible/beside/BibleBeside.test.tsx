@@ -6,6 +6,7 @@ import { BibleBeside } from '@/components/bible/beside/BibleBeside';
 import { FADES_AFTER } from '@/components/bible/beside/BibleSticker';
 import { BESIDE_FRAME } from '@/components/bible/beside/frame';
 import FormDialog from '@/components/ui/FormDialog';
+import { useModalLayer } from '@/hooks/useModalLayer';
 import { pageWidth } from '@/utils/pageWidth';
 
 const mockPush = jest.fn();
@@ -421,6 +422,30 @@ describe('the divider', () => {
     expect(awake()).toBe(false);
   });
 
+  it('hears a finger as it lifts, and only over the button', () => {
+    opened();
+    const swap = screen.getByRole('button', { name: 'bible.beside.swap' });
+    const side = kept().side ?? 'right';
+    const lift = (x: number) => fireEvent.touchEnd(swap, { changedTouches: [{ clientX: x, clientY: 0 }] });
+    lift(60);
+    expect(kept().side ?? 'right').toBe(side);
+    // The click that would follow is stopped: it would press twice.
+    expect(lift(0)).toBe(false);
+    expect(kept().side).not.toBe(side);
+  });
+
+  it('keeps them longer after a finger, which has yet to come to them', () => {
+    opened();
+    const swap = screen.getByRole('button', { name: 'bible.beside.swap' });
+    const finger = (type: string) => { const event = new MouseEvent(type, { bubbles: true }); Object.defineProperty(event, 'pointerType', { value: 'touch' }); fireEvent(divider(), event); };
+    finger('pointerover');
+    finger('pointerout');
+    act(() => { jest.advanceTimersByTime(2400); });
+    expect(swap).toHaveAttribute('data-awake');
+    act(() => { jest.advanceTimersByTime(100); });
+    expect(swap).not.toHaveAttribute('data-awake');
+  });
+
   it('does not follow the spring of a page pulled past its bottom or its top, and hears the bar move at rest', () => {
     opened();
     const bar = document.querySelector('[data-whole-window]') as HTMLElement;
@@ -752,5 +777,47 @@ describe('while a form of the page stands', () => {
     frame().focus();
     say({ ask: 'close' });
     expect(screen.getByLabelText('typed')).not.toHaveFocus();
+  });
+
+  // BUG-20261227-bible-sticker-out-of-tab-over-a-form: Tab went round inside the form, past a sticker in sight.
+  it('is a step of the form’s ring for the keyboard, both ways, and then the divider is', () => {
+    render(withForm(true));
+    act(() => { jest.advanceTimersByTime(300); });
+    const save = screen.getByRole('button', { name: 'save' });
+    const tab = (shiftKey = false) => fireEvent.keyDown(document.activeElement as Element, { key: 'Tab', shiftKey });
+    save.focus();
+    tab();
+    expect(sticker()).toHaveFocus();
+    tab();
+    expect(thought()).toHaveFocus();
+    tab(true);
+    expect(sticker()).toHaveFocus();
+    tab(true);
+    expect(save).toHaveFocus();
+    press(sticker());
+    save.focus();
+    tab();
+    // Into the Bible itself; its text, its divider and the divider's buttons are the browser's own walk.
+    expect(frame()).toHaveFocus();
+    // Back out of it: into the window, not to the page under it.
+    document.querySelector<HTMLElement>('[data-back-to-window]')?.focus();
+    expect(save).toHaveFocus();
+    thought().focus();
+    tab(true);
+    expect(divider()).toHaveFocus();
+    expect(tab()).toBe(true);
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('a question asked over the form keeps the keyboard to itself', () => {
+    const Question = () => {
+      const layer = useModalLayer({ onClose: closed });
+      return <div {...layer} style={{ zIndex: 300 }}><div role="dialog" aria-modal="true"><button type="button">keep</button><button type="button">discard</button></div></div>;
+    };
+    render(<>{withForm(true)}<Question /></>);
+    press(sticker());
+    screen.getByRole('button', { name: 'discard' }).focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'keep' })).toHaveFocus();
   });
 });
