@@ -67,6 +67,7 @@ import { useOutlineStats } from "./hooks/useOutlineStats";
 import { useSermonActions } from "./hooks/useSermonActions";
 import { useThoughtMover } from "./hooks/useThoughtMover";
 import { OUTLINE_KINDS, isOutlineKind } from "./outlineMover";
+import { createSketchMoveLog } from "./sketchMoveLog";
 import { SKETCH_KIND, carriedSketchId, sketchGapFromMover } from "./sketchMover";
 import { ThoughtLockHistory, ThoughtPlacementHistory, useThoughtPlacementComparison } from "./ThoughtLockHistory";
 import { useEngineStructureWriter, type ShownThoughtIdentity } from "./useEngineStructureWriter";
@@ -574,6 +575,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   const writtenPlanNodeIds = useMemo(() => new Set(Object.entries(readPlanText(sermon)).filter(([, text]) => text.trim()).map(([id]) => id)), [sermon]);
   const [movingSketchId, setMovingSketchId] = useState<string | null>(null);
   const beginSketchNotice = useStructureMoveNotices(UNDO_OFFER_MS, awaitingChoice);
+  const [sketchMoves] = useState(createSketchMoveLog);
   const sketchMoveAttempts = useRef(new Map<string, symbol>());
   const { placeScratchNotes } = useScratchDataDocument(sermonId);
   const writeSketchMove = (sketchId: string, chosen: OutlineSketchGap, mode: 'command' | 'undo' | 'hand', undoOf?: string) => {
@@ -609,6 +611,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     const attempt = Symbol();
     sketchMoveAttempts.current.set(key, attempt);
     const landing = mode === 'command' ? captureOutlineSketchLanding(current.scratch ?? [], outline, sketchId, gap) : undefined;
+    const forgetMove = mode === 'undo' ? undefined : sketchMoves.moved(movedId);
     let captured = false;
     let refusalToast: ReturnType<typeof toast.error> | undefined;
     const onPlaced = (receipt: ScratchMoveReceipt) => {
@@ -618,6 +621,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       if (refusalToast !== undefined) toast.dismiss(refusalToast);
       if (sketchMoveAttempts.current.get(key) !== attempt) return;
       if (mode === 'undo') {
+        sketchMoves.movedBack(movedId);
         void receipt.acceptedUndo?.then(accepted => {
           if (!boardOpen.current || sketchMoveAttempts.current.get(key) !== attempt) return;
           if (accepted === true) toast.success(t('structure.moveSketchUndone'));
@@ -660,6 +664,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     void writing.then(() => {
       if (boardOpen.current && byHand) settleHandMove(true);
     }, () => {
+      if (!captured) forgetMove?.();
       if (!boardOpen.current || captured) return;
       if (byHand) settleHandMove(false);
       refusalToast = showSaveFailure();
@@ -677,9 +682,10 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // A removed point can be put back whole — with the thoughts and sketches it held — while the page is open.
   const offerPointBack = (removed: RemovedOutlinePoint) => {
     if (!boardOpen.current || !structureWriter.restoreOutlinePoint) return;
+    sketchMoves.removalMade(removed);
     offerUndo(toast.message(t('structure.pointDeleted', { point: removed.point.text }), { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => {
       if (!boardOpen.current || heldByReview()) return;
-      void structureWriter.restoreOutlinePoint!(removed).then(restored => {
+      void structureWriter.restoreOutlinePoint!(removed, sketchMoves.movedSince(removed)).then(restored => {
         if (!boardOpen.current) return;
         if (!restored) { toast.info(t('structure.pointAlreadyBack')); return; }
         offerUndo(toast.message(t('structure.pointRestored', { point: removed.point.text }), { duration: UNDO_OFFER_MS,
@@ -718,6 +724,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     if (!sermon) return;
     // The column has just written the removal; the sermon here is still the one that holds the point.
     const removed = captureOutlinePointRemoval(sermon, pointId);
+    if (removed) sketchMoves.removalMade(removed);
     if (removed) removalsUnderWay.current = [...removalsUnderWay.current.filter(earlier => earlier.point.id !== pointId), removed];
 
     const thoughtsToUpdate = sermon.thoughts.filter(t => t.outlinePointId === pointId);
@@ -1003,7 +1010,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
               </>
             )}
             {/* The commands of the whole plan: templates and «Очистить». Off while an AI review holds the board. */}
-            {!readOnly && !awaitingChoice && <PlanCommands sermon={sermon} disabled={isDiffModeActive} />}
+            {!readOnly && !awaitingChoice && <PlanCommands sermon={sermon} disabled={isDiffModeActive} sketchMoves={sketchMoves} />}
           </div>
         </div>
 

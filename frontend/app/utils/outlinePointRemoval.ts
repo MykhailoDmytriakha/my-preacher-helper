@@ -32,6 +32,8 @@ export interface RemovedOutlinePoint {
   planText: Record<string, string>;
 }
 
+const NOTHING_MOVED: ReadonlySet<string> = new Set();
+
 const listsOf = (sermon: Sermon) => sermon.structure ?? sermon.thoughtsBySection;
 
 /** What one point held, given the sermon as the change that removes it leaves it. */
@@ -95,10 +97,11 @@ export function captureOutlinePlanChange(sermon: Sermon, next: SermonOutline): O
  * The point as it goes back: without a sub-point whose id the plan has taken since or that it held twice, and
  * without a reminder whose sketch the person has since moved, reworded or deleted — those words are theirs now.
  */
-function pointToPutBack(current: Sermon, outline: SermonOutline, { point, reminders }: RemovedOutlinePoint): SermonPoint {
+function pointToPutBack(current: Sermon, outline: SermonOutline, { point, reminders }: RemovedOutlinePoint, movedSince: ReadonlySet<string>): SermonPoint {
   const keepsReminder = (nodeId: string) => {
     const turned = reminders.find(reminder => reminder.nodeId === nodeId);
     if (!turned) return true;
+    if (movedSince.has(turned.sketchId)) return false;
     const sketch = current.scratch?.find(note => note.id === turned.sketchId);
     return Boolean(sketch) && sketch!.text.trim() === turned.text && sameScratchPlace(scratchPlaceOf(sketch!, outline), turned.leftAt);
   };
@@ -138,12 +141,15 @@ function outlineWithPointBack(outline: SermonOutline, gap: OutlinePointGap, back
  * still lies where the removal left it. A thought that has since been given another point, moved to another list
  * or deleted stays as it is; so does a sketch filed elsewhere since. `undefined` when the point is already in
  * the plan (put back on another device, or the removal never reached this copy).
+ *
+ * `movedSince`: the sketches the person has put somewhere since the removal. A new place among the neighbours of the
+ * same section does not show in `leftAt`, and which of two neighbours was carried cannot be read off their order.
  */
-export function restoreOutlinePoint(current: Sermon, removed: RemovedOutlinePoint): Sermon | undefined {
+export function restoreOutlinePoint(current: Sermon, removed: RemovedOutlinePoint, movedSince: ReadonlySet<string> = NOTHING_MOVED): Sermon | undefined {
   const outline: SermonOutline = current.outline ?? { introduction: [], main: [], conclusion: [] };
   const { point, gap } = removed;
   if (findPointSection(outline, point.id) || findSubPointParent(outline, point.id)) return undefined;
-  const back = pointToPutBack(current, outline, removed);
+  const back = pointToPutBack(current, outline, removed, movedSince);
   const hasSubPoint = (id: string | null) => Boolean(id && back.subPoints?.some(sub => sub.id === id));
   // A reminder that goes back takes its sketch with it in this very call (`scratchAfterOutlineChange`).
   let next = replaceSermonOutline(current, outlineWithPointBack(outline, gap, back));
@@ -158,7 +164,7 @@ export function restoreOutlinePoint(current: Sermon, removed: RemovedOutlinePoin
   let refiled = false;
   const scratch = next.scratch.map((note): ScratchNote => {
     const kept = held.get(`${note.id}\n${note.createdAt}`);
-    if (!kept || !sameScratchPlace(scratchPlaceOf(note, next.outline), kept.leftAt)) return note;
+    if (!kept || movedSince.has(note.id) || !sameScratchPlace(scratchPlaceOf(note, next.outline), kept.leftAt)) return note;
     refiled = true;
     const { section: _section, outlinePointId: _point, subPointId: _sub, ...rest } = note;
     return scratchNoteAt({ section: gap.section, pointId: point.id, subPointId: hasSubPoint(kept.subPointId) ? kept.subPointId : null }, rest);
@@ -176,7 +182,7 @@ const shapeOf = (point: SermonPoint) => JSON.stringify([point.id, point.text, po
  * taken back. A brought point the person has since moved to another section, renamed, given a sub-point, a thought, a sketch or plan text
  * is theirs and stays. `undefined` when there is nothing left to undo.
  */
-export function restoreOutlinePlanChange(current: Sermon, change: OutlinePlanChange): Sermon | undefined {
+export function restoreOutlinePlanChange(current: Sermon, change: OutlinePlanChange, movedSince: ReadonlySet<string> = NOTHING_MOVED): Sermon | undefined {
   const outline = outlineOrEmpty(current.outline);
   const holds = new Set<string>();
   for (const thought of current.thoughts ?? []) if (thought.outlinePointId) holds.add(thought.outlinePointId);
@@ -197,7 +203,7 @@ export function restoreOutlinePlanChange(current: Sermon, change: OutlinePlanCha
   }) : current;
   // In the order of the plan: each point finds the neighbour before it already back.
   for (const removed of change.removed) {
-    const back = restoreOutlinePoint(next, removed);
+    const back = restoreOutlinePoint(next, removed, movedSince);
     if (back) { next = back; changed = true; }
   }
   return changed ? next : undefined;

@@ -18,6 +18,7 @@ import { countOutlinePoints, outlineCleared, outlineWithTemplate, planReplacemen
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { useTranslation } from '@locales/useTranslation';
 
+import type { SketchMoveLog } from '../sketchMoveLog';
 import type { PlanTemplate, Sermon, SermonOutline } from '@/models/models';
 import type { OutlinePlanChange } from '@/utils/outlinePointRemoval';
 
@@ -34,6 +35,8 @@ interface PlanCommandsProps {
   sermon: Sermon;
   /** The board is held (an AI sorting review): a command of the whole plan would land under it. */
   disabled?: boolean;
+  /** The sketches moved on this board: «Отменить» leaves those moved since the command where they were put. */
+  sketchMoves?: SketchMoveLog;
 }
 
 /**
@@ -47,7 +50,7 @@ interface PlanCommandsProps {
  * hands back what it took — so «Отменить» returns the points with their thoughts, sketches and plan text in one
  * write (`outlinePointRemoval.ts`).
  */
-export function PlanCommands({ sermon, disabled = false }: PlanCommandsProps) {
+export function PlanCommands({ sermon, disabled = false, sketchMoves }: PlanCommandsProps) {
   const { t } = useTranslation();
   const router = useRouter();
   const writer = useStructureWriter();
@@ -98,7 +101,7 @@ export function PlanCommands({ sermon, disabled = false }: PlanCommandsProps) {
 
   const undo = (change: OutlinePlanChange) => {
     if (!begin()) return;
-    void writer.restoreOutlinePlanChange!(change).then(restored => {
+    void writer.restoreOutlinePlanChange!(change, sketchMoves?.movedSince(change)).then(restored => {
       if (!alive.current) return;
       if (restored) toast.success(t('structure.planCommands.restored'));
       else toast.info(t('structure.planCommands.nothingToRestore'));
@@ -115,6 +118,7 @@ export function PlanCommands({ sermon, disabled = false }: PlanCommandsProps) {
     void writer.changeOutlinePlan(plan).then(change => {
       if (!alive.current) return;
       if (!change) { toast.info(t('structure.planCommands.unchanged')); return; }
+      sketchMoves?.removalMade(change);
       const words = change.removed.length < named ? `${done}. ${t('structure.planCommands.partly')}` : done;
       if (!writer.restoreOutlinePlanChange) { toast.success(words); return; }
       offers.current.add(toast.success(words, { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => undo(change) } }));

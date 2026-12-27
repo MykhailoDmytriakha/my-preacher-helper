@@ -1,7 +1,7 @@
 import { captureOutlinePlanChange, captureOutlinePointRemoval, restoreOutlinePlanChange, restoreOutlinePoint } from '@/utils/outlinePointRemoval';
 import { liveNodeIds } from '@/utils/planTextStorage';
 import { patchSermonThought, replaceSermonOutline } from '@/utils/sermonThoughtEdits';
-import { scratchPlaceOf } from '@/utils/scratchPlacement';
+import { placeScratchNotes, scratchPlaceOf } from '@/utils/scratchPlacement';
 import { preservesSermonLinks } from '@/data-engine/sermonIntegrity';
 
 import type { DocumentData } from '@/data-engine/types';
@@ -80,6 +80,22 @@ describe('a removed point put back', () => {
       ['s-sub', { section: 'main', pointId: 'law', subPointId: null }],
       ['s-other', { section: 'main', pointId: 'faith', subPointId: null }],
     ]);
+  });
+
+  // BUG-20261226-point-removal-undo-takes-reordered-sketch
+  it('leaves a sketch and a reminder put among their neighbours since the removal, and takes back the others', () => {
+    const deleted = without(sermon);
+    const reminder = removed.reminders[0].sketchId;
+    const loose = { section: 'main', pointId: null, subPointId: null } as const;
+    const moved = { ...deleted, scratch: placeScratchNotes(deleted.scratch!, ['s-sub', reminder], loose, 's-point') } as Sermon;
+
+    const back = restoreOutlinePoint(moved, removed, new Set(['s-sub', reminder]))!;
+
+    expect(sketchPlaces(back)).toEqual(expect.arrayContaining([
+      ['s-sub', loose], ['s-point', { section: 'main', pointId: 'grace', subPointId: null }],
+    ]));
+    expect(back.scratch!.find(note => note.id === reminder)).toMatchObject({ text: 'Tell about the neighbour' });
+    expect(back.outline!.main[1]).not.toHaveProperty('note');
   });
 
   it('leaves a different thought with a reused id where it was born', () => {

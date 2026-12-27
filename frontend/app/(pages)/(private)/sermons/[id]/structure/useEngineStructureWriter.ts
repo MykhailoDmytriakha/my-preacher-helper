@@ -299,7 +299,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
     }),
     // «Отменить» after a point was removed: the point, the thoughts it held and its sketches come back in one write,
     // as the removal took them away in one. `false`: the point is already in the plan, nothing was written.
-    restoreOutlinePoint: removed => undoPlan([removed], current => restoreOutlinePoint(current, removed)),
+    restoreOutlinePoint: (removed, movedSince) => undoPlan([removed], current => restoreOutlinePoint(current, removed, movedSince)),
     // A command of the whole plan that adds and removes points — a template applied, the plan cleared, a point
     // removed again: the new plan is worked out from the sermon as it is at the moment of writing, and what the
     // command takes and brings is read off that same edit. The page's picture may be a moment old; the lock and
@@ -312,7 +312,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       return { next: changed ? replaceSermonOutline(current, outline) : current, result: changed ? change : undefined };
     }),
     // One write takes such a command back.
-    restoreOutlinePlanChange: change => undoPlan(change.removed, current => restoreOutlinePlanChange(current, change)),
+    restoreOutlinePlanChange: (change, movedSince) => undoPlan(change.removed, current => restoreOutlinePlanChange(current, change, movedSince)),
     captureSketchEdit: captureSermonNoteText
       && (note => captureSermonNoteText({ kind: 'scratch', id: note.id, createdAt: note.createdAt }, note.text)),
     updateSermonOutline: async (_sermonId, outline, baseOutline, onCollision, inputSequence, pointMove) => {

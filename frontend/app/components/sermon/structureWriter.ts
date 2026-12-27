@@ -48,15 +48,18 @@ export interface StructureWriter {
   addSketch?(target: OutlineNoteTarget, text: string): Promise<unknown>;
   editSketch?(shown: Pick<ScratchNote, 'id' | 'createdAt' | 'text'>, text: string): Promise<unknown>;
   deleteSketch?(shown: Pick<ScratchNote, 'id' | 'createdAt' | 'text'>): Promise<unknown>;
-  /** Puts a removed point back with the thoughts and sketches it held; `false` when it is already in the plan. */
-  restoreOutlinePoint?(removed: RemovedOutlinePoint): Promise<boolean>;
+  /**
+   * Puts a removed point back with the thoughts and sketches it held; `false` when it is already in the plan.
+   * `movedSince`: the sketches the person has put somewhere since the removal — they stay there.
+   */
+  restoreOutlinePoint?(removed: RemovedOutlinePoint, movedSince?: ReadonlySet<string>): Promise<boolean>;
   /**
    * A command of the whole plan as one edit of the sermon as it is when written: `plan` gives the new plan.
    * Answers with what the command took and brought, for «Отменить»; `undefined` when it changed nothing.
    */
   changeOutlinePlan?(plan: (current: Sermon) => SermonOutline): Promise<OutlinePlanChange | undefined>;
   /** «Отменить» after the whole plan was replaced, added to or cleared. `false`: nothing was left to undo, nothing was written. */
-  restoreOutlinePlanChange?(change: OutlinePlanChange): Promise<boolean>;
+  restoreOutlinePlanChange?(change: OutlinePlanChange, movedSince?: ReadonlySet<string>): Promise<boolean>;
   captureSketchEdit?(note: ScratchNote): SaveSermonNoteText;
   outlineTitleVersion?(opening: OutlineTitleOpening): OutlineTitleVersion | undefined;
   outlinePlacementVersion?(shown?: SermonOutline, scope?: OutlineVersionScope): OutlinePlacementVersion | undefined;
