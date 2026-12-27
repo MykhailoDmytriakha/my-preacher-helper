@@ -23,5 +23,8 @@ describe('sketches moved since a removal', () => {
     log.moved('twice');
     log.movedBack('twice');
     expect([...log.movedSince(removal)]).toEqual(['twice']);
+    const declined = log.movedBack('twice');
+    declined();
+    expect([...log.movedSince(removal)]).toEqual(['twice']);
   });
 });

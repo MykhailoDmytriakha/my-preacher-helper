@@ -1,5 +1,4 @@
 import { SECTION_KEYS } from '@/utils/outlineDnd';
-import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { alternateOutlineNoteTarget, materializedNoteAddress, materializeOutlineNotes, OLD_REMINDER_CREATED_AT, outlineNoteTargetOf, placeOfNode, placeScratchNotes, resolveScratchDestination, resolveStoredScratchCard, sameScratchPlace, scratchNoteAt, scratchPlaceOf } from '@/utils/scratchPlacement';
 import { readOutlineNoteText } from '@/utils/sermonNoteText';
 
@@ -36,6 +35,8 @@ export type ScratchPlacementComparison = {
   move: ScratchPlacementAction;
   competing: string[];
   independent: string[];
+  /** The question is about a point locked meanwhile: nobody moved the sketch a second time. */
+  lockedPoint?: boolean;
 };
 
 /** Malformed legacy fields may remain untouched while the rest of the sermon is saved. */
@@ -254,7 +255,7 @@ export function readScratchPlacementReview(checkpoint: Pick<SessionCheckpoint, '
   const stored = move.notes.filter(note => independent.includes(note.id) && current?.some(row => matches(row, note)));
   const retained = new Set(stored.map(note => note.id));
   const local = move.notes.filter(note => competing.includes(note.id) || retained.has(note.id));
-  return { identity: JSON.stringify([editGeneration, remoteCandidate.metadata?.revision, conflicts]),
+  return { identity: JSON.stringify([editGeneration, remoteCandidate.metadata?.revision, conflicts]), lockedPoint: comparison.lockedPoint === true,
     move, competing, stored: remoteCandidate.value, local, independent: stored };
 }
 
@@ -283,10 +284,7 @@ export function scratchPlacementReviewVersions(checkpoint: SessionCheckpoint) {
     const reminder = review.competing.includes(shown.id) && !notes?.some(note => note.id === shown.id) && scratchRelocatedReminder(stored, shown);
     return reminder ? [reminder] : [];
   });
-  // The question is another one when the point was locked meanwhile: nobody moved the sketch a second time.
-  const locked = lockedOutlinePointIds((Array.isArray(review.stored.thoughts) ? review.stored.thoughts : []).filter(object));
-  const lockedPoint = [...describe(local), ...describe(stored)].some(({ place }) => place.pointId !== null && locked.has(place.pointId));
-  return { identity: review.identity, mine: describe(local), stored: describe(stored, changed), keepMineDisabled: !local, ...(lockedPoint && { lockedPoint }),
+  return { identity: review.identity, mine: describe(local), stored: describe(stored, changed), keepMineDisabled: !local, ...(review.lockedPoint && { lockedPoint: true }),
     ...(changed.length && { sourceChanged: true }) };
 }
 

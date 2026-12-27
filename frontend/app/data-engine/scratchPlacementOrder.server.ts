@@ -1,4 +1,4 @@
-import { sameScratchPlace, scratchAfterOutlineChange, scratchPlaceOf } from '@/utils/scratchPlacement';
+import { resolveScratchDestination, sameScratchPlace, scratchAfterOutlineChange, scratchPlaceOf } from '@/utils/scratchPlacement';
 
 import { boundedActionTime, boundedProvisionalActionTime, compareActionTime } from './actionClock';
 import { displacedPlacement, type DisplacedPlacement } from './displacedPlacement';
@@ -105,7 +105,7 @@ function orderedScratchChanges(changes: readonly FieldChange[], before: Document
 }
 
 function placementConflict(requested: ScratchPlacementAction, action: ScratchPlacementAction, unresolved: readonly ScratchNote[],
-  independent: ScratchPlacementAction['notes'], outline: SermonOutline | undefined): ConflictDetail[] {
+  independent: ScratchPlacementAction['notes'], outline: SermonOutline | undefined, lockedPoint: boolean): ConflictDetail[] {
   if (!unresolved.length) return [];
   // The conflict still names the submitted request. The live card ID is only needed to project its result.
   const requestedIds = new Map(action.notes.map((note, index) => [note.id, requested.notes[index].id]));
@@ -114,7 +114,7 @@ function placementConflict(requested: ScratchPlacementAction, action: ScratchPla
     path: ['scratch', 'placement'], code: SCRATCH_PLACEMENT_CONFLICT,
     base: { exists: false },
     mine: { exists: true, value: { move: requested, competing: unresolved.map(submittedId),
-      independent: independent.map(submittedId) } satisfies ScratchPlacementComparison as unknown as Json },
+      independent: independent.map(submittedId), ...(lockedPoint && { lockedPoint }) } satisfies ScratchPlacementComparison as unknown as Json },
     theirs: { exists: true, value: scratchPlaceOf(unresolved[0], outline) as unknown as Json },
   }];
 }
@@ -194,11 +194,14 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
   });
   const { displaced, retain } = scratchMoveHistory(notes, outline, action, placement);
   const proofs: Proposed[] = [], moving: ScratchPlacementAction['notes'] = [];
+  // The point as it stands now: a sub-point may have gone to another point since, and lies in that one.
+  const destination = resolveScratchDestination(outline, action.place) ?? action.place;
+  let lockedPoint = false;
   // Nothing is put into a locked point or taken out of it. The device checks that on its own copy, so a lock set
   // meanwhile on another device is met here, and the person decides.
   const meetsUnseenLock = (note: ScratchNote, shown: ScratchPlacementAction['notes'][number]) => {
     const { observedRevision, time } = shown.original ?? action;
-    return [scratchPlaceOf(note, outline).pointId, action.place.pointId]
+    return [scratchPlaceOf(note, outline).pointId, destination.pointId]
       .some(id => id !== null && lockedUnseenByMove(current, raw, id, observedRevision, time && boundedActionTime(time)));
   };
 
@@ -209,7 +212,10 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
     const prior = previous.get(id);
     const decision = untracked.get(id) ?? decideMove(shown, action, prior, placement, revision, tracked.floor, serverMs);
     retain(note, prior, decision);
-    if (decision.kind === 'compare' || (decision.kind === 'apply' && meetsUnseenLock(note, shown))) {
+    if (decision.kind === 'compare') {
+      unresolved.push(note);
+    } else if (decision.kind === 'apply' && meetsUnseenLock(note, shown)) {
+      lockedPoint = true;
       unresolved.push(note);
     } else if (decision.kind !== 'ignore') {
       if (decision.kind === 'apply') moving.push(shown);
@@ -222,7 +228,7 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
     const note = saved.get(keyOf(row.id, row.createdAt));
     return note ? [note] : [];
   }));
-  const conflicts = placementConflict(requested, action, unresolved, projected ? moving : [], outline);
+  const conflicts = placementConflict(requested, action, unresolved, projected ? moving : [], outline, lockedPoint);
   const changes = orderedScratchChanges(command.changes, value, projected ?? value);
   return { command: { ...orderedCommand, changes }, conflicts, proofs, displaced };
 }

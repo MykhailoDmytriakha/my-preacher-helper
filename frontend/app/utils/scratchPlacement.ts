@@ -521,6 +521,12 @@ export function outlineWithoutPoint(outline: SermonOutline | undefined, pointId:
   return { introduction: current.introduction.filter(keep), main: current.main.filter(keep), conclusion: current.conclusion.filter(keep) };
 }
 
+/** Whether a reminder this outline still shows is already one of these sketches (moved, or its point removed). */
+export function remindersAmongSketches(outline: SermonOutline | undefined, notes: readonly ScratchNote[] | undefined): boolean {
+  const ids = new Set(notes?.map((note) => note.id));
+  return outlineNoteSketches(outline).some((sketch) => ids.has(materializedNoteId(outlineNoteTargetOf(sketch.id)!, sketch.text)));
+}
+
 /** The outline without one sub-point; its notes stay on the point (`scratchAfterOutlineChange`, run by `replaceSermonOutline`). */
 export function outlineWithoutSubPoint(outline: SermonOutline | undefined, subPointId: string): SermonOutline {
   const current = outlineOrEmpty(outline);

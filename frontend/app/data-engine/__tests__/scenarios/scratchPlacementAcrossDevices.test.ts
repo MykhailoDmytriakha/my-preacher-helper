@@ -131,9 +131,9 @@ describe('moving scratch notes from two devices signed into the same account', (
   describe('when the point is locked on the other device', () => {
     const thought = { id: 'thought', text: 'Words', tags: [], date: '2026-12-05', outlinePointId: 'body' };
     const lists = { introduction: [], main: ['thought'], conclusion: [], ambiguous: [] };
-    async function openLockable() {
+    async function openLockable(plan: object = outline) {
       world = new DeviceWorld();
-      await world.seed(sermonRef, { ...sermonValue(), outline, thoughts: [thought], structure: lists, thoughtsBySection: lists,
+      await world.seed(sermonRef, { ...sermonValue(), outline: plan, thoughts: [thought], structure: lists, thoughtsBySection: lists,
         scratch: scratchValue([{ ...notes[0], section: 'introduction', outlinePointId: 'opening' }]) } as unknown as DocumentData);
       const phone = await world.device('phone'), desk = await world.device('desk');
       const phoneEditor = await phone.open(sermonRef), deskEditor = await desk.open(sermonRef);
@@ -149,7 +149,7 @@ describe('moving scratch notes from two devices signed into the same account', (
       };
       const pointOf = async () => scratchOf((await world.snapshot(sermonRef)).value)[0].outlinePointId;
       const meet = async () => { await phone.goOnline(); await world.settle(); };
-      return { phone, phoneEditor, lock, pointOf, meet };
+      return { phone, desk, phoneEditor, deskEditor, lock, pointOf, meet };
     }
 
     it('carries out a move made before the lock', async () => {
@@ -160,6 +160,19 @@ describe('moving scratch notes from two devices signed into the same account', (
       await meet();
       expect(await pointOf()).toBe('body');
       expect(await world.questions()).toEqual([]);
+    });
+
+    it('asks when the sub-point it was put under has gone to a point that is locked', async () => {
+      const { phone, phoneEditor, deskEditor, desk, lock, pointOf, meet } = await openLockable({ ...outline,
+        introduction: [{ ...outline.introduction[0], subPoints: [{ id: 'sub', text: 'Sub-point', position: 0 }] }] });
+      await desk.run(() => deskEditor.commit(value => ({ ...value!, outline: { introduction: [outline.introduction[0]],
+        main: [{ ...outline.main[0], subPoints: [{ id: 'sub', text: 'Sub-point', position: 0 }] }], conclusion: [] } })));
+      await lock();
+      await jest.advanceTimersByTimeAsync(60_000);
+      await move(phone, phoneEditor, 'first', { ...opening, subPointId: 'sub' });
+      await meet();
+      expect(await pointOf()).toBe('opening');
+      expect(scratchPlacementReviewVersions(phoneEditor.getState().checkpoint)).toMatchObject({ lockedPoint: true });
     });
 
     it.each(['local', 'remote'] as const)('asks about a move made after a lock the device had not seen, and keeps the %s answer', async side => {
