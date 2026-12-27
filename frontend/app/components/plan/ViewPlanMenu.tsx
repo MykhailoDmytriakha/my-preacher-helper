@@ -1,11 +1,11 @@
 import { BookOpen, ChevronDown, ScrollText } from "lucide-react";
 import React from "react";
 
+import { useInPlaceList } from "@/hooks/useInPlaceList";
 import { SERMON_SECTION_COLORS } from "@/utils/themeColors";
 import { useTranslation } from "@locales/useTranslation";
 
 import PlanSectionDialog, { type PlanSection } from './PlanSectionDialog';
-import PreachButton from './PreachButton';
 
 interface ViewPlanMenuProps {
   combinedPlan: {
@@ -13,57 +13,41 @@ interface ViewPlanMenuProps {
     main: string;
     conclusion: string;
   };
-  sectionMenuRef: React.RefObject<HTMLDivElement | null>;
-  showSectionMenu: boolean;
-  setShowSectionMenu: (show: boolean) => void;
   onRequestPlanOverlay: (opener?: HTMLElement) => void;
-  onRequestPreachingMode?: () => void;
-  onStartPreachingMode?: () => void;
-  /** Preaching from the sermon's thoughts: present when there are thoughts to preach from. */
-  onPreachByThoughts?: () => void;
-  thoughtsLeftOut?: number;
 }
 
-const ViewPlanMenu: React.FC<ViewPlanMenuProps> = ({
-  combinedPlan,
-  sectionMenuRef,
-  showSectionMenu,
-  setShowSectionMenu,
-  onRequestPlanOverlay,
-  onRequestPreachingMode,
-  onStartPreachingMode,
-  onPreachByThoughts,
-  thoughtsLeftOut,
-}) => {
+/** «View plan»: one part in a window, or the whole plan over the page. */
+const ViewPlanMenu: React.FC<ViewPlanMenuProps> = ({ combinedPlan, onRequestPlanOverlay }) => {
   const { t } = useTranslation();
 
   const [selectedSection, setSelectedSection] = React.useState<PlanSection | null>(null);
-  const viewButtonRef = React.useRef<HTMLButtonElement>(null);
+  const { open, setOpen, rootRef, triggerRef } = useInPlaceList();
 
   const openSectionModal = (section: PlanSection) => {
-    setShowSectionMenu(false);
+    setOpen(false);
     setSelectedSection(section);
   };
   const closeSectionModal = () => {
     setSelectedSection(null);
-    viewButtonRef.current?.focus();
+    triggerRef.current?.focus();
   };
 
   return (
     <>
-    <div className="flex flex-wrap gap-2" ref={sectionMenuRef}>
-      <div className="relative w-full sm:w-auto">
+      <div className="relative w-full sm:w-auto" ref={rootRef}>
         <button
-          ref={viewButtonRef}
-          onClick={() => setShowSectionMenu(!showSectionMenu)}
-          className="flex items-center justify-center gap-2 px-4 py-1.5 text-sm font-medium rounded-md transition-colors bg-blue-600 text-white hover:bg-blue-700 w-full sm:w-auto"
+          ref={triggerRef}
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex items-center justify-center gap-2 whitespace-nowrap px-4 py-1.5 text-sm font-medium rounded-md transition-colors bg-blue-600 text-white hover:bg-blue-700 w-full sm:w-auto"
         >
           <BookOpen className="h-6 w-6" />
           {t("plan.viewPlan") || "View Plan"}
           <ChevronDown className="h-4 w-4 ml-1" />
         </button>
       
-      {showSectionMenu && (
+      {open && (
         <div className="absolute top-full left-0 mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg z-30 min-w-[180px]">
           <button 
             className={`w-full text-left px-4 py-2 ${SERMON_SECTION_COLORS.introduction.hover} dark:${SERMON_SECTION_COLORS.introduction.darkHover} ${SERMON_SECTION_COLORS.introduction.text} dark:${SERMON_SECTION_COLORS.introduction.darkText} flex items-center`}
@@ -94,8 +78,8 @@ const ViewPlanMenu: React.FC<ViewPlanMenuProps> = ({
           <button 
             className="w-full text-left px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-300 flex items-center"
             onClick={() => {
-              setShowSectionMenu(false);
-              onRequestPlanOverlay(viewButtonRef.current ?? undefined);
+              setOpen(false);
+              onRequestPlanOverlay(triggerRef.current ?? undefined);
             }}
           >
             <ScrollText className="h-8 w-8 mr-2" />
@@ -104,13 +88,6 @@ const ViewPlanMenu: React.FC<ViewPlanMenuProps> = ({
         </div>
       )}
       </div>
-
-      <PreachButton
-        onPreach={() => (onStartPreachingMode ?? onRequestPreachingMode)?.()}
-        onPreachByThoughts={onPreachByThoughts}
-        leftOut={thoughtsLeftOut}
-      />
-    </div>
     {selectedSection && (
       <PlanSectionDialog section={selectedSection} markdown={combinedPlan[selectedSection]} onClose={closeSectionModal} />
     )}

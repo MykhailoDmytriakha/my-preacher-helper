@@ -18,6 +18,8 @@ import type { PlanWriter } from "@/(pages)/(private)/sermons/[id]/plan/planWrite
 import type { Sermon } from "@/models/models";
 import type { PlanInboxItem } from "@/utils/planResultOrigin";
 
+const ALL_SHORT = { introduction: "memory", main: "memory", conclusion: "memory" } as const;
+
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock("@/(pages)/(private)/sermons/[id]/plan/planApi", () => ({ generatePlanPointContent: jest.fn() }));
 jest.mock("@/(pages)/(private)/sermons/[id]/plan/planResultInbox.client", () => ({
@@ -84,7 +86,7 @@ const onGenerated = jest.fn();
 type Page = { p2?: string; isWriting?: boolean; confirmed?: string };
 /** The plan page as it opens; the point holds `p2` when it is given. */
 const open = ({ p2 = "", isWriting = false }: Page = {}) => renderHook((props: Page) => usePlanActions({
-  sermon, planStyle: "memory", outlineLookup, generatedContent: { p2: props.p2 ?? "", p3: "" }, confirmedPlanText: { p2: props.confirmed ?? "" },
+  sermon, planVolume: ALL_SHORT, outlineLookup, generatedContent: { p2: props.p2 ?? "", p3: "" }, confirmedPlanText: { p2: props.confirmed ?? "" },
   t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated, onSaved, isWriting: () => Boolean(props.isWriting),
 }), { wrapper, initialProps: { p2, isWriting } as Page });
 type View = ReturnType<typeof open>;
@@ -361,7 +363,7 @@ it("keeps the answer when a cell kept words typed while the text was being laid"
     groups: [{ subPointId: "s1", title: "The older son", text: "- obeys outwardly" }] });
   (writer.applyPlanProposal as jest.Mock).mockImplementationOnce((cells, _before, show) => { show?.({ p2: cells.p2 }); return Promise.resolve(false); });
   const view = renderHook(() => usePlanActions({
-    sermon, planStyle: "memory", outlineLookup: lookup, generatedContent: { p2: "", s1: "", p3: "" },
+    sermon, planVolume: ALL_SHORT, outlineLookup: lookup, generatedContent: { p2: "", s1: "", p3: "" },
     t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated: jest.fn(), onSaved: jest.fn(),
   }), { wrapper });
   await waitFor(() => expect(mockInbox).toHaveBeenCalled());

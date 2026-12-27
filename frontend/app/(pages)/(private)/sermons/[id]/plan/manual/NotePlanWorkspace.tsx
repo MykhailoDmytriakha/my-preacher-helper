@@ -5,7 +5,6 @@ import { createContext, useContext, useEffect, useId, useMemo, useState, type Re
 
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import PlanGenerationButton from '@/components/plan/PlanGenerationButton';
-import PlanStyleSelector from '@/components/plan/PlanStyleSelector';
 import { Button } from '@/components/ui/Button';
 import { useAiUsage } from '@/hooks/useAiUsage';
 import { useSourceNotes } from '@/hooks/useSermonNoteLinks';
@@ -92,7 +91,6 @@ function ActiveWorkspace({ sermon, conspectus, confirmedPlanText, children }: {
         )}
         {detachedPending.map(draft => <PendingProposalCard key={draft.id} draft={draft} detached />)}
         {detached.map(proposal => <DetachedProposalCard key={proposal.id} proposal={proposal} />)}
-        <PlanStyleSelector value={generation.style} onChange={generation.setStyle} disabled={generation.busy} />
       </div>
       {children}
     </NotePlanContext.Provider>

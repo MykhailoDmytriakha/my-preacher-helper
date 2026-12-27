@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { WithoutScriptureLinks } from "@/components/bible/ScriptureLinks";
 import { ScriptureLinksInWindow } from "@/components/bible/VerseWindow";
 import PlanMarkdown from "@/components/plan/PlanMarkdown";
+import { usePlanVolume } from "@/components/plan/planVolume";
 import { OutlineWriteRecovery } from '@/components/sermon/OutlineWriteRecovery';
 import { Button } from "@/components/ui/Button";
 import { useEditorValues } from '@/components/ui/useEditorValue';
@@ -64,7 +65,6 @@ import { usePendingPlanCells } from "./usePendingPlanCells";
 import usePlanActions from "./usePlanActions";
 import { usePlanDraftSources } from "./usePlanDraftSources";
 import { usePlanPointVersions } from "./usePlanPointVersions";
-import { usePlanStylePreference } from "./usePlanStylePreference";
 import usePlanTextDraft from "./usePlanTextDraft";
 import usePlanViewMode, { usePlanScreenOnCopy } from "./usePlanViewMode";
 import { useSettledPlanCells } from './useSettledPlanCells';
@@ -188,7 +188,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
   const [generatingIds, setGeneratingIds] = useState<Record<string, boolean>>({});
 
   // Style for plan generation
-  const [planStyle, setPlanStyle] = usePlanStylePreference();
+  const planVolume = usePlanVolume();
 
   // State to hold the combined generated content for each section
   /**
@@ -261,8 +261,6 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
 
   const [modalSermonPointId, setModalSermonPointId] = useState<string | null>(null);
 
-  const [showSectionMenu, setShowSectionMenu] = useState<boolean>(false);
-  const sectionMenuRef = useRef<HTMLDivElement>(null);
 
   // Refs for section auto-scroll - unique for main layout
   const introductionSectionRef = useRef<HTMLDivElement>(null);
@@ -384,23 +382,6 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
       return timerState; // Values changed, update state
     });
   }, []);
-
-  // Close section menu when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (sectionMenuRef.current && !sectionMenuRef.current.contains(event.target as Node)) {
-        setShowSectionMenu(false);
-      }
-    }
-
-    if (showSectionMenu) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [showSectionMenu]);
 
   useEffect(() => {
     if (!isPlanOverlay) {
@@ -627,7 +608,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     saveSermonPoint,
   } = usePlanActions({
     sermon,
-    planStyle,
+    planVolume,
     outlineLookup,
     generatedContent,
     confirmedPlanText,
@@ -776,8 +757,6 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     handleOpenPreachingByThoughts();
   }, [handleOpenPreachingByThoughts]);
 
-  // Alias for compatibility with ViewPlanMenu component
-  const handleOpenTimePicker = handleStartPreachingMode;
 
   // Generate content for export as text
   const getExportContent = async (
@@ -1117,7 +1096,6 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         shownPlanText={shownContent}
         t={t}
         onRequestPlanOverlay={handleOpenPlanOverlay}
-        onRequestPreachingMode={handleOpenTimePicker}
         onStartPreachingMode={handleStartPreachingMode}
         onPreachByThoughts={handlePreachByThoughts}
         getExportContent={getExportContent}
@@ -1191,8 +1169,6 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         sermonId={sermonId}
         t={t}
         noContentText={noContentText}
-        planStyle={planStyle}
-        setPlanStyle={setPlanStyle}
         isLoading={isLoading}
         generatingIds={generatingIds}
         texts={pointTexts}

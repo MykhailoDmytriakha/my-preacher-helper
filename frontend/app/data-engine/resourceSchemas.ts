@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { providerIds } from '@/api/clients/ai/providerId';
+import { PLAN_STYLES } from '@/api/clients/planTypes';
 import { isFirestoreFieldName } from '@/utils/firestoreDocumentConstraints';
 import { GROUP_STATUSES } from '@/utils/groupDocument';
 import { groupMeetingDay } from '@/utils/groupMeeting';
@@ -96,11 +97,13 @@ const hardQuestionBasis = object({ id, title: text, label: text.optional(), text
 const orderStep = object({ id, title: text, body: text.optional(), scriptureRefs: strings.optional(), flagged: boolean.optional() });
 const preference = object({ providerId: z.enum(providerIds), modelId: id });
 // The reader's settings in the account (`ReadingSettings`): each part whole, every field optional.
+const planVolume = z.enum(PLAN_STYLES);
 const reading = object({
   trail: object({ history: number.int().positive(), recent: number.int().positive(), shown: boolean, verseStart: boolean }).partial().optional(),
   crossReferences: object({ show: boolean, inWindow: boolean, mode: z.enum(['main', 'all']), othersAsVerses: boolean }).partial().optional(),
   mine: object({ show: boolean, comments: z.enum(['text', 'badge']) }).partial().optional(),
   analysisHelp: object({ short: boolean }).partial().optional(),
+  planVolume: object({ introduction: planVolume, main: planVolume, conclusion: planVolume }).partial().optional(),
 });
 const owner = { userId: id };
 const timestamps = { createdAt: text, updatedAt: text };

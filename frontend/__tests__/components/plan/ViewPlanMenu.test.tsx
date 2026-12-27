@@ -16,7 +16,6 @@ jest.mock('react-i18next', () => ({
         'plan.viewPlan': 'View Plan',
         'plan.pageTitle': 'Plan',
         'plan.viewFullPlan': 'Full Plan',
-        'plan.preachButton': 'Preach',
         'plan.noContent': 'No content',
         'sections.introduction': 'Introduction',
         'sections.main': 'Main',
@@ -37,54 +36,38 @@ describe('ViewPlanMenu', () => {
     translationOverrides = {};
   });
 
-  function renderMenu(props?: Partial<React.ComponentProps<typeof ViewPlanMenu>>) {
+  function renderMenu() {
     const onRequestPlanOverlay = jest.fn();
-    const onRequestPreachingMode = jest.fn();
-    const onStartPreachingMode = jest.fn();
-
-    const Wrapper = () => {
-      const [showSectionMenu, setShowSectionMenu] = React.useState(false);
-      const sectionMenuRef = React.useRef<HTMLDivElement>(null);
-
-      return (
-        <ViewPlanMenu
-          combinedPlan={{
-            introduction: 'Intro **markdown**',
-            main: 'Main content',
-            conclusion: '',
-          }}
-          sectionMenuRef={sectionMenuRef}
-          showSectionMenu={showSectionMenu}
-          setShowSectionMenu={setShowSectionMenu}
-          onRequestPlanOverlay={onRequestPlanOverlay}
-          onRequestPreachingMode={onRequestPreachingMode}
-          onStartPreachingMode={onStartPreachingMode}
-          {...props}
-        />
-      );
-    };
-
-    const utils = render(<Wrapper />);
-
-    return {
-      ...utils,
-      onRequestPlanOverlay,
-      onRequestPreachingMode,
-      onStartPreachingMode,
-    };
+    const utils = render(<ViewPlanMenu
+      combinedPlan={{ introduction: 'Intro **markdown**', main: 'Main content', conclusion: '' }}
+      onRequestPlanOverlay={onRequestPlanOverlay}
+    />);
+    return { ...utils, onRequestPlanOverlay };
   }
+
+  // The page's own «press outside» watched a box that was no longer on the screen: the menu stayed open.
+  it('closes on a press outside and on Escape', () => {
+    renderMenu();
+    const trigger = screen.getByRole('button', { name: /view plan/i });
+    fireEvent.click(trigger);
+    expect(screen.getByRole('button', { name: 'Full Plan' })).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('button', { name: 'Full Plan' })).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Full Plan' })).not.toBeInTheDocument();
+  });
 
   it('holds keyboard focus in the full plan and returns it to the persistent menu button', () => {
     function Workspace() {
-      const [menuOpen, setMenuOpen] = React.useState(false);
       const [overlayOpen, setOverlayOpen] = React.useState(false);
-      const menu = React.useRef<HTMLDivElement>(null);
       const content = React.useRef<HTMLDivElement>(null);
       const returnFocusTo = React.useRef<HTMLElement | null>(null);
       const plan = { introduction: 'Intro', main: 'Main', conclusion: 'Closing' };
       const sermon = { id: 's1', title: 'Saved sermon', verse: '', thoughts: [] } as unknown as Sermon;
       return <>
-        <ViewPlanMenu combinedPlan={plan} sectionMenuRef={menu} showSectionMenu={menuOpen} setShowSectionMenu={setMenuOpen}
+        <ViewPlanMenu combinedPlan={plan}
           onRequestPlanOverlay={(opener?: HTMLElement) => { returnFocusTo.current = opener ?? null; setOverlayOpen(true); }} />
         <PlanOverlayPortal {...{ returnFocusTo }} isPlanOverlay={overlayOpen} sermon={sermon} combinedPlan={plan}
           t={key => key} timerState={null} isPreachingMode={false} noContentText="Empty" copyStatus="idle"
@@ -195,27 +178,16 @@ describe('ViewPlanMenu', () => {
     expect(onRequestPlanOverlay).toHaveBeenCalledTimes(1);
   });
 
-  it('prefers onStartPreachingMode over other preaching handlers', () => {
-    const { onRequestPreachingMode, onStartPreachingMode } = renderMenu();
-
-    fireEvent.click(screen.getByRole('button', { name: /preach/i }));
-
-    expect(onStartPreachingMode).toHaveBeenCalledTimes(1);
-    expect(onRequestPreachingMode).not.toHaveBeenCalled();
-  });
-
-  it('uses fallback labels, opens the main section, and falls back to onRequestPreachingMode', async () => {
+  it('uses fallback labels and opens the main section', async () => {
     translationOverrides = {
       'plan.viewPlan': '',
       'plan.viewFullPlan': '',
-      'plan.preachButton': '',
       'actions.close': '',
     };
 
-    const { onRequestPreachingMode } = renderMenu({ onStartPreachingMode: undefined });
+    renderMenu();
 
     expect(screen.getByRole('button', { name: 'View Plan' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Preach' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'View Plan' }));
     expect(screen.getByRole('button', { name: 'Full Plan' })).toBeInTheDocument();
@@ -223,9 +195,6 @@ describe('ViewPlanMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Main' }));
     expect(await screen.findByText('Plan - Main')).toBeInTheDocument();
     expect(screen.getByTitle('Close')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Preach' }));
-    expect(onRequestPreachingMode).toHaveBeenCalledTimes(1);
   });
 
 });

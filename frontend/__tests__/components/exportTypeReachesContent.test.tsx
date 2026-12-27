@@ -86,7 +86,6 @@ it('lets the hand-written plan page export the thoughts when «Thoughts» is cho
       combinedPlan={{ introduction: 'Plan text', main: '', conclusion: '' }}
       t={(key) => key}
       onRequestPlanOverlay={jest.fn()}
-      onRequestPreachingMode={jest.fn()}
       onStartPreachingMode={jest.fn()} onPreachByThoughts={jest.fn()}
     />,
   );

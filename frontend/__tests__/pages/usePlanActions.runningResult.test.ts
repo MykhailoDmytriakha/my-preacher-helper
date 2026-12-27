@@ -11,6 +11,8 @@ import type { PlanOutlineLookup } from "@/(pages)/(private)/sermons/[id]/plan/pl
 import type { PlanWriter } from "@/(pages)/(private)/sermons/[id]/plan/planWriter";
 import type { Sermon } from "@/models/models";
 
+const ALL_SHORT = { introduction: "memory", main: "memory", conclusion: "memory" } as const;
+
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock("@/(pages)/(private)/sermons/[id]/plan/planApi", () => ({ generatePlanPointContent: jest.fn() }));
 jest.mock("@/(pages)/(private)/sermons/[id]/plan/planResultInbox.client", () => ({
@@ -53,7 +55,7 @@ const stillWriting = () => Object.assign(new Error("Still running"), { code: "ai
 /** What locks a point's cells and its Save while a request runs. */
 const setGeneratingIds = jest.fn();
 const open = () => renderHook(() => usePlanActions({
-  sermon, planStyle: "memory", outlineLookup, generatedContent: { p1: "" },
+  sermon, planVolume: ALL_SHORT, outlineLookup, generatedContent: { p1: "" },
   t: (key: string) => key, setGeneratingIds, onGenerated: jest.fn(), onSaved: jest.fn(),
 }), { wrapper });
 

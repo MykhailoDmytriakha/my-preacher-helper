@@ -21,6 +21,9 @@ export const accountPreferenceLabels: Record<AccountPreferenceField, string> = {
   'reading.mine.show': 'settings.bible.mine.show',
   'reading.mine.comments': 'settings.bible.mine.comments',
   'reading.analysisHelp.short': 'settings.preferenceHistory.analysisHelp',
+  'reading.planVolume.introduction': 'plan.style.forIntroduction',
+  'reading.planVolume.main': 'plan.style.forMain',
+  'reading.planVolume.conclusion': 'plan.style.forConclusion',
 };
 
 export function accountPreferenceWords(field: AccountPreferenceField, value: PreferenceValue | null, t: (key: string) => string): string {
@@ -34,6 +37,7 @@ export function accountPreferenceWords(field: AccountPreferenceField, value: Pre
   if (value === 'all') return t('settings.bible.crossRefs.countAll');
   if (value === 'text') return t('settings.bible.mine.commentsText');
   if (value === 'badge') return t('settings.bible.mine.commentsBadge');
+  if (value === 'memory' || value === 'narrative' || value === 'exegetical') return t(`plan.style.${value}`);
   if (typeof value === 'number') return String(value);
   if (field === 'reading.crossReferences.othersAsVerses') return t(value ? 'settings.bible.crossRefs.othersVerses' : 'settings.bible.crossRefs.othersAddresses');
   if (field === 'reading.analysisHelp.short') return t(value ? 'settings.preferenceHistory.shortHelp' : 'settings.preferenceHistory.fullHelp');

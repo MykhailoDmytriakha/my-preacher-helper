@@ -5,6 +5,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import ManualConspectusPage from '@/(pages)/(private)/sermons/[id]/plan/manual/page';
 import AiPlanPage from '@/(pages)/(private)/sermons/[id]/plan/page';
+import { resetPlanVolumeForTests } from '@/components/plan/planVolume';
 
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
@@ -91,19 +92,13 @@ jest.mock('@/components/plan/ViewPlanMenu', () => ({
   __esModule: true,
   default: () => <div data-testid="plan-header-view-menu" />,
 }));
+jest.mock('@/components/plan/PreachButton', () => ({
+  __esModule: true,
+  default: () => <div data-testid="plan-header-preach" />,
+}));
 jest.mock('@/components/ExportButtons', () => ({
   __esModule: true,
   default: () => <div data-testid="plan-header-export" />,
-}));
-// Records what the screen HANDS the selector: a stub that merely renders would be
-// satisfied by a screen that forgot the preference entirely.
-const styleSelectorProps: { value?: string; onChange?: (style: string) => void }[] = [];
-jest.mock('@/components/plan/PlanStyleSelector', () => ({
-  __esModule: true,
-  default: (props: { value?: string; onChange?: (style: string) => void }) => {
-    styleSelectorProps.push(props);
-    return <div data-testid="plan-style-selector" data-value={props.value} />;
-  },
 }));
 jest.mock('@components/ui/RichMarkdownEditor', () => ({
   RichMarkdownEditor: () => <div data-testid="rich-editor" />,
@@ -169,55 +164,44 @@ const headerOrder = () => {
 };
 
 /**
- * THE CHOSEN PLAN VOLUME IS REMEMBERED, AND BOTH EDITORS AGREE ON IT.
- *
- * It was `useState('memory')` in each screen separately, and the from-a-note workspace
- * remounts by key — so every entry silently reset the setting to Short, and the two editors
- * could sit on different volumes at the same time. A preacher who picked Detailed, walked
- * away and came back got a short plan and no clue why.
+ * THE CHOSEN PLAN VOLUME: each part of the sermon holds its own, remembered, and both editors that generate agree on it.
+ * One choice for the page made the preacher switch it at every part (the owner, 2026-12-27).
  */
 describe('the plan volume the preacher picked', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    styleSelectorProps.length = 0;
     mockSearchParams = new URLSearchParams();
     mockSermon = sermonFixture();
     window.localStorage.clear();
+    resetPlanVolumeForTests();
   });
 
-  it('comes back after the screen is left and reopened', async () => {
-    mockSearchParams = new URLSearchParams('source=note');
-    await renderPage(<ManualConspectusPage />);
+  const chosen = (part: string) => within(screen.getByTestId(`plan-volume-${part}`)).getByRole('button', { pressed: true }).textContent;
+  const all = () => ['introduction', 'main', 'conclusion'].map(chosen);
 
-    const handed = styleSelectorProps.at(-1);
-    act(() => { handed?.onChange?.('exegetical'); });
-
-    cleanup();
-    styleSelectorProps.length = 0;
-    await renderPage(<ManualConspectusPage />);
-
-    await waitFor(() => expect(styleSelectorProps.at(-1)?.value).toBe('exegetical'));
-  });
-
-  /** Switching editor must not silently change how much the next generation writes. */
-  it('is the same setting on the paired editor', async () => {
-    mockSearchParams = new URLSearchParams('source=note');
-    await renderPage(<ManualConspectusPage />);
-    act(() => { styleSelectorProps.at(-1)?.onChange?.('narrative'); });
-
-    cleanup();
-    styleSelectorProps.length = 0;
-    mockSearchParams = new URLSearchParams();
+  it('opens with a short introduction and conclusion and a medium main part', async () => {
     await renderPage(<AiPlanPage />);
 
-    await waitFor(() => expect(styleSelectorProps.at(-1)?.value).toBe('narrative'));
+    expect(all()).toEqual(['plan.style.memory', 'plan.style.narrative', 'plan.style.memory']);
   });
 
-  it('falls back to the short plan when nothing was ever chosen', async () => {
+  it('is picked for one part, comes back later and is the same in the other editor', async () => {
+    await renderPage(<AiPlanPage />);
+    act(() => { within(screen.getByTestId('plan-volume-main')).getByRole('button', { name: 'plan.style.exegetical' }).click(); });
+    expect(all()).toEqual(['plan.style.memory', 'plan.style.exegetical', 'plan.style.memory']);
+
+    cleanup();
+    resetPlanVolumeForTests();
     mockSearchParams = new URLSearchParams('source=note');
     await renderPage(<ManualConspectusPage />);
 
-    expect(styleSelectorProps.at(-1)?.value).toBe('memory');
+    expect(all()).toEqual(['plan.style.memory', 'plan.style.exegetical', 'plan.style.memory']);
+  });
+
+  it('is not offered where the plan is written by hand', async () => {
+    await renderPage(<ManualConspectusPage />);
+
+    expect(screen.queryByTestId('plan-volume-main')).toBeNull();
   });
 });
 
@@ -262,23 +246,12 @@ describe('the plan header is the same in every mode', () => {
       'plan-header-title',
       'plan-header-source',
       'plan-header-verse',
-      'plan-header-subtitle',
+      'plan-header-actions',
       'plan-header-mode-switch',
       'plan-header-view-menu',
+      'plan-header-preach',
       'plan-header-export',
     ]);
-  });
-
-  it('names the mode the person is in, on every route', async () => {
-    await renderPage(<AiPlanPage />);
-    expect(screen.getByTestId('plan-header-subtitle')).toHaveTextContent(
-      'plan.fromThoughtsSubtitle'
-    );
-
-    cleanup();
-
-    await renderPage(<ManualConspectusPage />);
-    expect(screen.getByTestId('plan-header-subtitle')).toHaveTextContent('plan.manualSubtitle');
   });
 
   /**
@@ -346,7 +319,7 @@ describe('the plan header is the same in every mode', () => {
     await renderPage(<ManualConspectusPage />);
 
     expect(dialog).not.toBeInTheDocument();
-    expect(screen.getByTestId('plan-header-subtitle')).toHaveTextContent('plan.manualSubtitle');
+    expect(screen.getByTestId('plan-page-header')).toBeInTheDocument();
   });
 
   /**

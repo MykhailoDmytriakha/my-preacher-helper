@@ -21,6 +21,8 @@ import type { PlanWriter } from "@/(pages)/(private)/sermons/[id]/plan/planWrite
 import type { Sermon } from "@/models/models";
 import type { PlanInboxItem } from "@/utils/planResultOrigin";
 
+const ALL_SHORT = { introduction: "memory", main: "memory", conclusion: "memory" } as const;
+
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock("@/(pages)/(private)/sermons/[id]/plan/planApi", () => ({ generatePlanPointContent: jest.fn() }));
 jest.mock("@/(pages)/(private)/sermons/[id]/plan/planResultInbox.client", () => ({
@@ -88,7 +90,7 @@ const ready = (id: string, pointId: string, content: string): PlanInboxItem => (
 type Props = { generatedContent: Record<string, string>; outlineLookup?: PlanOutlineLookup };
 function open(generatedContent: Record<string, string>, onGenerated = jest.fn()) {
   return renderHook((props: Props) => usePlanActions({
-    sermon, planStyle: "memory", outlineLookup: props.outlineLookup ?? outlineLookup, generatedContent: props.generatedContent,
+    sermon, planVolume: ALL_SHORT, outlineLookup: props.outlineLookup ?? outlineLookup, generatedContent: props.generatedContent,
     t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated, onSaved: jest.fn(),
   }), { wrapper, initialProps: { generatedContent } as Props });
 }
@@ -142,7 +144,7 @@ describe("two sub-points with one title", () => {
   it("offers a new answer only for the cell of the sub-point it speaks for", async () => {
     mockGenerate.mockResolvedValue(answer);
     const view = renderHook(() => usePlanActions({
-      sermon, planStyle: "memory", outlineLookup: lookup, generatedContent: handwriting,
+      sermon, planVolume: ALL_SHORT, outlineLookup: lookup, generatedContent: handwriting,
       t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated: jest.fn(), onSaved: jest.fn(),
     }), { wrapper });
 
@@ -157,7 +159,7 @@ describe("two sub-points with one title", () => {
   it("offers an answer kept for later for the same cell, from the device and from the server", async () => {
     retainPlanPointResult(planPointResultKey(sermon.userId, sermon.id, "p1"), { id: "kept", kind: "ready", style: "memory", ...answer });
     const view = renderHook(() => usePlanActions({
-      sermon, planStyle: "memory", outlineLookup: lookup, generatedContent: handwriting,
+      sermon, planVolume: ALL_SHORT, outlineLookup: lookup, generatedContent: handwriting,
       t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated: jest.fn(), onSaved: jest.fn(),
     }), { wrapper });
     await waitFor(() => expect(offerOf(view)?.cells).toEqual(cells));

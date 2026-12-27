@@ -1,3 +1,4 @@
+import { PLAN_STYLES } from '@/api/clients/planTypes';
 import { accountPreferencePath, ACCOUNT_PREFERENCE_TARGETS } from '@/data-engine/accountPreference';
 import { captureCouncilTopicPlacement } from '@/data-engine/councilTopicPlacement';
 import { councilTopicTextId, replaceCouncilTopicText } from '@/data-engine/councilTopicTextAction';
@@ -747,6 +748,7 @@ const preferenceValue = (field: string, index: number): Json => {
   if (field.endsWith('.history') || field.endsWith('.recent')) return 10 + index;
   if (field.endsWith('.mode')) return index % 2 ? 'all' : 'main';
   if (field.endsWith('.comments')) return index % 2 ? 'badge' : 'text';
+  if (field.startsWith('reading.planVolume.')) return PLAN_STYLES[index % PLAN_STYLES.length];
   return index % 2 === 1;
 };
 /** `useUserSettings` and `ReadingSettingsSync`. */

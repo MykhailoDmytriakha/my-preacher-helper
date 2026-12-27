@@ -121,6 +121,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - замок, пункт переехал — whether a point or a thought may move → `utils/outlineLocks.ts` · drag-and-drop
 - убрать пункт, отменить — removing a point and putting it back → `utils/outlinePointRemoval.ts` · undo-a-removal-from-the-plan
 - части пункта, закон плана — what a plan point consists of → `utils/planLaw.ts` · build-a-plan-point-from-thoughts
+- объём плана, коротко средне детально — how much the AI writes for each part of the sermon, kept in the account → `components/plan/planVolume.ts` · keep-a-device-choice
 - версии пункта, листать — a text not yet in the plan → `(pages)/(private)/sermons/[id]/plan/planVersions.ts` · apply-a-generated-plan-point
 - режимы проповеди — address of prep, classic and raw → `utils/urlUtils.ts` · fix-clipped-or-misaligned-layout
 - проповедь ← заметка, источник — which notes a sermon grew from; a deleted one stays only as a link to remove → `hooks/useSermonNoteLinks.ts` · link-two-entities

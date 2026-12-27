@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { usePlanVolume } from '@/components/plan/planVolume';
 import { RUNNING_RESULT_CHECKS, useRunningResultWait } from '@/hooks/useRunningResultWait';
 import { isUsageCapReachedError } from '@/services/usageLimits';
 import { AI_RESULT_CONFLICT, AI_RESULT_NOT_STARTED, AI_RESULT_PENDING, AI_RESULT_UNAVAILABLE } from '@/utils/aiResultOperation';
@@ -12,10 +13,10 @@ import { notePlanContextKey, notePlanTargetNodes, type NotePlanResult, type Note
 import { readPlanText } from '@/utils/planTextStorage';
 
 import { generateNotePlanContent } from '../planApi';
+import { buildPlanOutlineLookup, getPointSectionFromLookup } from '../planOutlineLookup';
 import { planResultDigest } from '../planResultInbox.client';
 import { showsPlanWords, useConfirmedPlanResultClosure } from '../useConfirmedPlanResultClosure';
 import { usePlanResultInbox } from '../usePlanResultInbox';
-import { usePlanStylePreference } from '../usePlanStylePreference';
 
 import { beginProposal, discardProposal, listProposals, readProposal, resolveProposal, watchProposals,
   type PendingProposal, type ProposalDraft, type ProposalScope, type ReadyProposal } from './notePlanDrafts.client';
@@ -79,7 +80,7 @@ function useSourceKey(text?: string) {
 }
 
 export function useNotePlanGeneration(options: Options) {
-  const [style, setStyle] = usePlanStylePreference();
+  const volume = usePlanVolume();
   const { userId: owner, id: sermonId } = options.sermon;
   const scope = useMemo(() => ({ owner, sermonId }), [owner, sermonId]);
   const inbox = usePlanResultInbox(owner, sermonId, 'note', () =>
@@ -323,7 +324,8 @@ export function useNotePlanGeneration(options: Options) {
     const current = latest.current;
     if (current.blocked || sourceChecking || !isHere()) return;
     const currentPoint = allPoints(current.sermon).find(candidate => candidate.id === point.id);
-    if (!currentPoint) return;
+    const section = getPointSectionFromLookup(buildPlanOutlineLookup(current.sermon), point.id);
+    if (!currentPoint || !section) return;
     const nodes = notePlanTargetNodes(currentPoint, targetNodeId);
     const nodeIds = nodes.map(node => node.nodeId);
     if (!nodeIds.length || nodeIds.some(isCellUnavailable) || hasPendingOverlap(nodeIds)) return;
@@ -344,7 +346,7 @@ export function useNotePlanGeneration(options: Options) {
     }
     const before = Object.fromEntries(nodeIds.map(nodeId => [nodeId, latest.current.conspectus.contentByNodeId[nodeId] ?? '']));
     const request = {
-      outlinePointId: point.id, targetNodeId, style,
+      outlinePointId: point.id, targetNodeId, style: volume[section],
       expectedContext: notePlanContextKey(current.sermon, point.id),
       expectedSourceKey: current.sourceKey,
       ...(intent && { revision: { ...intent, currentContentByNodeId: before } }),
@@ -447,7 +449,7 @@ export function useNotePlanGeneration(options: Options) {
   };
 
   return {
-    style, setStyle, generatingIds: shownGenerating, busy: Object.values(shownGenerating).some(Boolean),
+    generatingIds: shownGenerating,
     ready, pending, proposals, errors: { ...failed, ...errors }, missing,
     generate, recover: check, canResume, obsoletePending, blocksGeneration, accept, sourceChecking, proposalBlocked, proposalChanged, refiningIds, setRefining,
     discard: (id: string, proposal = proposals[id]) => { if (proposal) closeReady(proposal); },

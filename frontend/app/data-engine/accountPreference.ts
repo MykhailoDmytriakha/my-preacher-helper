@@ -1,3 +1,4 @@
+import { PLAN_STYLES, type PlanStyle } from '@/api/clients/planTypes';
 import { APP_LOCALES, type AppLocale } from '@/utils/appLocale';
 import { isModelPreference, isModelPreferenceField, MODEL_PREFERENCE_FIELDS, type ModelPreference } from '@/utils/userModelPreference';
 
@@ -22,6 +23,9 @@ const READING_PREFERENCE_PATHS = {
   'reading.mine.show': ['reading', 'mine', 'show'],
   'reading.mine.comments': ['reading', 'mine', 'comments'],
   'reading.analysisHelp.short': ['reading', 'analysisHelp', 'short'],
+  'reading.planVolume.introduction': ['reading', 'planVolume', 'introduction'],
+  'reading.planVolume.main': ['reading', 'planVolume', 'main'],
+  'reading.planVolume.conclusion': ['reading', 'planVolume', 'conclusion'],
 } as const;
 type ReadingPreferenceField = keyof typeof READING_PREFERENCE_PATHS;
 export type AccountPreferenceField = typeof TOP_LEVEL_PREFERENCES[number] | ReadingPreferenceField;
@@ -45,7 +49,7 @@ export function writeAccountPreference(data: DocumentData, field: AccountPrefere
 export type AccountPreferenceStamps = Partial<Record<AccountPreferenceField, DocumentFieldStamp>>;
 export type AccountPreferenceObservations = Partial<Record<AccountPreferenceField, DocumentFieldObservation<FieldValue>>>;
 
-export type PreferenceValue = 'monday' | 'sunday' | AppLocale | boolean | ModelPreference | number | 'main' | 'all' | 'text' | 'badge';
+export type PreferenceValue = 'monday' | 'sunday' | AppLocale | boolean | ModelPreference | number | 'main' | 'all' | 'text' | 'badge' | PlanStyle;
 export type AccountPreferenceTarget = {
   field: AccountPreferenceField;
   path: readonly string[];
@@ -66,6 +70,7 @@ export const ACCOUNT_PREFERENCE_TARGETS: readonly AccountPreferenceTarget[] =
       if (field === 'reading.trail.history' || field === 'reading.trail.recent') return typeof value === 'number' && Number.isInteger(value) && value > 0;
       if (field === 'reading.crossReferences.mode') return value === 'main' || value === 'all';
       if (field === 'reading.mine.comments') return value === 'text' || value === 'badge';
+      if (field.startsWith('reading.planVolume.')) return PLAN_STYLES.some(volume => volume === value);
       return typeof value === 'boolean';
     },
   }));

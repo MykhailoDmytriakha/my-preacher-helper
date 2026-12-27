@@ -68,9 +68,10 @@ describe('pure resource document validation', () => {
 
   // The reader's settings in the account (the owner, 2026-11-02): each part whole, every field optional.
   it('accepts the reader\'s settings in the account, a part or all of them', () => {
-    const reading = { trail: { history: 100, recent: 10, shown: true, verseStart: false }, crossReferences: { show: true, inWindow: false, mode: 'all', othersAsVerses: true }, mine: { show: true, comments: 'badge' }, analysisHelp: { short: true } };
+    const reading = { trail: { history: 100, recent: 10, shown: true, verseStart: false }, crossReferences: { show: true, inWindow: false, mode: 'all', othersAsVerses: true }, mine: { show: true, comments: 'badge' }, analysisHelp: { short: true }, planVolume: { introduction: 'memory', main: 'narrative', conclusion: 'exegetical' } };
     expect(() => validateResourceDocument('users', { ...fixtures.users, reading }, { kind: 'update', changedFields: ['reading'] })).not.toThrow();
     expect(() => validateResourceDocument('users', { ...fixtures.users, reading: { trail: { history: 50 } } }, { kind: 'update', changedFields: ['reading'] })).not.toThrow();
+    expect(() => validateResourceDocument('users', { ...fixtures.users, reading: { planVolume: { main: 'huge' } } }, { kind: 'update', changedFields: ['reading'] })).toThrow();
   });
 
   it.each(['note', 'question', 'comment', 'analysis'])('accepts a study note of kind %s', (type) => {

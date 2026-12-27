@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { PlanStyle } from "@/api/clients/openAI.client";
 import { RUNNING_RESULT_CHECKS, useRunningResultWait } from "@/hooks/useRunningResultWait";
 import { Sermon, SermonPoint } from "@/models/models";
 import { isOfflineQueuedError, isStaleWriteError } from "@/services/conflictSafeUpdate.client";
@@ -34,6 +33,7 @@ import type { PlanOutlineLookup } from "./planOutlineLookup";
 import type { PlanTextBaseline } from "./planTextBaseline";
 import type { PlanOfferSource } from './planVersions';
 import type { SermonSectionKey } from "./types";
+import type { PlanVolume } from "@/components/plan/planVolume";
 
 const DRAFT_STORAGE_ERROR = 'draftStorage.title';
 /** Checks of a request the server said it never got, before continuing it is offered as his paid choice. */
@@ -68,7 +68,7 @@ type KnownAnswers = { ids: string[]; own?: PlanPointResult };
 
 interface UsePlanActionsParams {
   sermon: Sermon | null;
-  planStyle: PlanStyle;
+  planVolume: PlanVolume;
   outlineLookup: PlanOutlineLookup;
   generatedContent: Record<string, string>;
   confirmedPlanText?: Record<string, string>;
@@ -103,7 +103,7 @@ interface UsePlanActionsParams {
 
 export default function usePlanActions({
   sermon,
-  planStyle,
+  planVolume,
   outlineLookup,
   generatedContent,
   confirmedPlanText,
@@ -314,7 +314,7 @@ export default function usePlanActions({
 
       if (replaced?.kind === 'ready') setEarlier((previous) => ({ scope, answers: [
         ...(previous?.scope === scope ? previous.answers.filter(({ id }) => id !== replaced.id) : []), { ...replaced, pointId: outlinePointId }] }));
-      attempt = beginPlanPointResult(key, planStyle);
+      attempt = beginPlanPointResult(key, planVolume[section]);
       if (!attempt) {
         toast.error(t(DRAFT_STORAGE_ERROR));
         return;
@@ -337,7 +337,7 @@ export default function usePlanActions({
       const answer = await generatePlanPointContent({
         sermonId: sermon.id,
         outlinePointId,
-        style: planStyle,
+        style: planVolume[section],
       }, { ownerId: sermon.userId, operationId: attempt.id, ...(openingKey && { openingKey }) });
       const result = { ...attempt, kind: 'ready' as const, ...answer };
       const retainedAttempt = readPlanPointResult(key);
@@ -390,7 +390,7 @@ export default function usePlanActions({
         });
       }
     }
-  }, [aiBlocked, cellAuthoringVersion, onAiSuccess, outlineLookup, planStyle, retireAnswers, scope, sermon, setGeneratingIds, t, takeText, waitForLookup]);
+  }, [aiBlocked, cellAuthoringVersion, onAiSuccess, outlineLookup, planVolume, retireAnswers, scope, sermon, setGeneratingIds, t, takeText, waitForLookup]);
 
   const isOver = (id: string) => decided.has(id) || Boolean(closedInbox?.has(id));
   const localResults = results?.scope === scope ? Object.fromEntries(

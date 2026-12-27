@@ -142,19 +142,10 @@ jest.mock('@/components/plan/KeyFragmentsModal', () => {
     );
   };
 });
-jest.mock('@/components/plan/PlanStyleSelector', () => () => <div data-testid="plan-style-selector">Mocked Plan Style Selector</div>);
-jest.mock('@/components/plan/ViewPlanMenu', () => {
-  const React = require('react');
-  return function MockViewPlanMenu(props: { onStartPreachingMode?: () => void }) {
-    return (
-      <div data-testid="view-plan-menu">
-        <button type="button" data-testid="start-preaching" onClick={props.onStartPreachingMode ?? undefined}>
-          Start Preaching
-        </button>
-      </div>
-    );
-  };
-});
+jest.mock('@/components/plan/ViewPlanMenu', () => ({ __esModule: true, default: () => <div data-testid="view-plan-menu" /> }));
+jest.mock('@/components/plan/PreachButton', () => ({ __esModule: true, default: (props: { onPreach: () => void }) => (
+  <button type="button" data-testid="start-preaching" onClick={props.onPreach}>Start Preaching</button>
+) }));
 jest.mock('@/components/ExportButtons', () => {
   const React = require('react');
   return function MockExportButtons(props: {

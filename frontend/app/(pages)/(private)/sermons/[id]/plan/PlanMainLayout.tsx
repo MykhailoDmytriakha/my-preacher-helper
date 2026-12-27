@@ -1,13 +1,12 @@
 import { Key, Lightbulb, List, Save } from "lucide-react";
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 
-import { PlanStyle } from "@/api/clients/openAI.client";
 import { SwitchViewIcon } from "@/components/Icons";
 import KeyFragmentsModal from "@/components/plan/KeyFragmentsModal";
 import PlanGenerationButton from "@/components/plan/PlanGenerationButton";
 import PlanMarkdown from "@/components/plan/PlanMarkdown";
 import { PlanPartColors } from "@/components/plan/PlanPartNames";
-import PlanStyleSelector from "@/components/plan/PlanStyleSelector";
+import PlanVolumeSelector from "@/components/plan/PlanVolumeSelector";
 import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
@@ -56,7 +55,7 @@ const Card = React.forwardRef<HTMLDivElement, { className?: string; children: Re
 Card.displayName = "Card";
 
 
-const SectionHeader = ({ section, onSwitchPage }: { section: SermonSectionKey; onSwitchPage?: () => void }) => {
+const SectionHeader = ({ section, onSwitchPage, readOnly }: { section: SermonSectionKey; onSwitchPage?: () => void; readOnly: boolean }) => {
   const { t } = useTranslation();
   const themeSection = section === "main" ? "mainPart" : section;
   const colors = SERMON_SECTION_COLORS[themeSection as "introduction" | "mainPart" | "conclusion"];
@@ -65,14 +64,13 @@ const SectionHeader = ({ section, onSwitchPage }: { section: SermonSectionKey; o
   return (
     <div className={`lg:col-span-2 rounded-lg overflow-hidden border ${sectionToneClasses.surface}`}>
       <div
-        className={`py-3 pl-2 pr-3 border-b border-l-4 ${sectionToneClasses.border} flex justify-between items-start`}
+        className={`py-3 pl-2 pr-3 border-b border-l-4 ${sectionToneClasses.border} flex flex-wrap items-center gap-x-4 gap-y-2`}
         style={{ borderLeftColor: colors.light }}
       >
-        <div>
-          <h2 className={`text-xl font-semibold ${sectionToneClasses.text}`}>
-            {t(`sections.${section}`)}
-          </h2>
-        </div>
+        <h2 className={`min-w-0 flex-1 text-xl font-semibold ${sectionToneClasses.text}`}>
+          {t(`sections.${section}`)}
+        </h2>
+        {!readOnly && <PlanVolumeSelector part={section} className="order-last w-full sm:order-none sm:w-auto" />}
         {onSwitchPage && (
           <button
             onClick={onSwitchPage}
@@ -142,9 +140,6 @@ interface PlanMainLayoutContextValue {
    * Deciding this per point instead made the layout jump between one and two columns
    * down the page. Deciding it once, for the sermon, keeps the rhythm even.
    */
-  planStyle: PlanStyle;
-  /** Plain setter: the volume is a remembered preference, never derived from the previous one. */
-  setPlanStyle: (style: PlanStyle) => void;
   isLoading: boolean;
   generatingIds: Record<string, boolean>;
   texts: PlanPointTexts;
@@ -589,7 +584,6 @@ interface PlanSectionBlockProps {
   sectionRef: React.RefObject<HTMLDivElement | null>;
   leftTestId: string;
   rightTestId: string;
-  showPlanStyleSelector?: boolean;
 }
 
 const PlanSectionBlock = ({
@@ -599,18 +593,12 @@ const PlanSectionBlock = ({
   sectionRef,
   leftTestId,
   rightTestId,
-  showPlanStyleSelector = false,
 }: PlanSectionBlockProps) => {
   const {
-    planStyle,
-    setPlanStyle,
-    isLoading,
-    generatingIds,
     onSwitchToStructure,
     readOnly,
     sermon,
   } = usePlanMainLayoutContext();
-  const hasGeneratingPoints = Object.values(generatingIds).some(Boolean);
   // An old sermon keeps a section's text whole, outside the cards; on a copy it is shown here,
   // where the person reads (the assembled plan shows it by the same rule).
   const legacyText = readOnly ? legacySectionText(sermon, sectionKey, readPlanText(sermon)) : "";
@@ -620,17 +608,10 @@ const PlanSectionBlock = ({
     <div className="space-y-3 lg:col-span-2">
       {/* Arrived at from Structure (`?section=`), the heading stops below the app's sticky bar, not behind it. */}
       <div ref={sectionRef} data-section={sectionKey} className="scroll-mt-20 lg:col-span-2">
-        {showPlanStyleSelector && !readOnly && (
-          <PlanStyleSelector
-            value={planStyle}
-            onChange={setPlanStyle}
-            disabled={isLoading || hasGeneratingPoints}
-          />
-        )}
-
         <SectionHeader
           section={sectionKey}
           onSwitchPage={onSwitchToStructure}
+          readOnly={readOnly}
         />
         {legacyText && (
           <div data-testid="plan-legacy-section-text" className="mt-3 rounded-lg border bg-white p-4 dark:bg-gray-800">
@@ -654,8 +635,6 @@ export interface PlanMainLayoutProps {
   sermonId: string;
   t: (key: string, options?: Record<string, unknown>) => string;
   noContentText: string;
-  planStyle: PlanStyle;
-  setPlanStyle: (style: PlanStyle) => void;
   isLoading: boolean;
   generatingIds: Record<string, boolean>;
   /** Texts of the points that are not in the plan, and requests for a text that have no answer. */
@@ -701,8 +680,6 @@ export default function PlanMainLayout({
   sermonId,
   t,
   noContentText,
-  planStyle,
-  setPlanStyle,
   isLoading,
   generatingIds,
   texts = NO_TEXTS,
@@ -740,8 +717,6 @@ export default function PlanMainLayout({
   const contextValue: PlanMainLayoutContextValue = {
     sermon,
     formatCell: legacyPlanCellFormatter(sermon),
-    planStyle,
-    setPlanStyle,
     isLoading,
     generatingIds,
     texts,
@@ -788,7 +763,6 @@ export default function PlanMainLayout({
               sectionRef={introductionSectionRef}
               leftTestId="plan-introduction-left-section"
               rightTestId="plan-introduction-right-section"
-              showPlanStyleSelector
             />
 
             <PlanSectionBlock

@@ -109,7 +109,6 @@ jest.mock('@/utils/debugMode', () => ({ debugLog: jest.fn() }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock('@/components/plan/ViewPlanMenu', () => ({ __esModule: true, default: () => <div data-testid="plan-header-view-menu" /> }));
 jest.mock('@/components/ExportButtons', () => ({ __esModule: true, default: () => <div data-testid="plan-header-export" /> }));
-jest.mock('@/components/plan/PlanStyleSelector', () => ({ __esModule: true, default: () => <div data-testid="plan-style-selector" /> }));
 jest.mock('@components/ui/RichMarkdownEditor', () => ({
   RichMarkdownEditor: ({ value, onChange }: { value: string; onChange: (text: string, previous: string) => void }) => (
     <textarea data-testid="rich-editor" value={value} onChange={(event) => onChange(event.target.value, value)} />
@@ -163,6 +162,8 @@ const buttonNames = () => screen.queryAllByRole('button').map((button) => button
 
 /** Buttons that only move the person or the view — none of them can change the sermon. */
 const READING_BUTTONS = [
+  'plan.preachButton',
+  'plan.preachOptions',
   'plan.switchToStructure',
   'plan.unassignedNotice.sortAction',
   'plan.unassignedNotice.dismissAction',
@@ -263,7 +264,7 @@ describe('the AI plan screen on a copy for reading', () => {
 
     expect(editableFields()).toHaveLength(0);
     expect(screen.queryByTestId('plan-header-mode-switch')).toBeNull();
-    expect(screen.queryByTestId('plan-style-selector')).toBeNull();
+    expect(screen.queryByTestId('plan-volume-main')).toBeNull();
     expect(screen.queryByTestId('engine-sync-status')).toBeNull();
     expect(buttonNames().filter((name) => !READING_BUTTONS.includes(name))).toEqual([]);
     expect(writes).toEqual([]);
@@ -324,7 +325,7 @@ describe('the hand-written plan screen on a copy for reading', () => {
     }
     expect(editableFields()).toHaveLength(0);
     expect(screen.queryByTestId('plan-header-mode-switch')).toBeNull();
-    expect(screen.queryByTestId('plan-style-selector')).toBeNull();
+    expect(screen.queryByTestId('plan-volume-main')).toBeNull();
     expect(buttonNames().filter((name) => !READING_BUTTONS.includes(name))).toEqual([]);
     expect(writes).toEqual([]);
   });

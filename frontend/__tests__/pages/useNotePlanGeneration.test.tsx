@@ -37,6 +37,8 @@ function setup(initial: Record<string, string> = {}, blocked = false, base: Serm
   return { ...hook, options, cells, restoreCells, saveCells, applyProposal, authored };
 }
 
+const isBusy = (view: ReturnType<typeof setup>) => Object.values(view.result.current.generatingIds).some(Boolean);
+
 beforeEach(() => {
   localStorage.clear();
   jest.resetAllMocks();
@@ -443,6 +445,15 @@ it('prevents double clicks, respects offline/usage blocking, and skips queued wr
   expect(generateNotePlanContent).toHaveBeenCalledTimes(1);
 });
 
+it("asks for a point at the volume of its own part of the sermon", async () => {
+  const opening = { id: 'i', text: 'Opening' };
+  const view = setup({}, false, { ...sermon, outline: { ...sermon.outline!, introduction: [opening] } });
+  await act(async () => { await view.result.current.generate(opening); });
+  await act(async () => { await view.result.current.generate(point); });
+  expect(jest.mocked(generateNotePlanContent).mock.calls.map(([request]) => [request.outlinePointId, request.style]))
+    .toEqual([['i', 'memory'], ['p', 'narrative']]);
+});
+
 it('keeps a failure local while another point succeeds and permits retry', async () => {
   const view = setup({ p: 'Mine', q: 'Mine too' });
   jest.mocked(generateNotePlanContent).mockRejectedValueOnce(new Error('network'))
@@ -450,7 +461,7 @@ it('keeps a failure local while another point succeeds and permits retry', async
   await act(async () => { await Promise.all([view.result.current.generate(point), view.result.current.generate(sermon.outline!.main[1])]); });
   expect(view.result.current.errors.p).toBe('generationFailed');
   expect(view.result.current.proposals.q.contentByNodeId.q).toBe('- Next');
-  expect(view.result.current.busy).toBe(false);
+  expect(isBusy(view)).toBe(false);
   jest.mocked(generateNotePlanContent).mockResolvedValueOnce(generated);
   await act(async () => { await view.result.current.generate(point); });
   expect(view.result.current.errors.p).toBeUndefined();
@@ -471,7 +482,7 @@ it('keeps both sent requests addressable when their editor unmounts', () => {
   const checks = jest.mocked(generateNotePlanContent).mock.calls.slice(2);
   expect(checks.map(([, , operation]) => operation!.operationId).sort()).toEqual(sends.map(([, , operation]) => operation!.operationId).sort());
   expect(checks.every(([, , operation]) => operation!.recoverOnly)).toBe(true);
-  expect(reopened.result.current.busy).toBe(true);
+  expect(isBusy(reopened)).toBe(true);
 });
 
 it('runs different points together and keeps their results isolated when they finish out of order', async () => {
@@ -492,7 +503,7 @@ it('runs different points together and keeps their results isolated when they fi
   expect(view.result.current.proposals.q.contentByNodeId).toEqual({ q: '- Next' });
   expect(view.result.current.proposals.p).toBeUndefined();
   expect(view.result.current.generatingIds).toEqual({ p: true });
-  expect(view.result.current.busy).toBe(true);
+  expect(isBusy(view)).toBe(true);
   await act(async () => { resolve.p(generated); await first; });
   expect(view.result.current.proposals.p.contentByNodeId).toEqual(generated.contentByNodeId);
   await act(async () => { view.result.current.accept('q'); view.result.current.accept('p'); });
@@ -508,7 +519,7 @@ it('refreshes quota after a cap refusal without leaking refresh errors into a po
   await act(async () => { await view.result.current.generate(point); });
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(view.result.current.errors.p).toBe('usageBlocked');
-  expect(view.result.current.busy).toBe(false);
+  expect(isBusy(view)).toBe(false);
 });
 
 it.each(['resolve', 'reject'])('ignores a late %s after unmount and refuses another request', async (outcome) => {
@@ -536,14 +547,14 @@ it.each([{ p: '- Missing child' }, { p: '- Parent', foreign: '- Wrong child' }])
   await act(async () => { await view.result.current.generate(point); });
   expect(view.result.current.proposals.p).toBeUndefined();
   expect(view.result.current.errors.p).toBe('generationFailed');
-  expect(view.result.current.busy).toBe(false);
+  expect(isBusy(view)).toBe(false);
 });
 
 it('does not request a removed point or accept a missing proposal', async () => {
   const view = setup();
   await act(async () => { await view.result.current.generate({ id: 'gone', text: 'Removed' }); });
   expect(generateNotePlanContent).not.toHaveBeenCalled();
-  expect(view.result.current.busy).toBe(false);
+  expect(isBusy(view)).toBe(false);
   await act(async () => { expect(view.result.current.accept('gone')).toBe(false); });
   expect(view.restoreCells).not.toHaveBeenCalled();
 });

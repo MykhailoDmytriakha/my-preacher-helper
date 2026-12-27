@@ -1,4 +1,5 @@
 import type { ProviderId } from '@/api/clients/ai/providerId';
+import type { PlanStyle } from '@/api/clients/planTypes';
 import type { PreparedAudioSources } from '@/types/audioGeneration.types';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BibleId } from '@/utils/bibles';
@@ -484,6 +485,8 @@ export type ReadingSettings = {
   crossReferences?: { show?: boolean; inWindow?: boolean; mode?: 'main' | 'all'; othersAsVerses?: boolean };
   mine?: { show?: boolean; comments?: 'text' | 'badge' };
   analysisHelp?: { short?: boolean };
+  /** How much the AI writes for a point, for each part of the sermon (`components/plan/planVolume.ts`). */
+  planVolume?: { introduction?: PlanStyle; main?: PlanStyle; conclusion?: PlanStyle };
 };
 
 export interface UserSettings {

@@ -16,6 +16,8 @@ import type { PlanOutlineLookup } from "@/(pages)/(private)/sermons/[id]/plan/pl
 import type { PlanWriter } from "@/(pages)/(private)/sermons/[id]/plan/planWriter";
 import { UsageCapReachedError } from "@/services/usageLimits";
 
+const ALL_SHORT = { introduction: "memory", main: "memory", conclusion: "memory" } as const;
+
 jest.mock("sonner", () => ({
   toast: {
     success: jest.fn(),
@@ -138,6 +140,25 @@ describe("usePlanActions", () => {
     };
   }
 
+  it("asks for each part of the sermon at that part's own volume", async () => {
+    mockGeneratePlanPointContent.mockResolvedValue({ content: "Words" });
+    const lookup = {
+      ...outlineLookup,
+      byPointId: { p1: outlineLookup.byPointId.p1, p2: { ...outlineLookup.byPointId.p2, section: "main" as const } },
+    };
+    const { setGeneratingIds } = createGeneratingIdsHarness();
+    const { result } = renderHook(() => usePlanActions({
+      sermon, planVolume: { introduction: "memory", main: "exegetical", conclusion: "narrative" }, outlineLookup: lookup,
+      generatedContent: {}, t, setGeneratingIds, onGenerated: jest.fn(), onSaved: jest.fn(),
+    }));
+
+    await act(async () => { await result.current.generateSermonPointContent("p1"); });
+    await act(async () => { await result.current.generateSermonPointContent("p2"); });
+
+    expect(mockGeneratePlanPointContent.mock.calls.map(([request]) => [request.outlinePointId, request.style]))
+      .toEqual([["p1", "memory"], ["p2", "exegetical"]]);
+  });
+
   it("runs generate flow and triggers onGenerated callback", async () => {
     mockGeneratePlanPointContent.mockResolvedValue({ content: "Generated intro content" });
 
@@ -148,7 +169,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup,
         generatedContent: {},
         t,
@@ -177,7 +198,7 @@ describe("usePlanActions", () => {
     let finish!: (value: { content: string }) => void;
     mockGeneratePlanPointContent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const open = () => renderHook(() => usePlanActions({
-      sermon, planStyle: "memory", outlineLookup, generatedContent: {},
+      sermon, planVolume: ALL_SHORT, outlineLookup, generatedContent: {},
       t, setGeneratingIds, onGenerated, onSaved: jest.fn(),
     }));
     const original = open();
@@ -226,7 +247,7 @@ describe("usePlanActions", () => {
         contextKey: digest(notePlanContextKey(sermon, 'p1')),
       });
       return renderHook(() => usePlanActions({
-        sermon: { ...sermon, thoughts }, planStyle: 'memory', outlineLookup, generatedContent: { p1: words },
+        sermon: { ...sermon, thoughts }, planVolume: ALL_SHORT, outlineLookup, generatedContent: { p1: words },
         t, setGeneratingIds: createGeneratingIdsHarness().setGeneratingIds, onGenerated: jest.fn(), onSaved: jest.fn(),
       }));
     };
@@ -252,8 +273,8 @@ describe("usePlanActions", () => {
     const { setGeneratingIds } = createGeneratingIdsHarness();
     const onGenerated = jest.fn();
     mockGeneratePlanPointContent.mockRejectedValueOnce(new TypeError("The connection closed"));
-    const open = (planStyle: "memory" | "narrative") => renderHook(() => usePlanActions({
-      sermon, planStyle, outlineLookup, generatedContent: { p1: "My current words" },
+    const open = (volume: "memory" | "narrative") => renderHook(() => usePlanActions({
+      sermon, planVolume: { introduction: volume, main: volume, conclusion: volume }, outlineLookup, generatedContent: { p1: "My current words" },
       t, setGeneratingIds, onGenerated, onSaved: jest.fn(),
     }));
     const original = open("memory");
@@ -282,7 +303,7 @@ describe("usePlanActions", () => {
     let finish!: (value: { content: string }) => void;
     mockGeneratePlanPointContent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const open = (lookup: PlanOutlineLookup) => renderHook(() => usePlanActions({
-      sermon, planStyle: "memory", outlineLookup: lookup, generatedContent: {},
+      sermon, planVolume: ALL_SHORT, outlineLookup: lookup, generatedContent: {},
       t, setGeneratingIds, onGenerated, onSaved: jest.fn(),
     }));
     const original = open(outlineLookup);
@@ -311,7 +332,7 @@ describe("usePlanActions", () => {
     const onGenerated = jest.fn();
     mockGeneratePlanPointContent.mockRejectedValueOnce(new Error("Request was interrupted"));
     const { result } = renderHook(() => usePlanActions({
-      sermon, planStyle: "memory", outlineLookup, generatedContent: {},
+      sermon, planVolume: ALL_SHORT, outlineLookup, generatedContent: {},
       t, setGeneratingIds, onGenerated, onSaved: jest.fn(),
     }));
     await act(async () => { await result.current.generateSermonPointContent("p1"); });
@@ -337,7 +358,7 @@ describe("usePlanActions", () => {
       throw new DOMException("Storage full", "QuotaExceededError");
     });
     const { result } = renderHook(() => usePlanActions({
-      sermon, planStyle: "memory", outlineLookup, generatedContent: {},
+      sermon, planVolume: ALL_SHORT, outlineLookup, generatedContent: {},
       t, setGeneratingIds, onGenerated: jest.fn(), onSaved: jest.fn(),
     }));
 
@@ -357,7 +378,7 @@ describe("usePlanActions", () => {
     const onGenerated = jest.fn(), onSaved = jest.fn();
     const initial = { currentSermon: sermon, generatedContent: { p1: "", p2: "Other" }, authoringVersion: 0 };
     const { result, rerender } = rtlRenderHook(({ currentSermon, generatedContent, authoringVersion }) => usePlanActions({
-      sermon: currentSermon, planStyle: "memory", outlineLookup, generatedContent,
+      sermon: currentSermon, planVolume: ALL_SHORT, outlineLookup, generatedContent,
       cellAuthoringVersion: (id: string) => id === "p1" ? authoringVersion : 0,
       t, setGeneratingIds, onGenerated, onSaved,
     }), { wrapper, initialProps: initial });
@@ -386,7 +407,7 @@ describe("usePlanActions", () => {
     const { setGeneratingIds, getState } = createGeneratingIdsHarness();
     const onGenerated = jest.fn(), onSaved = jest.fn();
     const { result, rerender } = rtlRenderHook((currentSermon: typeof sermon) => usePlanActions({
-      sermon: currentSermon, planStyle: "memory", outlineLookup, generatedContent: {},
+      sermon: currentSermon, planVolume: ALL_SHORT, outlineLookup, generatedContent: {},
       t, setGeneratingIds, onGenerated, onSaved,
     }), { wrapper, initialProps: sermon });
     let first!: Promise<void>, second!: Promise<void>;
@@ -425,7 +446,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup,
         generatedContent: {},
         t,
@@ -479,7 +500,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup,
         generatedContent: {},
         t,
@@ -509,7 +530,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup,
         generatedContent: {},
         t,
@@ -541,7 +562,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup,
         generatedContent: {},
         t,
@@ -567,7 +588,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup: {
           ...outlineLookup,
           byPointId: {},
@@ -605,7 +626,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon: { ...sermon, thoughts: [] } as typeof sermon,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup,
         generatedContent: {},
         t,
@@ -637,7 +658,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup,
         generatedContent: {},
         t,
@@ -681,7 +702,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup,
         generatedContent: {},
         t,
@@ -716,7 +737,7 @@ describe("usePlanActions", () => {
     const { result } = renderHook(() =>
       usePlanActions({
         sermon: sermonWithoutPlan,
-        planStyle: "memory",
+        planVolume: ALL_SHORT,
         outlineLookup,
         generatedContent: {},
         t,

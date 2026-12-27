@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { ScriptureLinksInWindow } from "@/components/bible/VerseWindow";
 import MarkdownDisplay from "@/components/MarkdownDisplay";
+import PlanVolumeSelector from "@/components/plan/PlanVolumeSelector";
 import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { RecordUnavailable } from "@/components/RecordUnavailable";
 import { OutlineWriteRecovery } from '@/components/sermon/OutlineWriteRecovery';
@@ -590,7 +591,6 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
           onLeave={guardUnsavedNavigation}
           beforeSwitch={saveBeforeLeaving}
           onRequestPlanOverlay={openOverlay}
-          onRequestPreachingMode={openPreaching}
           onStartPreachingMode={openPreaching}
           onPreachByThoughts={openPreachingByThoughts}
           readOnly={readOnly}
@@ -625,7 +625,10 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
 
         return (
           <section key={section} className={`${BOARD_EDGE} rounded-lg border py-3 ${OUTER_FRAME_SIDE[3]} ${tone.surface}`}>
-            <h2 className={`mb-3 ${WORDS_IN_OUTER_FRAME} text-xl font-semibold ${tone.text}`}>{t(`sections.${section}`)}</h2>
+            <div className={`mb-3 ${WORDS_IN_OUTER_FRAME} flex flex-wrap items-center gap-x-4 gap-y-2`}>
+              <h2 className={`min-w-0 flex-1 text-xl font-semibold ${tone.text}`}>{t(`sections.${section}`)}</h2>
+              {noteMode && !readOnly && <PlanVolumeSelector part={section} className="w-full sm:w-auto" />}
+            </div>
             {legacyText && (
               <div data-testid="plan-legacy-section-text" className={`mb-4 rounded-md border border-gray-200 bg-white py-4 ${INNER_FRAME_SIDE[4]} dark:border-gray-700/70 dark:bg-gray-800`}>
                 <MarkdownDisplay content={legacyText} />

@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import React, { useMemo, useRef, useState } from "react";
+import React, { useMemo } from "react";
 
 import ScriptureOpening from "@/components/common/ScriptureOpening";
 import ExportButtons from "@/components/ExportButtons";
+import PreachButton from "@/components/plan/PreachButton";
 import ViewPlanMenu from "@/components/plan/ViewPlanMenu";
 import SourceNoteChips from "@/components/sermon/SourceNoteChips";
 import { useOpenInBible } from "@/hooks/useOpenInBible";
@@ -33,19 +34,12 @@ import type { Sermon } from "@/models/models";
  *
  * So the header is a COMPONENT, not a convention: both routes mount it in one line and
  * neither can lay it out its own way. What genuinely differs is passed in, and there are
- * exactly three such things — which line names the mode, what to do when the person walks
+ * exactly three such things — which editor is pressed, what to do when the person walks
  * away with unsaved text, and how this screen builds its export.
  *
  * Everything specific to a mode goes BELOW this block, in the route's own file. That is the
  * rule that keeps this from growing flags: if it is not on all three screens, it is not here.
  */
-
-/** Which line names the mode. Kept here so the three screens cannot disagree about it. */
-const SUBTITLE_KEY: Record<PlanEditorMode, string> = {
-  ai: "plan.fromThoughtsSubtitle",
-  manual: "plan.manualSubtitle",
-  note: "plan.fromNote.subtitle",
-};
 
 export type PlanEditorMode = "manual" | "ai" | "note";
 
@@ -78,7 +72,7 @@ export function planAsMarkdown(
 export interface PlanPageHeaderProps {
   sermon: Sermon;
   sermonId: string;
-  /** Which editor is rendering this — decides the subtitle and the pressed switch. */
+  /** Which editor is rendering this — decides the pressed switch. */
   mode: PlanEditorMode;
   combinedPlan: CombinedPlan;
   shownPlanText?: PlanTextMap;
@@ -88,7 +82,6 @@ export interface PlanPageHeaderProps {
   onSwitched?: (mode: PlanEditorMode) => void;
   beforeSwitch?: () => Promise<boolean>;
   onRequestPlanOverlay: (opener?: HTMLElement) => void;
-  onRequestPreachingMode: () => void;
   onStartPreachingMode: () => void;
   /** Preaching from the sermon's thoughts; offered while any of them stands in a part of the sermon. */
   onPreachByThoughts: () => void;
@@ -115,7 +108,6 @@ export default function PlanPageHeader({
   onSwitched,
   beforeSwitch,
   onRequestPlanOverlay,
-  onRequestPreachingMode,
   onStartPreachingMode,
   onPreachByThoughts,
   getExportContent,
@@ -123,10 +115,8 @@ export default function PlanPageHeader({
   readOnly = false,
   modeHistory,
 }: PlanPageHeaderProps) {
-  const sectionMenuRef = useRef<HTMLDivElement>(null);
   // Leaving for the Bible saves the cells being edited first, as switching editors does.
   const { here, locale, openHref: openInBible } = useOpenInBible(beforeSwitch, `/sermons/${sermonId}/plan`);
-  const [showSectionMenu, setShowSectionMenu] = useState(false);
 
   const thoughts = useMemo(() => preachableThoughts(sermon), [sermon]);
 
@@ -203,49 +193,43 @@ export default function PlanPageHeader({
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t("common.scripture")}</p>
           </div>
         )}
-
-        <p
-          data-testid="plan-header-subtitle"
-          className="text-gray-500 dark:text-gray-400"
-        >
-          {t(SUBTITLE_KEY[mode])}
-        </p>
       </div>
 
-      {!readOnly && <div data-testid="plan-header-mode-switch">
-        <PlanModeSwitch
-          sermon={sermon}
-          current={mode}
-          beforeSwitch={beforeSwitch}
-          onSwitched={onSwitched}
-        />
-        {modeHistory}
-      </div>}
+      {/* ONE ROW (the owner, 2026-12-27): on the left what the plan is written in and read by, at the right edge what
+          takes it away — to the pulpit or into a file. Where the page is too narrow the right group goes under the left
+          one, whole; all of it is 36 px high. */}
+      <div className="flex flex-wrap items-center gap-3" data-testid="plan-header-actions">
+        <div className="flex w-full flex-wrap items-center justify-between gap-3 lg:w-auto">
+          {!readOnly && <div data-testid="plan-header-mode-switch">
+            <PlanModeSwitch
+              sermon={sermon}
+              current={mode}
+              beforeSwitch={beforeSwitch}
+              onSwitched={onSwitched}
+            />
+          </div>}
+          <ViewPlanMenu combinedPlan={combinedPlan} onRequestPlanOverlay={onRequestPlanOverlay} />
+        </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <ViewPlanMenu
-          combinedPlan={combinedPlan}
-          sectionMenuRef={sectionMenuRef}
-          showSectionMenu={showSectionMenu}
-          setShowSectionMenu={setShowSectionMenu}
-          onRequestPlanOverlay={onRequestPlanOverlay}
-          onRequestPreachingMode={onRequestPreachingMode}
-          onStartPreachingMode={onStartPreachingMode}
-          onPreachByThoughts={thoughts.shown > 0 ? onPreachByThoughts : undefined}
-          thoughtsLeftOut={thoughts.leftOut}
-        />
-
-        <ExportButtons
-          sermonId={sermonId}
-          getExportContent={buildExportContent}
-          getPdfContent={getPdfContent}
-          title={sermon.title || t('dashboardHome.sections.sermons.untitled')}
-          className="w-full sm:ml-auto sm:w-auto"
-          disabledFormats={["pdf"]}
-          planData={getSermonPlanData(sermon, { plan: combinedPlan, text: shownPlanText })}
-          sermonTitle={sermon.title}
-        />
+        <div className="flex w-full flex-wrap items-center justify-between gap-3 lg:ml-auto lg:w-auto">
+          <PreachButton
+            onPreach={onStartPreachingMode}
+            onPreachByThoughts={thoughts.shown > 0 ? onPreachByThoughts : undefined}
+            leftOut={thoughts.leftOut}
+          />
+          <ExportButtons
+            sermonId={sermonId}
+            getExportContent={buildExportContent}
+            getPdfContent={getPdfContent}
+            title={sermon.title || t('dashboardHome.sections.sermons.untitled')}
+            className="w-full sm:w-auto"
+            disabledFormats={["pdf"]}
+            planData={getSermonPlanData(sermon, { plan: combinedPlan, text: shownPlanText })}
+            sermonTitle={sermon.title}
+          />
+        </div>
       </div>
+      {!readOnly && modeHistory}
     </div>
   );
 }
