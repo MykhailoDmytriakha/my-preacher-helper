@@ -74,15 +74,30 @@ export function heardFromFrame(event: MessageEvent, frame: Window | null | undef
 
 const DIVIDER_HELD = 'beside:divider-held';
 
-/** From the page to the frame, at once: the divider is under the hand, and the next thing is a new width. */
-export function tellDividerHeld(frame: Window | null | undefined): void {
-  frame?.dispatchEvent(new Event(DIVIDER_HELD));
+/** The longest the divider waits for the Bible to say where it stands. */
+const HELD_WAITS_MS = 400;
+
+/**
+ * From the page to the frame, at once: the divider is under the hand, and the next thing is a new width. Returns whether the
+ * width may change: not while the text, still gliding, is brought to rest — on a slow device the hand's first moves come in the
+ * same moment as the press, and the width they made was laid out at the place before the glide.
+ */
+export function tellDividerHeld(frame: Window | null | undefined): () => boolean {
+  const at = performance.now();
+  let waits = 0;
+  const wait = () => {
+    waits += 1;
+    return () => { waits -= 1; };
+  };
+  frame?.dispatchEvent(new CustomEvent(DIVIDER_HELD, { detail: wait }));
+  return () => waits === 0 || performance.now() - at > HELD_WAITS_MS;
 }
 
-/** Hears it in the frame; returns the way to stop. */
-export function onDividerHeld(listener: () => void): () => void {
-  window.addEventListener(DIVIDER_HELD, listener);
-  return () => window.removeEventListener(DIVIDER_HELD, listener);
+/** Hears it in the frame. `wait` holds the width as it is until what it returns is called. Returns the way to stop. */
+export function onDividerHeld(listener: (wait: () => () => void) => void): () => void {
+  const heard = (event: Event) => listener((event as CustomEvent<() => () => void>).detail);
+  window.addEventListener(DIVIDER_HELD, heard);
+  return () => window.removeEventListener(DIVIDER_HELD, heard);
 }
 
 /** Goes to a screen of the app from the Bible: the page goes, when the Bible stands beside one — the frame has no way back from there. */

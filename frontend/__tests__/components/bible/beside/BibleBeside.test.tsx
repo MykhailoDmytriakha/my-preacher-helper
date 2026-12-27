@@ -340,6 +340,29 @@ describe('the divider', () => {
     drop();
   });
 
+  // One of two tries on a busy iPad simulator, 2026-12-27: the hand's first moves came before the frame, and the new width was
+  // laid out at the place before the glide.
+  it('keeps the width while the Bible brings its gliding text to rest, and then goes where the hand is', () => {
+    opened();
+    let rested: () => void = () => undefined;
+    (frame().contentWindow as Window).addEventListener('beside:divider-held', (event) => { rested = (event as CustomEvent<() => () => void>).detail(); });
+    drag(divider(), [500, 300], [560, 300], [670, 300]);
+    expect(screen.queryByText('33 %')).not.toBeInTheDocument();
+    rested();
+    pointer(window as unknown as HTMLElement, 'pointermove', 670, 300);
+    expect(screen.getByText('33 %')).toBeInTheDocument();
+    drop();
+    expect(kept().ratio).toBeCloseTo(1 / 3);
+  });
+
+  it('let go before the text came to rest, it stands where the hand left it', () => {
+    opened();
+    (frame().contentWindow as Window).addEventListener('beside:divider-held', (event) => { (event as CustomEvent<() => () => void>).detail(); });
+    drag(divider(), [500, 300], [560, 300], [670, 300]);
+    drop();
+    expect(kept().ratio).toBeCloseTo(1 / 3);
+  });
+
   it('dragged under 13 % closes the Bible, and it opens next time at the width it had', () => {
     opened();
     drag(divider(), [500, 300], [600, 300], [900, 300]);

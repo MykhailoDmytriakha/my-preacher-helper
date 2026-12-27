@@ -277,7 +277,11 @@ describe('the found verses beside the text, as a person presses them', () => {
     const told = placeSaid();
     // On by itself, with no report to the page yet.
     pane().scrollTop += 6 * ROW;
-    act(() => tellDividerHeld(window));
+    let free = () => true;
+    act(() => { free = tellDividerHeld(window); });
+    // The width waits until the text stands: made at once, it would be laid out at the older place.
+    expect(free()).toBe(false);
+    await waitFor(() => expect(free()).toBe(true));
     await waitFor(() => expect(placeSaid()).not.toBe(told));
     const seen = Array.from(document.querySelectorAll<HTMLElement>('[data-verse]')).find((one) => one.getBoundingClientRect().bottom > INSET + 4);
     expect(placeSaid()).toBe(seen?.dataset.verse);

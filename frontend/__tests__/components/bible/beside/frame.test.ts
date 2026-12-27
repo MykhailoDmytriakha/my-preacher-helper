@@ -1,4 +1,4 @@
-import { BESIDE_FRAME, BESIDE_FRAME_SCRIPT, besideAddress, heardFromFrame, hrefForPage, INSIDE_ATTRIBUTE, insideBeside, openScreen } from '@/components/bible/beside/frame';
+import { BESIDE_FRAME, BESIDE_FRAME_SCRIPT, besideAddress, heardFromFrame, hrefForPage, INSIDE_ATTRIBUTE, insideBeside, onDividerHeld, openScreen, tellDividerHeld } from '@/components/bible/beside/frame';
 
 const link = (html: string) => {
   document.body.innerHTML = html;
@@ -22,6 +22,26 @@ describe('what the frame says to the page', () => {
     for (const href of ['//elsewhere.example', '/\\elsewhere.example', 'https://elsewhere.example', 'javascript:alert(1)', '/\t/elsewhere.example', '/a/..//elsewhere.example']) {
       expect(said({ from: BESIDE_FRAME, ask: 'open', href })).toBeNull();
     }
+  });
+});
+
+describe('the divider under the hand', () => {
+  it('waits for the Bible while it asks to, never longer than a moment, and not at all when nobody asks', () => {
+    expect(tellDividerHeld(null)()).toBe(true);
+    expect(tellDividerHeld(window)()).toBe(true);
+    const now = jest.spyOn(performance, 'now').mockReturnValue(1000);
+    let rested: () => void = () => undefined;
+    const stop = onDividerHeld((wait) => { rested = wait(); });
+    const free = tellDividerHeld(window);
+    expect(free()).toBe(false);
+    rested();
+    expect(free()).toBe(true);
+    const never = tellDividerHeld(window);
+    expect(never()).toBe(false);
+    now.mockReturnValue(1500);
+    expect(never()).toBe(true);
+    stop();
+    now.mockRestore();
   });
 });
 

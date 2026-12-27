@@ -31,7 +31,8 @@ export function useBesideDrag({ area, side, edge, ratio, onSettle, onHold }: {
   const stop = useCallback(() => stopRef.current?.(), []);
   useEffect(() => stop, [stop]);
 
-  const begin = (event: ReactPointerEvent<HTMLElement>, held: Held) => {
+  /** `free` — whether what is held may be drawn at a new width already (`tellDividerHeld`). */
+  const begin = (event: ReactPointerEvent<HTMLElement>, held: Held, free: () => boolean = () => true) => {
     if (event.button !== 0 || !area.current) return;
     stop();
     const box = area.current.getBoundingClientRect();
@@ -73,7 +74,7 @@ export function useBesideDrag({ area, side, edge, ratio, onSettle, onHold }: {
       } else if (carry) carryTo(moved);
       else {
         at = draggedRatio(from, dx, side, box.width);
-        setDragged(at);
+        if (free()) setDragged(at);
       }
     };
     const finish = (settled: number | null) => {

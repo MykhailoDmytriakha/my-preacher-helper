@@ -296,8 +296,7 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
             aria-haspopup="true"
             aria-expanded={menu !== null}
             onPointerDown={(event) => {
-              tellDividerHeld(frameRef.current?.contentWindow);
-              begin(event, 'divider');
+              begin(event, 'divider', tellDividerHeld(frameRef.current?.contentWindow));
             }}
             onPointerEnter={() => stir(NAP.resting)}
             onPointerMove={() => stir(NAP.resting)}
