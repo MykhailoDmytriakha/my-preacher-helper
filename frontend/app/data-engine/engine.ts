@@ -784,9 +784,9 @@ export class DataEngine {
 
   async peekCollectionRemote(collection: string): Promise<CollectionState> {
     const owner = this.requireOwner(), generation = this.generation;
-    const { snapshots, version } = await this.collectionReader().peekRemote(collection);
+    const { snapshots, version, complete } = await this.collectionReader().peekRemote(collection);
     this.assertCurrent(owner, generation);
-    return this.projectCollection(owner, collection, { snapshots, complete: true, freshness: 'server', version, checking: false, error: null });
+    return this.projectCollection(owner, collection, { snapshots, complete, freshness: 'server', version, checking: false, error: null });
   }
 
   /** A delayed list may finish after delivery has already advanced the same request. */

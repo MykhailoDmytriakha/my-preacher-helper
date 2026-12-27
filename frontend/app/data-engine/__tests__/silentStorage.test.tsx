@@ -369,6 +369,23 @@ describe('screens keep working while device storage does not answer', () => {
       expect(hook.result.current.readOnly).toBe(true);
     });
 
+    it('shows a server list that may miss rows, and asks again until it is whole', async () => {
+      const engine = makeBrowser();
+      engine.peekCollectionRemote.mockResolvedValueOnce({ ...listState(['Bible Truck']), complete: false }).mockResolvedValue(listState(['Bible Truck', 'Budget']));
+      const hook = renderHook(() => useDataCollection('councils'), { wrapper: Wrapper });
+      await waitFor(() => expect(engine.watchCollection).toHaveBeenCalled());
+      storageGoesSilent('engine-cursors');
+      await passSilence();
+      await waitFor(() => expect(hook.result.current.state?.snapshots).toHaveLength(1));
+
+      await act(async () => { await jest.advanceTimersByTimeAsync(SILENT * 3); });
+      expect(hook.result.current.state).toMatchObject({ complete: true });
+      expect(hook.result.current.state?.snapshots).toHaveLength(2);
+      const asked = engine.peekCollectionRemote.mock.calls.length;
+      await act(async () => { await jest.advanceTimersByTimeAsync(SILENT * 3); });
+      expect(engine.peekCollectionRemote).toHaveBeenCalledTimes(asked);
+    });
+
     it('does not reach for a copy while the list is merely slow', async () => {
       const engine = makeBrowser();
       renderHook(() => useDataCollection('councils'), { wrapper: Wrapper });

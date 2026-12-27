@@ -2140,7 +2140,8 @@ export function useDataCollection(collection: string | null) {
   const latestIdentity = useRef(identity);
   latestIdentity.current = identity;
   const listHasCopy = copied?.identity === identity;
-  useLookWhileSilent(waiting && !(listHasCopy && copied!.source === 'server'), LIST_STORAGE, () => {
+  // A server copy that may miss rows is shown, and asked for again until it is whole.
+  useLookWhileSilent(waiting && !(listHasCopy && copied!.source === 'server' && copied!.state.complete), LIST_STORAGE, () => {
     if (!browser || !collection) return;
     const forIdentity = identity;
     const offer = (next: CollectionState, source: 'device' | 'server') => {

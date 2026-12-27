@@ -308,22 +308,45 @@ export class CollectionReader {
     }));
   }
 
-  async peekRemote(collection: string): Promise<{ snapshots: ResourceSnapshot[]; version: number }> {
+  /** `complete` is said only of a copy that has followed every change made while its pages were read. */
+  async peekRemote(collection: string): Promise<{ snapshots: ResourceSnapshot[]; version: number; complete: boolean }> {
     const owner = this.requireOwner();
     if (!this.online || !this.visible) throw failure('The server cannot be asked right now', 'unavailable');
     const scope = { owner, collection }, snapshots: ResourceSnapshot[] = [], cursors = new Set<string>();
-    let cursor: string | undefined, version = 0;
+    let cursor: string | undefined, anchor: number | undefined, version = 0;
     for (let pageNumber = 0; pageNumber < this.maxPages; pageNumber += 1) {
       const page = await this.options.transport.list(owner, collection, { limit: this.pageSize, ...(cursor === undefined ? {} : { cursor }) });
       if (this.owner !== owner) throw failure(READER_CHANGED, 'inactive');
       this.validatePage(scope, page, cursor, cursors);
       snapshots.push(...page.snapshots);
       version = Math.max(version, page.version);
-      if (page.nextCursor === null) return { snapshots, version };
+      anchor ??= page.version;
+      if (page.nextCursor === null) return version === anchor ? { snapshots, version, complete: true } : this.peekChanges(scope, snapshots, anchor, version);
       cursor = page.nextCursor;
       cursors.add(cursor);
     }
     throw failure('Collection pagination exceeded its request budget');
+  }
+
+  /** The list moved while its pages were read: put the changes since the first page over the rows. */
+  private async peekChanges(scope: Pick<CollectionEntry, 'owner' | 'collection'>, listed: readonly ResourceSnapshot[], anchor: number,
+    version: number): Promise<{ snapshots: ResourceSnapshot[]; version: number; complete: boolean }> {
+    const rows = new Map(listed.map(snapshot => [snapshot.resource.id, snapshot]));
+    let after = anchor, minimumVersion = version;
+    for (let pageNumber = 0; pageNumber < this.maxPages; pageNumber += 1) {
+      // A feed that does not answer takes no row away from the person: they stay, as a copy that may miss some.
+      const page = await this.options.transport.changes(scope.owner, scope.collection, after, { limit: this.pageSize }).catch(() => null);
+      if (this.owner !== scope.owner) throw failure(READER_CHANGED, 'inactive');
+      if (!page) break;
+      this.validateChanges(scope, page, after, minimumVersion);
+      if (page.resetRequired) break;
+      for (const snapshot of page.snapshots) if (canReplaceSnapshot(rows.get(snapshot.resource.id), snapshot)) rows.set(snapshot.resource.id, snapshot);
+      after = page.cursor;
+      minimumVersion = page.version;
+      if (!page.hasMore) return { snapshots: [...rows.values()], version: after, complete: true };
+    }
+    // The rows are still worth reading; only the claim that there are no others is dropped.
+    return { snapshots: [...rows.values()], version: after, complete: false };
   }
 
   refresh(collection: string): Promise<CollectionState> {
@@ -669,7 +692,7 @@ export class CollectionReader {
       || page.nextCursor !== previous || !page.snapshots.length)) throw failure('Invalid collection pagination cursor');
   }
 
-  private validateChanges(entry: CollectionEntry, page: CollectionChanges, after: number, minimumVersion: number): void {
+  private validateChanges(entry: Pick<CollectionEntry, 'owner' | 'collection'>, page: CollectionChanges, after: number, minimumVersion: number): void {
     feedVersion(page.version); feedVersion(page.cursor);
     this.validateSnapshots(entry, page.snapshots);
     if (page.version < minimumVersion || page.cursor < after || page.cursor > page.version

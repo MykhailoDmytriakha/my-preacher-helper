@@ -344,6 +344,41 @@ describe('CollectionReader durable read lifecycle', () => {
     expect(answered.failingSince).toBeUndefined();
   });
 
+  // BUG-20261223-reading-copy-pages-from-different-moments
+  it('follows the changes made between the pages of a reading copy before calling it complete', async () => {
+    const s = setup({ pageSize: 2 });
+    for (const id of ['b', 'c', 'd', 'e']) s.seed(row(id));
+    const list = jest.mocked(s.transport.list).getMockImplementation()!;
+    jest.mocked(s.transport.list).mockImplementation(async (...args) => {
+      const page = await list(...args);
+      if (!args[2]?.cursor) { s.change(row('a')); s.change(deleted('b')); }
+      return page;
+    });
+    const copy = await s.reader.peekRemote(collection);
+    expect(copy).toMatchObject({ complete: true, version: 2 });
+    expect(copy.snapshots.filter(snapshot => snapshot.value).map(snapshot => snapshot.resource.id).sort()).toEqual(['a', 'c', 'd', 'e']);
+    expect(s.cursors.put).not.toHaveBeenCalled();
+    expect(s.snapshots.put).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing more for a reading copy whose list stood still, and does not call complete one whose history is gone', async () => {
+    const s = setup({ pageSize: 1 }); s.seed(row('a')); s.seed(row('b'));
+    await expect(s.reader.peekRemote(collection)).resolves.toMatchObject({ complete: true });
+    expect(s.transport.changes).not.toHaveBeenCalled();
+    const list = jest.mocked(s.transport.list).getMockImplementation()!;
+    jest.mocked(s.transport.list).mockImplementation(async (...args) => {
+      const page = await list(...args);
+      if (!args[2]?.cursor) s.change(row('c'));
+      return page;
+    });
+    jest.mocked(s.transport.changes).mockResolvedValue({ snapshots: [], cursor: 0, version: 1, hasMore: true, resetRequired: true });
+    await expect(s.reader.peekRemote(collection)).resolves.toMatchObject({ complete: false });
+    jest.mocked(s.transport.changes).mockRejectedValue(new Error('refused'));
+    const kept = await s.reader.peekRemote(collection);
+    expect(kept.complete).toBe(false);
+    expect(kept.snapshots).toHaveLength(3);
+  });
+
   it('retries a failing feed only every half hour while nobody is at the screen, and resumes on return', async () => {
     const s = setup(); s.seed(row('a'));
     const stop = s.reader.watch(collection, jest.fn()); await settle();
