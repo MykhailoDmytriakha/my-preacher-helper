@@ -662,9 +662,10 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     const byHand = mode === 'hand';
     if ((byHand ? boardHeld.current : heldByReview()) || !boardOpen.current) return;
     const current = byHand ? engine.sermon : shownSermon.current;
-    const outline = current?.outline;
-    const move = outline && resolveOutlineSketchMove(current?.scratch ?? [], outline, sketchId, chosen);
-    if (!current || !outline || !move) {
+    // A sermon without a plan still has its three parts, and sketches lie in them.
+    const outline = outlineOrEmpty(current?.outline);
+    const move = resolveOutlineSketchMove(current?.scratch ?? [], outline, sketchId, chosen);
+    if (!current || !move) {
       if (mode === 'undo') toast.info(t('structure.moveSketchNoWayBack'));
       return;
     }
@@ -710,19 +711,22 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
         pending: t('structure.movePending'),
         shown: () => {
           const live = shownSermon.current;
-          return Boolean(!landing || (live?.outline && resolveOutlineSketchLanding(live.scratch ?? [], live.outline, landing)));
+          return Boolean(!landing || (live && resolveOutlineSketchLanding(live.scratch ?? [], outlineOrEmpty(live.outline), landing)));
         },
         confirmation: snapshot => {
           const saved = snapshot.value as unknown as Sermon | null;
-          if (!landing || !saved?.outline || !resolveOutlineSketchLanding(saved.scratch ?? [], saved.outline, landing)) return;
-          const place = outlinePointText(saved.outline, gap.place.subPointId ?? gap.place.pointId);
+          const savedOutline = outlineOrEmpty(saved?.outline);
+          if (!landing || !saved || !resolveOutlineSketchLanding(saved.scratch ?? [], savedOutline, landing)) return;
+          const nodeId = gap.place.subPointId ?? gap.place.pointId;
+          const place = nodeId ? outlinePointText(savedOutline, nodeId)
+            : t('scratch.sort.partWithoutPoint', { part: getSectionLabel(t, gap.place.section) });
           return t('structure.moveSketchMoved', { place });
         },
         undo: landing && { label: t('structure.undo'), run: () => {
           if (!boardOpen.current || heldByReview()) return;
           const live = shownSermon.current;
           const currentAttempt = sketchMoveAttempts.current.get(key) === attempt;
-          const id = currentAttempt && live?.outline && resolveOutlineSketchLanding(live.scratch ?? [], live.outline, landing);
+          const id = currentAttempt && live && resolveOutlineSketchLanding(live.scratch ?? [], outlineOrEmpty(live.outline), landing);
           if (id) writeSketchMove(id, opening, 'undo', receipt.operationId);
           else toast.info(t('structure.moveSketchNoWayBack'));
         }, expired: () => {
@@ -970,7 +974,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       // The list on screen stood still for the hand. Read its neighbours against the live document.
       const id = carriedSketchId(carried.id);
       const live = engine.sermon;
-      const gap = id && live?.outline && sketchGapFromMover(live.outline, live.scratch ?? [], id, place);
+      const gap = id && live && sketchGapFromMover(outlineOrEmpty(live.outline), live.scratch ?? [], id, place);
       if (id && gap) writeSketchMove(id, gap, 'hand');
       return;
     }
@@ -1270,8 +1274,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       </div>
       {!awaitingChoice && confirmDialog}
       {!awaitingChoice && planMoveDialogs}
-      {!awaitingChoice && movingSketchId && sermon.outline && (
-        <MoveSketchDialog outline={sermon.outline} notes={sermon.scratch ?? []} sketchId={movingSketchId}
+      {!awaitingChoice && movingSketchId && (
+        <MoveSketchDialog outline={outlineOrEmpty(sermon.outline)} notes={sermon.scratch ?? []} sketchId={movingSketchId}
           lockedPointIds={lockedOutlinePointIds(sermon.thoughts)} onMove={moveSketch} onClose={() => setMovingSketchId(null)} />
       )}
     </div>

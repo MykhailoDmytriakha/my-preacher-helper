@@ -28,7 +28,8 @@ function SketchPlaces({ gaps, onMove }: { gaps: OutlineSketchChoice[]; onMove: M
       {gaps.map(({ gap, after, current }) => {
         const label = after ? t('structure.moveSketchAfter', { sketch: shortSpokenText(after.text) })
           : gaps.length > 1 ? t('structure.movePointToStart')
-            : t(gap.place.subPointId ? 'structure.moveSketchIntoSubPoint' : 'structure.moveSubPointIntoPoint');
+            : t(!gap.place.pointId ? 'structure.moveSketchIntoPart'
+              : gap.place.subPointId ? 'structure.moveSketchIntoSubPoint' : 'structure.moveSubPointIntoPoint');
         return (
           <li key={gap.beforeId ?? ''}>
             <button type="button" disabled={current} onClick={() => onMove(gap)} className={PLACE}>
@@ -42,11 +43,11 @@ function SketchPlaces({ gaps, onMove }: { gaps: OutlineSketchChoice[]; onMove: M
   );
 }
 
-/** One press chooses a gap under a point or sub-point. The list follows the outline shown on the board. */
+/** One press chooses a gap in a part, under its point or sub-point. The list follows the outline shown on the board. */
 export default function MoveSketchDialog({ outline, notes, sketchId, lockedPointIds, onMove, onClose }: MoveSketchDialogProps) {
   const { t } = useTranslation();
   const sections = outlineSketchMovePlaces(notes, outline, sketchId);
-  const hasHome = sections.some(({ points }) => points.some(point =>
+  const hasHome = sections.some(({ gaps, points }) => gaps.some(gap => gap.current) || points.some(point =>
     point.gaps.some(gap => gap.current) || point.subPoints.some(sub => sub.gaps.some(gap => gap.current))));
   // The sketch may be removed or leave the structure while the chooser is open.
   useEffect(() => { if (!hasHome) onClose(); }, [hasHome, onClose]);
@@ -55,10 +56,14 @@ export default function MoveSketchDialog({ outline, notes, sketchId, lockedPoint
   return (
     <FormDialog title={t('structure.moveSketchTitle')} onClose={onClose} size="compact" dismissOnBackdrop>
       <div className="mt-4 space-y-5">
-        {sections.map(({ section, points }) => (
+        {sections.map(({ section, gaps: partGaps, points }) => (
           <section key={section} aria-label={getSectionLabel(t, section)}>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{getSectionLabel(t, section)}</h3>
             <div className="mt-2 space-y-3">
+              <div role="group" aria-label={t('scratch.sort.partWithoutPoint', { part: getSectionLabel(t, section) })}>
+                <p className="text-sm font-medium text-gray-700 dark:text-gray-200">{t('scratch.sort.loose')}</p>
+                <SketchPlaces gaps={partGaps} onMove={onMove} />
+              </div>
               {points.map(({ id, gaps, subPoints }) => {
                 const name = outlinePointText(outline, id);
                 const locked = lockedPointIds.has(id);

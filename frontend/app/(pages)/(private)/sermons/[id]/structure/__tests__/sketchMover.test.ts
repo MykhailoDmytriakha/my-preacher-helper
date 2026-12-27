@@ -72,3 +72,15 @@ it('projects placing a sketch before a reminder as the writer will save it', () 
   expect(placed.notes.map(entry => entry.id)).toEqual(['home', materializedNoteId(point, 'First reminder'), 'first', 'second']);
   expect(placed.notes[1]).toMatchObject({ text: 'First reminder', outlinePointId: point.id });
 });
+
+it('takes a sketch into a part without a point, between the ones already there', () => {
+  const loose = (id: string): ScratchNote => ({ id, section: 'main', createdAt: '2026-12-26', text: id });
+  const live = [...notes, loose('one'), loose('two')];
+  const container = sketchListId({ kind: 'section', id: 'main' });
+  expect(container).toBe('sketches/section/main');
+  const place = { section: 'main', pointId: null, subPointId: null };
+  expect(sketchGapFromMover(outline, live, 'home', { container, previous: sketchItemId('one'), next: sketchItemId('two') })).toEqual({ place, beforeId: 'two' });
+  expect(sketchGapFromMover(outline, notes, 'home', { container, previous: null, next: null })).toEqual({ place, beforeId: undefined });
+  expect(sketchGapFromMover(outline, live, 'home', { container, previous: null, next: null })).toBeUndefined();
+  expect(sketchGapFromMover(outline, live, 'home', { container: 'sketches/section/ambiguous', previous: null, next: null })).toBeUndefined();
+});

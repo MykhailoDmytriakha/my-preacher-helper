@@ -56,6 +56,7 @@ import {
 import ExportButtons from "./ExportButtons";
 import FocusModeLayout from "./FocusModeLayout";
 import FocusSidebar from "./FocusSidebar";
+import { SectionSketches, useLooseSketchCount } from "./sermon/scratch/PlacedSketches";
 import { SermonSectionGuidanceTooltip } from "./SermonGuidanceTooltips";
 import SortableItem from "./SortableItem";
 
@@ -192,6 +193,7 @@ export default function Column({
   });
 
   const itemIndex = React.useMemo(() => buildColumnItemIndex(items, localSermonPoints), [items, localSermonPoints]);
+  const looseSketchCount = useLooseSketchCount(id);
   const unassignedItems = itemIndex.unassigned.length;
   const assignedItems = items.length - unassignedItems;
   const isPointLocked = (pointId: string) => itemIndex.byPoint.get(pointId)?.isLocked ?? false;
@@ -336,6 +338,9 @@ export default function Column({
 
     && [pointToDeleteDetail.id, ...(pointToDeleteDetail.subPoints ?? []).map(sub => sub.id)].some(id => writtenPlanNodeIds.has(id)));
 
+
+  // Sketches filed in this part without a point stand above its points, as on the scratch board.
+  const looseSketches = showNotes && isPointAudioSection(id) && <SectionSketches section={id as SectionKey} />;
 
   const renderPoint = (point: SermonPoint, normalActions?: Pick<React.ComponentProps<typeof OutlinePointCard>, "gripProps" | "onEditPoint" | "onDeletePoint" | "onMovePoint" | "onMoveSubPoint" | "onSaveEdit">) => (
     <OutlinePointCard
@@ -763,6 +768,7 @@ export default function Column({
         </button>
 
         <div className="space-y-6 md:space-y-6 space-y-8">
+          {looseSketches}
           {/* In focus mode, show outline points and unassigned thoughts */}
           {localSermonPoints && localSermonPoints.length > 0 ? (
             <>
@@ -776,7 +782,7 @@ export default function Column({
             </>
           ) : (
             /* When no outline points exist, show all items including unassigned ones */
-            sectionLane.empty && !sectionLane.gap ? (
+            sectionLane.empty && !sectionLane.gap && !looseSketchCount ? (
               <div className={`p-4 text-center ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText} border-dashed border-2 border-blue-300 dark:border-blue-600`}>
                 {t('structure.noEntries')}
               </div>
@@ -1047,6 +1053,7 @@ export default function Column({
         style={headerColor ? { borderColor: headerColor } : {}}
       >
         {renderRecordingRecovery()}
+        {looseSketches}
         {/* Show outline points with grouped thoughts */}
         {localSermonPoints && localSermonPoints.length > 0 ? (
           <div className="space-y-6">
@@ -1149,7 +1156,7 @@ export default function Column({
             {firstPointGap !== null && pointGap(firstPointGap, 0)}
             {renderAddPointButton()}
             {withGap(items, item => item.id, sectionLane.gap, item => renderThoughtItem(item))}
-            {sectionLane.empty && !sectionLane.gap && (
+            {sectionLane.empty && !sectionLane.gap && !looseSketchCount && (
               <div className={`p-4 text-center ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText} border-dashed border-2 border-blue-300 dark:border-blue-600`}>
                 {t('structure.noEntries')}
               </div>

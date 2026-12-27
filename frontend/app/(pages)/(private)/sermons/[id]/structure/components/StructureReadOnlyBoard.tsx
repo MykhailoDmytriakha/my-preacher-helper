@@ -7,7 +7,7 @@ import CardContent from "@/components/CardContent";
 import { buildColumnItemIndex } from "@/components/column/columnItemModel";
 import { TRANSLATION_STRUCTURE_UNASSIGNED_THOUGHTS } from "@/components/column/constants";
 import { getPlaceholderColors, getSectionBorderColor, getSectionHeaderBgStyle } from "@/components/column/utils";
-import { NodeSketches } from "@/components/sermon/scratch/PlacedSketches";
+import { NodeSketches, SectionSketches, useLooseSketchCount } from "@/components/sermon/scratch/PlacedSketches";
 import { getCardClassName } from "@/components/SortableItem";
 import { WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { structureBodyPaddingClass, structurePointHeaderPaddingClass, structureSubPointInsetClass } from "@/utils/structureBoardLayout";
@@ -81,6 +81,7 @@ function SectionColumn({ id, title, items, points, headerColor }: {
   const { t } = useTranslation();
   const index = buildColumnItemIndex(items, points);
   const loose = index.unassigned;
+  const looseSketchCount = useLooseSketchCount(id);
   return (
     <section className="flex flex-col" aria-label={title}>
       <div className="mb-2 rounded-t-md p-3" style={getSectionHeaderBgStyle(id, headerColor)}>
@@ -90,6 +91,7 @@ function SectionColumn({ id, title, items, points, headerColor }: {
         className={`min-h-[300px] space-y-6 rounded-b-md border-2 ${structureBodyPaddingClass} shadow-lg ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} ${getSectionBorderColor(id, headerColor)} dark:${UI_COLORS.neutral.darkBorder}`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
+        <SectionSketches section={id} isReadOnly />
         {points.map((point) => (
           <PointCard key={point.id} point={point} items={index.byPoint.get(point.id)?.items ?? []} sectionId={id} headerColor={headerColor} />
         ))}
@@ -101,7 +103,7 @@ function SectionColumn({ id, title, items, points, headerColor }: {
           </div>
         )}
         {loose.map((item) => <ThoughtCard key={item.id} item={item} />)}
-        {items.length === 0 && points.length === 0 && (
+        {items.length === 0 && points.length === 0 && !looseSketchCount && (
           <p className={`p-4 text-center ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText}`}>{t("structure.noEntries")}</p>
         )}
       </div>

@@ -11,7 +11,7 @@ import ThoughtList from "@/components/sermon/ThoughtList";
 import ThoughtsEmptyState from "@/components/sermon/ThoughtsEmptyState";
 import { Chip } from "@/components/ui/Chip";
 import { getSectionLabel } from "@/lib/sections";
-import { sortScratch } from "@/utils/scratchPlacement";
+import { outlineNoteSketches, sortScratch } from "@/utils/scratchPlacement";
 import { useTranslation } from "@locales/useTranslation";
 import { getContrastColor } from "@utils/color";
 import { normalizeStructureTag } from "@utils/tagUtils";
@@ -195,6 +195,8 @@ export default function ClassicThoughtsPanel({
    */
   const hasThoughts = totalThoughts > 0;
   /** Still to sort = still in the pool: a note filed under a part or a point on the board is sorted. */
+  // The board counts the points' old one-line reminders as notes too.
+  const scratchCount = scratchNotes.length + outlineNoteSketches(sermonOutline ?? undefined).length;
   const unsortedScratch = useMemo(() => sortScratch(scratchNotes, sermonOutline ?? undefined).pool, [scratchNotes, sermonOutline]);
 
   return (
@@ -354,7 +356,8 @@ export default function ClassicThoughtsPanel({
             isReadOnly={isReadOnly}
             emptyState={
               <ThoughtsEmptyState
-                scratchNotes={unsortedScratch}
+                scratchCount={scratchCount}
+                placedCount={scratchCount - unsortedScratch.length}
                 onOpenScratch={onOpenScratch}
               />
             }

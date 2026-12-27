@@ -3,8 +3,6 @@ import React from 'react';
 
 import ThoughtsEmptyState from '@/components/sermon/ThoughtsEmptyState';
 
-import type { ScratchNote } from '@/models/models';
-
 /**
  * AN EMPTY STATE DESCRIBES THE WORK, NOT THE FIELD.
  *
@@ -17,43 +15,32 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'ru' } }),
 }));
 
-const anAtom = (id: string, text: string): ScratchNote => ({
-  id,
-  text,
-  createdAt: '2026-09-02T00:00:00.000Z',
-});
-
 describe('nothing anywhere', () => {
   it('invites the first recording instead of reporting an empty list', () => {
-    render(<ThoughtsEmptyState scratchNotes={[]} />);
+    render(<ThoughtsEmptyState scratchCount={0} placedCount={0} />);
 
     expect(screen.getByTestId('thoughts-empty-plain')).toBeInTheDocument();
     expect(screen.getByText('sermon.materialEmpty.plain')).toBeInTheDocument();
   });
 });
 
-describe('notes still to sort', () => {
-  it('says how many there are and leaves their words to the scratch mode', () => {
-    render(<ThoughtsEmptyState scratchNotes={[anAtom('a1', 'записано голосом')]} />);
+describe('a sermon begun with scratch notes', () => {
+  it.each([
+    [4, 0, 'sermon.materialEmpty.atomsBandNoNote4sermon.materialEmpty.sortAtoms'],
+    [6, 4, 'sermon.materialEmpty.atomsPlaced4 / 6sermon.materialEmpty.sortAtoms'],
+    [6, 6, 'sermon.materialEmpty.atomsPlaced6sermon.materialEmpty.openAtoms'],
+  ])('says of %i notes, %i of them placed, what is done and where to go', (scratchCount, placedCount, words) => {
+    render(<ThoughtsEmptyState scratchCount={scratchCount} placedCount={placedCount} onOpenScratch={jest.fn()} />);
 
-    expect(screen.getByTestId('thoughts-empty-atoms')).toHaveTextContent('1');
-    expect(screen.queryByText('записано голосом')).not.toBeInTheDocument();
+    expect(screen.getByTestId('thoughts-empty-atoms')).toHaveTextContent(words);
   });
 
   it('offers the way into the room where they are sorted', () => {
     const onOpenScratch = jest.fn();
-    render(<ThoughtsEmptyState scratchNotes={[anAtom('a1', 'набросок')]} onOpenScratch={onOpenScratch} />);
+    render(<ThoughtsEmptyState scratchCount={1} placedCount={0} onOpenScratch={onOpenScratch} />);
 
     fireEvent.click(screen.getByTestId('thoughts-empty-sort'));
 
     expect(onOpenScratch).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the count out of the sentence, where Russian grammar would break it', () => {
-    render(<ThoughtsEmptyState scratchNotes={[anAtom('a1', 'один'), anAtom('a2', 'два')]} />);
-
-    const band = screen.getByTestId('thoughts-empty-atoms');
-    expect(band).toHaveTextContent('sermon.materialEmpty.atomsBandNoNote');
-    expect(band).toHaveTextContent('2');
   });
 });

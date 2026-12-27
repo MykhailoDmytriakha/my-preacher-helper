@@ -2328,6 +2328,8 @@
       "sortAtoms": "Sort the scratch notes",
       "stillUnsorted": "Scratch notes still unsorted:",
       "atomsBandNoNote": "No thoughts yet. The work started with scratch notes:",
+      "atomsPlaced": "No thoughts yet. Scratch notes placed:",
+      "openAtoms": "Open the scratch notes",
       "scratchOnlyHint": "The scratch notes are written — sort them into the sermon structure."
     }
   },
@@ -2734,6 +2736,7 @@
     "moveSketchTitle": "Where to move the sketch?",
     "moveSketchAfter": "After “{{sketch}}”",
     "moveSketchIntoSubPoint": "Into this sub-point",
+    "moveSketchIntoPart": "Into this part, without a point",
     "moveSketchMoved": "Sketch moved to “{{place}}”",
     "moveSketchUndone": "The sketch is back in place",
     "moveSketchNoWayBack": "The sketch can no longer be put back in its previous place",
@@ -3758,6 +3761,7 @@
       "partWithoutPoint": "{{part}} — without a point",
       "hereNow": "here now",
       "loose": "In the part, without a point",
+      "looseSketches": "Scratch notes without a point",
       "partEmpty": "Empty for now. Collect a point from the pool or drag a scratch note here.",
       "more": "More",
       "less": "Less",

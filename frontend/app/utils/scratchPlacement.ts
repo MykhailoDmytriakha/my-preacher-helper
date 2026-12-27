@@ -23,9 +23,11 @@ export interface ScratchPlace {
 }
 
 type OutlineScratchPlace = ScratchPlace & { section: SectionKey; pointId: string };
+/** A place the structure page shows: a part of the sermon itself, its point or a sub-point. Never the pool. */
+type FiledScratchPlace = ScratchPlace & { section: SectionKey };
 
 export interface OutlineSketchGap {
-  place: OutlineScratchPlace;
+  place: FiledScratchPlace;
   beforeId?: string;
 }
 
@@ -353,11 +355,11 @@ export function sortScratch(
   return { pool, sections };
 }
 
-function sketchGapAfter(place: OutlineScratchPlace, notes: readonly ScratchNote[], index: number): OutlineSketchGap {
+function sketchGapAfter(place: FiledScratchPlace, notes: readonly ScratchNote[], index: number): OutlineSketchGap {
   return { place, beforeId: notes[index + 1]?.id };
 }
 
-function sketchGaps(place: OutlineScratchPlace, notes: readonly ScratchNote[], sketchId: string): OutlineSketchChoice[] {
+function sketchGaps(place: FiledScratchPlace, notes: readonly ScratchNote[], sketchId: string): OutlineSketchChoice[] {
   const index = notes.findIndex(note => note.id === sketchId);
   const opening = index === -1 ? undefined : sketchGapAfter(place, notes, index);
   const remaining = notes.filter(note => note.id !== sketchId);
@@ -372,6 +374,7 @@ export function outlineSketchMovePlaces(notes: readonly ScratchNote[], outline: 
   const { sections } = sortScratch(notes, outline);
   return SECTION_KEYS.map(section => ({
     section,
+    gaps: sketchGaps({ section, pointId: null, subPointId: null }, sections[section].loose, sketchId),
     points: sections[section].points.map(({ id: pointId, notes: onPoint, subPoints }) => ({
       id: pointId,
       gaps: sketchGaps({ section, pointId, subPointId: null }, onPoint, sketchId),
@@ -391,11 +394,11 @@ export function resolveOutlineSketchMove(notes: readonly ScratchNote[], outline:
 
   const { subPointId, pointId } = chosen.place;
   // Follow the named node if it changed section or parent while the window was open.
-  const place = placeOfNode(outline, subPointId ? { kind: 'subpoint', id: subPointId } : { kind: 'point', id: pointId });
+  const place = !pointId ? chosen.place : placeOfNode(outline, subPointId ? { kind: 'subpoint', id: subPointId } : { kind: 'point', id: pointId });
   if (!place) return;
   const index = indexOutline(outline);
   const from = resolve(sketch, index);
-  if (!from.section || !from.pointId) return; // The structure board has no source gap outside its nodes.
+  if (!from.section) return; // The structure board does not show the pool.
   const { beforeId } = chosen;
   if (beforeId !== undefined) {
     const neighbour = shown.find(note => note.id === beforeId);
@@ -403,7 +406,7 @@ export function resolveOutlineSketchMove(notes: readonly ScratchNote[], outline:
   }
 
   const source = shown.filter(note => sameScratchPlace(resolve(note, index), from));
-  const opening = sketchGapAfter({ ...from, section: from.section, pointId: from.pointId }, source, source.indexOf(sketch));
+  const opening = sketchGapAfter({ ...from, section: from.section }, source, source.indexOf(sketch));
   if (sameScratchPlace(from, place) && opening.beforeId === beforeId) return;
   const reminder = outlineNoteTargetOf(sketchId);
   // Undo uses the ordinary note id the writer gives a moved reminder, as on the scratch board.
@@ -462,6 +465,12 @@ export function scratchByOutlineNode(notes: readonly ScratchNote[], outline: Ser
     subPoints.forEach(({ id: subId, notes: onSub }) => { if (onSub.length) byNode.set(subId, onSub); });
   }));
   return byNode;
+}
+
+/** The notes filed in a part of the sermon without a point: a place of their own beside the points, never dropped silently. */
+export function scratchWithoutPoint(notes: readonly ScratchNote[], outline: SermonOutline | undefined): Record<SectionKey, ScratchNote[]> {
+  const { sections } = sortScratch(notes, outline, false);
+  return { introduction: sections.introduction.loose, main: sections.main.loose, conclusion: sections.conclusion.loose };
 }
 
 export function outlineOrEmpty(outline: SermonOutline | undefined): SermonOutline {

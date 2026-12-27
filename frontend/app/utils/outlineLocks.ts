@@ -45,9 +45,9 @@ export function canNestOutlinePoint(pointId: string, parentId: string, locked: R
   return outlinePointsAreUnlocked(pointId, parentId, locked);
 }
 
-/** Sketches and sub-point sketches may only leave and enter unlocked points. */
-export function canMoveOutlineSketch(fromPointId: string, toPointId: string, locked: ReadonlySet<string>): boolean {
-  return outlinePointsAreUnlocked(fromPointId, toPointId, locked);
+/** Sketches and sub-point sketches may only leave and enter unlocked points; a part itself (no point) has no lock. */
+export function canMoveOutlineSketch(fromPointId: string | null, toPointId: string | null, locked: ReadonlySet<string>): boolean {
+  return ![fromPointId, toPointId].some(id => id !== null && locked.has(id));
 }
 
 /** Taking a sub-point out of its parent would take a locked point apart. */

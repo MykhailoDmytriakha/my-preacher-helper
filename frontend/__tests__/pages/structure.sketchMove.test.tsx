@@ -427,6 +427,56 @@ function liftMoving() {
   moveTo(175);
 }
 
+describe('sketches of a part without a point', () => {
+  const loose = (id: string, section: ScratchNote['section']): ScratchNote => ({ id, text: `Words of ${id}`, createdAt: '2026-12-26', section });
+  const part = (section: string) => within(screen.getByTestId(`section-sketches-${section}`));
+
+  it.each(['', 'sections=introduction'])('shows them above the points, and says nothing where there are none (%s)', query => {
+    mockQuery = new URLSearchParams(query);
+    mockEngineDocument = { ...mockEngineDocument, scratch: [...noteRows, loose('early', 'introduction'), { ...loose('waiting', undefined) }] };
+    render(<StructurePage />);
+    expect(part('introduction').getByText('Words of early')).toBeInTheDocument();
+    expect(part('introduction').queryByText('Move these words')).not.toBeInTheDocument();
+    expect(screen.queryByText('Words of waiting')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('section-sketches-conclusion')).not.toBeInTheDocument();
+  });
+
+  it('shows them in a part that has no points at all, and on the read-only board', () => {
+    mockEngineDocument = { ...mockEngineDocument, scratch: [loose('early', 'main')] };
+    const page = render(<StructurePage />);
+    expect(part('main').getByText('Words of early')).toBeInTheDocument();
+    page.unmount();
+    mockReadOnly = true;
+    render(<StructurePage />);
+    expect(part('main').getByText('Words of early')).toBeInTheDocument();
+    expect(part('main').queryByRole('button', { name: 'structure.movePoint' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'structure.mainPart' })).queryByText('structure.noEntries')).not.toBeInTheDocument();
+  });
+
+  it('moves one to another part of a sermon that has no plan at all', async () => {
+    mockEngineDocument = { ...mockEngineDocument, outline: undefined, scratch: [loose('early', 'introduction')] };
+    render(<StructurePage />);
+    openMove('early');
+    const [, , conclusion] = dialog().getAllByRole('group');
+    fireEvent.click(within(conclusion).getByRole('button'));
+    await waitFor(() => expect(mockPlaceScratchNotes).toHaveBeenCalledTimes(1));
+    expect(mockPlaceScratchNotes.mock.calls[0].slice(0, 3)).toEqual([['early'], { section: 'conclusion', pointId: null, subPointId: null }, undefined]);
+  });
+
+  it('moves one under a point by the command, and Undo returns it to its part', async () => {
+    const early = loose('early', 'introduction');
+    mockEngineDocument = { ...mockEngineDocument, scratch: [...noteRows, early] };
+    const page = render(<StructurePage />);
+    openMove('early');
+    fireEvent.click(destinationButton());
+    await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
+    expect(mockPlaceScratchNotes.mock.calls[0].slice(0, 3)).toEqual([['early'], destination, 'target-next']);
+    draw(page, { scratch: placeScratchNotes([...noteRows, early], ['early'], destination, 'target-next') });
+    undo();
+    expect(mockPlaceScratchNotes.mock.calls[1].slice(0, 3)).toEqual([['early'], { section: 'introduction', pointId: null, subPointId: null }, undefined]);
+  });
+});
+
 describe('sketches carried by hand', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => {
