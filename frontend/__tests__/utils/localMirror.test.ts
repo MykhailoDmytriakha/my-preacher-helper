@@ -503,3 +503,173 @@ describe('what the last reader found', () => {
     }
   });
 });
+
+// Codex review, 2026-12-27: the mark spoke only for a record that is missing, and the older draft in its place passed for the true one.
+describe('a storage with no room for a record it had', () => {
+  const words = 'the newest words of a sermon draft, longer than the room there is';
+  /** Refuses what does not fit, as a browser does; `room` — for the value of one record. */
+  const withRoom = async (room: { is: number }, work: (copy: ReturnType<typeof database>) => Promise<void>) => {
+    const copy = database();
+    await open(copy);
+    localStorage.setItem('draft', 'old words');
+    localStorage.setItem('note', 'as it was');
+    await leave();
+    const old = snapshot();
+    await open(copy);
+    localStorage.setItem('draft', words);
+    await leave();
+    rollBack(old);
+    Storage.prototype.setItem = function setItem(this: Storage, key: string, value: string) {
+      if (value.length > room.is) throw new DOMException('full', 'QuotaExceededError');
+      native.set.call(this, key, value);
+    };
+    try {
+      await work(copy);
+    } finally {
+      mirror?.uninstall();
+      mirror = null;
+      Storage.prototype.setItem = native.set;
+    }
+  };
+  const otherWindowSigns = () => {
+    native.set.call(localStorage, 'side', 'left');
+    native.set.call(localStorage, 'device:written', String(Date.now() + 5000));
+  };
+
+  it('does not take the older one in its place for the true one after another window has signed', async () => {
+    const room = { is: 30 };
+    await withRoom(room, async (copy) => {
+      await open(copy);
+      expect(localStorage.getItem('draft')).toBe(words);
+      expect(native.get.call(localStorage, 'draft')).toBeNull();
+      expect(native.get.call(localStorage, 'device:short')).toBe('1');
+      await leave();
+      otherWindowSigns();
+      room.is = Infinity;
+      await open(copy);
+      expect(native.get.call(localStorage, 'draft')).toBe(words);
+      expect(copy.held.get('draft')?.text).toBe(words);
+      expect(localStorage.getItem('side')).toBe('left');
+      expect(native.get.call(localStorage, 'device:short')).toBeNull();
+    });
+  });
+
+  it('while the mark stands, an edit made in the storage and not copied yet is not undone', async () => {
+    const room = { is: 30 };
+    await withRoom(room, async (copy) => {
+      await open(copy);
+      await leave();
+      // Another window writes and is killed before its copy.
+      native.set.call(localStorage, 'note', 'as it is');
+      room.is = Infinity;
+      await open(copy);
+      expect(localStorage.getItem('note')).toBe('as it is');
+      expect(localStorage.getItem('draft')).toBe(words);
+    });
+  });
+
+  it('with room for nothing the number gives its place to the mark', async () => {
+    const copy = database();
+    await open(copy);
+    localStorage.setItem('draft', 'old words');
+    await leave();
+    const old = snapshot();
+    await open(copy);
+    localStorage.setItem('draft', words);
+    await leave();
+    rollBack(old);
+    // The whole storage has this many characters.
+    let all = Object.entries(old).reduce((sum, [key, value]) => sum + key.length + value.length, 0);
+    Storage.prototype.setItem = function setItem(this: Storage, key: string, value: string) {
+      // Asked past the page, which now reads its own copy.
+      const held = ['draft', 'note', 'side', 'device:written', 'device:short'].filter((name) => name !== key)
+        .reduce((sum, name) => { const text = native.get.call(localStorage, name); return text === null ? sum : sum + name.length + text.length; }, 0);
+      if (this === localStorage && held + key.length + value.length > all) throw new DOMException('full', 'QuotaExceededError');
+      native.set.call(this, key, value);
+    };
+    try {
+      native.remove.call(localStorage, 'draft');
+      all -= 'draft'.length + 'old words'.length;
+      await open(copy);
+      expect(localStorage.getItem('draft')).toBe(words);
+      expect(native.get.call(localStorage, 'device:short')).toBe('1');
+      // It goes to the copy at once: another window opened now would go by it.
+      all += 'note'.length;
+      localStorage.setItem('note', '');
+      expect(copy.held.get('note')?.text).toBe('');
+      await leave();
+      expect(copy.held.get('draft')?.text).toBe(words);
+      Storage.prototype.setItem = native.set;
+      otherWindowSigns();
+      await open(copy);
+      expect(native.get.call(localStorage, 'draft')).toBe(words);
+      expect(copy.held.get('draft')?.text).toBe(words);
+    } finally {
+      mirror?.uninstall();
+      mirror = null;
+      Storage.prototype.setItem = native.set;
+    }
+  });
+
+  it('what the person writes over it, or removes, meanwhile stands', async () => {
+    let room = { is: 30 };
+    await withRoom(room, async (copy) => {
+      await open(copy);
+      localStorage.setItem('draft', 'written anew');
+      await leave();
+      room.is = Infinity;
+      await open(copy);
+      expect(localStorage.getItem('draft')).toBe('written anew');
+      expect(copy.held.get('draft')?.text).toBe('written anew');
+    });
+    await withRoom(room = { is: 30 }, async (copy) => {
+      await open(copy);
+      await leave();
+      // A window that opened later reads the storage, where the record is missing, and discards it all the same.
+      room.is = 30;
+      await open(copy);
+      localStorage.removeItem('draft');
+      await leave();
+      room.is = Infinity;
+      await open(copy);
+      expect(localStorage.getItem('draft')).toBeNull();
+    });
+  });
+});
+
+// The Bible beside a page is a second window of the app. Safari took back what one of them had written; the other, which had not noticed,
+// signed the storage with a later number, and the record passed for one the person had removed (178 of 12 000 random stories, 2026-12-27).
+it('remembers what another window wrote: taken back by Safari, it is not signed away by this one', async () => {
+  let hear: (event: { data: unknown }) => void = () => undefined;
+  class Channel {
+    postMessage() { /* The other window is this test. */ }
+    addEventListener(_type: string, listener: typeof hear) { hear = listener; }
+    close() { /* Nothing is held. */ }
+  }
+  Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: Channel });
+  try {
+    const copy = database();
+    await open(copy);
+    localStorage.setItem('side', 'left');
+    await mirror?.flush();
+    const before = snapshot();
+    // The other window writes, signs, copies and says so.
+    const at = Date.now() + 1000;
+    native.set.call(localStorage, 'draft', 'words');
+    native.set.call(localStorage, 'device:written', String(at));
+    copy.held.set('draft', { text: 'words', at });
+    hear({ data: { key: 'draft', record: { text: 'words', at }, refusing: false, signed: at } });
+    // Past the page, as Safari does it.
+    native.remove.call(localStorage, 'draft');
+    Object.entries(before).forEach(([key, value]) => native.set.call(localStorage, key, value));
+    localStorage.setItem('side', 'right');
+    expect(localStorage.getItem('draft')).toBe('words');
+    await leave();
+    await open(copy);
+    expect(localStorage.getItem('draft')).toBe('words');
+    expect(copy.held.get('draft')?.text).toBe('words');
+    expect(localStorage.getItem('side')).toBe('right');
+  } finally {
+    Reflect.deleteProperty(globalThis, 'BroadcastChannel');
+  }
+});

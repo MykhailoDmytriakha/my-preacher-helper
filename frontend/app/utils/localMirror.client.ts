@@ -22,7 +22,10 @@ import { DEVICE_RECORDS, watchedStore } from '@/utils/deviceStorage';
  * Until the database has answered no number is written, and the person's pages are not drawn (`ProtectedRoute`), for `WAIT_MS` at most.
  */
 const NUMBER_KEY = 'device:written';
-/** Stands while the storage has no room for a record it should have: another window's number does not speak for that record. */
+/**
+ * Stands while the storage has no room for a record it should have: another window's number does not speak for what is missing there.
+ * An older one is not left in its place: signed over, it would pass for the true one, and go to the copy as such.
+ */
 const SHORT_KEY = 'device:short';
 const WAIT_MS = 1500;
 const COPY_AFTER_MS = 150;
@@ -92,7 +95,8 @@ export function databaseCopy(): MirrorCopy {
   };
 }
 
-type Said = { key: string; record: MirrorRecord; refusing: boolean };
+/** `signed` — the last number the window saying it has put into the storage. */
+type Said = { key: string; record: MirrorRecord; refusing: boolean; signed: number };
 
 export interface LocalMirror {
   settled: Promise<MirrorFound>;
@@ -149,17 +153,30 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     else kept.set(key, text);
   };
   const tell = (key: string, text: string | null) => window.dispatchEvent(new StorageEvent('storage', { key, newValue: text, storageArea: storage }));
+  const placed = (key: string, text: string) => {
+    try {
+      native.set.call(storage, key, text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   /** Gives the storage every record as it should be: signed after it, a storage that holds again is whole. */
   const restore = () => {
-    try {
-      keysHeld().filter((key) => ours(key) && !kept.has(key)).forEach((key) => native.remove.call(storage, key));
-      kept.forEach((text, key) => { if (get(key) !== text) native.set.call(storage, key, text); });
-      if (get(SHORT_KEY) !== null) native.remove.call(storage, SHORT_KEY);
-      unplaced = false;
-    } catch {
-      unplaced = true;
-      try { native.set.call(storage, SHORT_KEY, '1'); } catch { /* Not even room to say so. */ }
+    keysHeld().filter((key) => ours(key) && !kept.has(key)).forEach((key) => native.remove.call(storage, key));
+    let lacking = [...kept].filter(([key, text]) => get(key) !== text && !placed(key, text));
+    if (lacking.length) {
+      lacking.forEach(([key]) => native.remove.call(storage, key));
+      // The mark before the records: what fits after it is the storage's luck. The number makes room for it, and is signed again when all is placed.
+      if (!placed(SHORT_KEY, '1')) {
+        native.remove.call(storage, NUMBER_KEY);
+        signed = 0;
+        placed(SHORT_KEY, '1');
+      }
+      lacking = lacking.filter(([key, text]) => !placed(key, text));
     }
+    unplaced = lacking.length > 0;
+    if (!unplaced && get(SHORT_KEY) !== null) native.remove.call(storage, SHORT_KEY);
   };
   const check = () => {
     if (known && !refusing && numberNow() < signed) {
@@ -234,9 +251,10 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     waiting.set(key, record);
     sign();
     // For the app's other windows: they cannot see it in a storage that loses it.
-    channel?.postMessage({ key, record, refusing } satisfies Said);
-    // A removal goes at once: lost on the way, it would bring back what was sent or finished.
-    if (text === null) void flush();
+    channel?.postMessage({ key, record, refusing, signed } satisfies Said);
+    // A removal goes at once: lost on the way, it would bring back what was sent or finished. And so does all while the storage has no
+    // room: it may stand unsigned, and a window opened now would take the copy's word.
+    if (text === null || unplaced) void flush();
     else timer ??= setTimeout(() => { void flush(); }, COPY_AFTER_MS);
   };
 
@@ -262,8 +280,8 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
       return;
     }
     const key = String(args[0]);
-    // It may be gone from here and still be in the copy: taken back by the storage, or before the database has answered.
-    const held = ours(key) && (!known || kept.has(key) || native.get.call(this, key) !== null);
+    // It may be gone from here and still be in the copy: taken back by the storage, without room in it, or before the database has answered.
+    const held = ours(key) && (!known || kept.has(key) || native.get.call(this, key) !== null || get(SHORT_KEY) !== null);
     native.remove.call(this, key);
     if (held) changed(key, null);
   };
@@ -352,14 +370,15 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
       early.push(data);
       return;
     }
-    // Two windows of a storage that holds hear each other through it.
-    if (!refusing && !data.refusing) return;
-    refusing = true;
+    if (data.refusing) refusing = true;
+    // Two windows of a storage that holds see each other's records in it. But this one remembers what the other wrote and signed: taken
+    // back by Safari, it would be missed by nobody here, and this window's next number would sign the storage without it.
+    else if (!refusing) signed = Math.max(signed, data.signed);
     if ((written.get(data.key) ?? -1) >= data.record.at) return;
     written.set(data.key, data.record.at);
     keep(data.key, data.record.text);
     last = Math.max(last, data.record.at);
-    tell(data.key, data.record.text);
+    if (refusing) tell(data.key, data.record.text);
   };
   const onMessage = (event: MessageEvent<Said>) => hear(event.data);
   window.addEventListener('storage', onStorage);
