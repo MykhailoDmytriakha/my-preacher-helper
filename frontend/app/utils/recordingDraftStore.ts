@@ -8,7 +8,7 @@ import { recordingMatchesDestination } from '@/utils/recordingDraftScope';
 import { updateStoredValue } from '@/utils/storageUpdate';
 
 /** One durable raw-source store; entries are bound to the account and original destination. */
-export type RecordingDraftContext = 'study' | 'thought' | 'sermon' | 'prayer' | 'outline' | 'scratch';
+export type RecordingDraftContext = 'study' | 'thought' | 'sermon' | 'prayer' | 'outline' | 'scratch' | 'plan-edit';
 
 export interface RecordingDraft {
   id: string;

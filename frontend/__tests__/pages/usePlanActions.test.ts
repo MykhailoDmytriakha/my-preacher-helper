@@ -202,7 +202,7 @@ describe("usePlanActions", () => {
       t, setGeneratingIds, onGenerated, onSaved: jest.fn(),
     }));
     const original = open();
-    let request!: Promise<void>;
+    let request!: Promise<unknown>;
     act(() => { request = original.result.current.generateSermonPointContent("p1"); });
     original.unmount();
     await act(async () => { finish({ content: "Words generated after departure" }); await request; });
@@ -307,7 +307,7 @@ describe("usePlanActions", () => {
       t, setGeneratingIds, onGenerated, onSaved: jest.fn(),
     }));
     const original = open(outlineLookup);
-    let request!: Promise<void>;
+    let request!: Promise<unknown>;
     act(() => { request = original.result.current.generateSermonPointContent("p1"); });
     original.unmount();
 
@@ -382,7 +382,7 @@ describe("usePlanActions", () => {
       cellAuthoringVersion: (id: string) => id === "p1" ? authoringVersion : 0,
       t, setGeneratingIds, onGenerated, onSaved,
     }), { wrapper, initialProps: initial });
-    let request!: Promise<void>;
+    let request!: Promise<unknown>;
     act(() => { request = result.current.generateSermonPointContent("p1"); });
     rerender({ currentSermon: change === "other sermon" ? { ...sermon, id: "different" } : sermon,
       generatedContent: { p1: change === "edit" ? "New manual words" : "", p2: change === "other point" ? "Other edited" : "Other" },
@@ -410,7 +410,7 @@ describe("usePlanActions", () => {
       sermon: currentSermon, planVolume: ALL_SHORT, outlineLookup, generatedContent: {},
       t, setGeneratingIds, onGenerated, onSaved,
     }), { wrapper, initialProps: sermon });
-    let first!: Promise<void>, second!: Promise<void>;
+    let first!: Promise<unknown>, second!: Promise<unknown>;
     act(() => { first = result.current.generateSermonPointContent("p1"); });
     rerender({ ...sermon, id: "different" });
     expect(getState()).toEqual({});
@@ -456,8 +456,8 @@ describe("usePlanActions", () => {
       })
     );
 
-    let firstGenerate!: Promise<void>;
-    let secondGenerate!: Promise<void>;
+    let firstGenerate!: Promise<unknown>;
+    let secondGenerate!: Promise<unknown>;
     await act(async () => {
       firstGenerate = result.current.generateSermonPointContent("p1");
       secondGenerate = result.current.generateSermonPointContent("p2");

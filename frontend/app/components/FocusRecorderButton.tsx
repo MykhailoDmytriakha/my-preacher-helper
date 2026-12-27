@@ -27,6 +27,8 @@ interface FocusRecorderButtonProps {
   disabled?: boolean;
   title?: string;
   size?: 'normal' | 'small'; // Size variant for different contexts
+  /** The window is about speaking: the microphone at rest is green, as «New recording» is. */
+  inviting?: boolean;
   onRetry?: () => void;
   /** Kept as words and said here, in the language on screen when drawn. */
   transcriptionError?: FailureWords | null;
@@ -81,6 +83,8 @@ const MAIN_BUTTON_STATE_STYLES: Record<ButtonState, string> = {
   initializing: 'bg-amber-700 focus:ring-yellow-400',
   processing: 'bg-blue-600 focus:ring-blue-400',
 };
+
+const INVITING_STYLE = 'bg-green-700 hover:bg-green-800 focus:ring-green-400';
 
 const MAIN_BUTTON_LABEL_KEYS: Record<ButtonState, string> = {
   idle: AUDIO_NEW_RECORDING,
@@ -327,6 +331,7 @@ export const FocusRecorderButton = ({
   disabled = false,
   title,
   size = 'normal',
+  inviting = false,
   onRetry,
   transcriptionError,
   transcriptionLimitReached = false,
@@ -763,7 +768,7 @@ export const FocusRecorderButton = ({
         onMouseDown={handleControlMouseDown}
         onClick={handleMainButtonClick}
         disabled={isButtonDisabled}
-        className={`relative ${sizeConfig.buttonSize} rounded-full transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${MAIN_BUTTON_STATE_STYLES[buttonState]
+        className={`relative ${sizeConfig.buttonSize} rounded-full transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${inviting && buttonState === 'idle' ? INVITING_STYLE : MAIN_BUTTON_STATE_STYLES[buttonState]
           }`}
         aria-label={mainButtonLabel}
         title={title ?? mainButtonLabel}

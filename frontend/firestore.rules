@@ -53,7 +53,7 @@ service cloud.firestore {
     // Deploy order: these rules FIRST, then the server's DATA_ENGINE_CLOSED_COLLECTIONS. Roll back
     // in reverse: reopen the server (mixed mode, sweeps) first, then empty this list.
     function closedToBrowserWrites(name) {
-      return name in ['councils', 'groups', 'series', 'sermons', 'tags', 'prayerRequests', 'serviceOrders', 'studyNotes', 'studyMaterials', 'planTemplates', 'bibleMarks', 'studyNoteShareLinks', 'users', 'occasionPlaces', 'occasionWords', 'occasionTopics', 'hardQuestionThemes', 'hardQuestions', 'bibleOwnWords', 'bibleThoughts'];
+      return name in ['councils', 'groups', 'series', 'sermons', 'tags', 'prayerRequests', 'serviceOrders', 'studyNotes', 'studyMaterials', 'planTemplates', 'bibleMarks', 'studyNoteShareLinks', 'users', 'occasionPlaces', 'occasionWords', 'occasionTopics', 'hardQuestionThemes', 'hardQuestions', 'bibleOwnWords', 'bibleThoughts', 'planEdits'];
     }
 
     // ---- Revision protocol (PREPARED, NOT ARMED — see the checklist) ----

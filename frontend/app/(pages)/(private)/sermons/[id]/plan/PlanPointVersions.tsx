@@ -19,9 +19,12 @@ const TURN_BUTTON = 'inline-flex h-8 w-8 shrink-0 items-center justify-center ro
  * во времени»). The count itself shows the difference from the text that stands. Beside it the point has one button more,
  * its Save: it saves the version on the screen.
  */
-export function PlanVersionTurn({ pointId, versions, actions }: { pointId: string; versions: ShownVersions; actions: PlanVersionActions }) {
+export function PlanVersionTurn({ pointId, versions, actions, ...said }: { pointId: string; versions: ShownVersions; actions: PlanVersionActions;
+  /** False where the difference is shown another way. */
+  comparable?: boolean }) {
   const { t } = useTranslation();
-  const { list, at, compared, comparable, settling } = versions;
+  const { list, at, compared, settling } = versions;
+  const comparable = versions.comparable && said.comparable !== false;
   if (list.length < 2) return null;
   const count = t('plan.versions.count', { at: at + 1, all: list.length });
   return <span role="group" aria-label={t('plan.versions.label')} className="inline-flex shrink-0 items-center rounded-md ring-1 ring-gray-300 dark:ring-gray-600">

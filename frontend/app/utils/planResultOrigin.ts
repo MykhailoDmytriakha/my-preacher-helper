@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { NotePlanResultSchema } from './notePlan';
+import { planEditRound } from './planEdits';
 
 export const PLAN_RESULT_OPENING_HEADER = 'x-plan-result-opening';
 export const planResultMode = z.enum(['thoughts', 'note']);
@@ -14,6 +15,8 @@ export const planResultOrigin = z.object({
   style: z.enum(['memory', 'narrative', 'exegetical']),
   openingKey: planResultKey,
   contextKey: planResultKey,
+  /** The answer is a round of his edits: what he said travels with it until the round is kept. */
+  edit: planEditRound.optional(),
 });
 
 /** What the answer says under each sub-point (`PlanPointGroup`, `utils/planPointMarkdown.ts`). */

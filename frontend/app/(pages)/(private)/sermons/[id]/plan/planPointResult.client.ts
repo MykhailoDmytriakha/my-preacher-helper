@@ -3,10 +3,13 @@ import { readDraftAddress } from '@/utils/draftAddress';
 import { clearDraftIfMatches, draftKey, findDraftCopies, readDraft, saveDraft } from '@/utils/durableDraft';
 
 import type { PlanStyle } from '@/api/clients/planTypes';
+import type { PlanEditRequest } from '@/utils/planEdits';
 import type { PlanPointAnswer } from '@/utils/planPointMarkdown';
 import type { PlanResultOrigin } from '@/utils/planResultOrigin';
 
-type Attempt = { id: string; style: PlanStyle; /** By the clock of this device. */ askedAtMs?: number; openingKey?: string; contextKey?: string; inboxOrigin?: PlanResultOrigin };
+type Attempt = { id: string; style: PlanStyle; /** By the clock of this device. */ askedAtMs?: number; openingKey?: string; contextKey?: string; inboxOrigin?: PlanResultOrigin;
+  /** The request is a round of his edits: whole, so it can be sent again after a reload. */
+  edit?: PlanEditRequest };
 export type PlanPointResult = Attempt & (
   { kind: 'pending'; receiptMissing?: boolean }
   | { kind: 'ready' } & PlanPointAnswer
@@ -72,9 +75,9 @@ export function retainPlanPointResult(key: string, value: PlanPointResult, prior
 }
 
 /** A new request of the person takes the place of an answer or a failure of the one before; one still running is not asked twice. */
-export function beginPlanPointResult(key: string, style: PlanStyle): PlanPointResult | undefined {
+export function beginPlanPointResult(key: string, style: PlanStyle, edit?: PlanEditRequest): PlanPointResult | undefined {
   if (readPlanPointResult(key)?.kind === 'pending') return undefined;
-  const result: PlanPointResult = { id: newClientId(), style, askedAtMs: Date.now(), kind: 'pending' };
+  const result: PlanPointResult = { id: newClientId(), style, askedAtMs: Date.now(), kind: 'pending', ...(edit && { edit }) };
   // A closed tab cannot recover a paid request whose identity never reached storage.
   if (!saveDraft(key, result)) {
     // The request was never sent, so a later storage retry must not restore its pending card.

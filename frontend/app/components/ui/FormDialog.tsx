@@ -86,7 +86,8 @@ function revealSheetFocus({ currentTarget, target }: FocusEvent<HTMLDivElement>)
   }
 }
 
-function useSheetViewport(active: boolean, body: RefObject<HTMLDivElement | null>) {
+/** The part of the screen the keyboard leaves free, for a window that fills it; `body` holds the field to keep in sight. */
+export function useSheetViewport(active: boolean, body: RefObject<HTMLDivElement | null>) {
   const [visible, setVisible] = useState<{ top: number; height: number } | null>(null);
 
   useLayoutEffect(() => {

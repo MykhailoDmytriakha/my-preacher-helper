@@ -81,12 +81,28 @@ export function assemblePlanPoint(answer: PlanPointParts, writer: PlanPointWrite
     .map((step) => ({ subPoint: step.subPoint, blocks: [...(step.name ? [`**${oneLine(step.name)}**`] : []), ...step.parts.flatMap((part) => partBlocks(part, writer.label))] }));
   const cell = (index: number) => [...opening(index), ...numbered(steps.filter((step) => step.subPoint === index))].join('\n\n');
   if (!subPoints.length) return { content: cell(0) };
-  const own = cell(POINT_ITSELF);
+  const { all, page, own } = pointPage(cell(POINT_ITSELF), subPoints, cell);
+  return { content: page, ...(own && { own }), groups: all.filter(({ text }) => text) };
+}
+
+/** The cells of a point with sub-points as one page, and group by group. */
+function pointPage(own: string, subPoints: readonly SubPoint[], cell: (index: number) => string): { page: string; own: string; all: PlanPointGroup[] } {
   const all = subPoints.map(({ id, text }, index): PlanPointGroup => ({ subPointId: id, title: text.replace(/\s+/g, ' ').trim(), text: cell(index) }));
   // A tab opened before this version reads the page by its headings: an empty sub-point holds its place before the next
   // one of the same title, or the words of that one would go over what he wrote in it.
   const onPage = all.filter(({ text, title }, index) => text || all.slice(index + 1).some((later) => later.text && later.title === title));
-  return { content: [own, ...onPage.map(groupPage)].filter(Boolean).join('\n\n'), ...(own && { own }), groups: all.filter(({ text }) => text) };
+  return { page: [own, ...onPage.map(groupPage)].filter(Boolean).join('\n\n'), own, all };
+}
+
+/**
+ * The plan of a point after a round of edits (`utils/planLineEdits.ts`), cell by cell: its own, then its sub-points in
+ * their order. A sub-point he has emptied stays among the groups with no words, so its cell is emptied too.
+ */
+export function editedPlanPoint([own, ...rest]: readonly string[], subPoints: SubPoint[] | undefined): PlanPointAnswer {
+  const ordered = sortSubPointsByPosition(subPoints);
+  if (!ordered.length) return { content: own };
+  const { page, all } = pointPage(own, ordered, (index) => rest[index] ?? '');
+  return { content: page, ...(own && { own }), groups: all };
 }
 
 /** A group as it stands on a page: the cell of the sub-point shows the title itself. */

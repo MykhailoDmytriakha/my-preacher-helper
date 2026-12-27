@@ -3407,7 +3407,32 @@
     "orphanedBody": "These words no longer have a point in the structure. Copy any text you want to keep.",
     "orphanedCopy": "Copy",
     "orphanedDiscard": "Let it go",
-    "orphanedBlocksLeaving": "First decide about the text of removed points shown above: copy it or let it go."
+    "orphanedBlocksLeaving": "First decide about the text of removed points shown above: copy it or let it go.",
+    "edits": {
+      "menu": "More ways",
+      "open": "Change with a note",
+      "openHint": "Say what to take out, add or change",
+      "title": "What to change in the plan?",
+      "placeholder": "What to take out, add or change?",
+      "send": "Send",
+      "done": "Done",
+      "history": "Your edits",
+      "thisPlan": "this plan",
+      "toPlan": "to this plan",
+      "before": "The plan before the edits",
+      "left": "This edit is not in the plan on the screen",
+      "working": "Changing the plan by your edits",
+      "changes": "Changes",
+      "goes": "went",
+      "comes": "came",
+      "fold": "Fold",
+      "unfold": "Show",
+      "empty": "No words were heard. Try again.",
+      "dictationError": "The recording could not be transcribed.",
+      "notKept": "The edit could not be kept in the list. The plan itself is in place.",
+      "notSent": "The plan was not changed. Your edit is still in the field, send it again.",
+      "same": "The plan did not change. Say the edit another way."
+    }
   },
   "calendar": {
     "title": "Preaching Calendar",

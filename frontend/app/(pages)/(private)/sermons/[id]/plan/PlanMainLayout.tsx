@@ -1,9 +1,10 @@
 import { Key, Lightbulb, List, Save } from "lucide-react";
-import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { SwitchViewIcon } from "@/components/Icons";
 import KeyFragmentsModal from "@/components/plan/KeyFragmentsModal";
-import PlanGenerationButton from "@/components/plan/PlanGenerationButton";
+import { PlanComparison, PlanComparisonLegend } from "@/components/plan/PlanComparison";
+import PlanGenerateControl from "@/components/plan/PlanGenerateControl";
 import PlanMarkdown from "@/components/plan/PlanMarkdown";
 import { PlanPartColors } from "@/components/plan/PlanPartNames";
 import PlanVolumeSelector from "@/components/plan/PlanVolumeSelector";
@@ -11,6 +12,7 @@ import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Plan, Sermon, SermonPoint, Thought } from "@/models/models";
+import { editsBehind, editsOfPoint } from "@/utils/planEdits";
 import { markdownPreviewText } from '@/utils/markdownPlainText';
 import { BOARD_EDGE, INNER_FRAME_SIDE, LEVEL_INDENT, OUTER_FRAME_SIDE, WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { formatLegacyPlanHeadings } from "@/utils/planHierarchy";
@@ -31,7 +33,10 @@ import { PlanCellEditToggle } from "./PlanCellEditToggle";
 import PlanMarkdownGlobalStyles from "./PlanMarkdownGlobalStyles";
 import PlanMissingParts from "./PlanMissingParts";
 import { planNodesForPoint, pointHasContent } from "./planNodes";
+import PlanEditsWindow from "./PlanEditsWindow";
 import { PlanPointRequest, PlanVersionCell, PlanVersionNotes, PlanVersionTurn, versionSaveLabel } from "./PlanPointVersions";
+
+import { roundOnScreen, showsCells } from "./usePlanEdits";
 
 import type { PlanPointResult } from "./planPointResult.client";
 import type {
@@ -39,7 +44,9 @@ import type {
   SectionColors,
   SermonSectionKey,
 } from "./types";
+import type { PlanEditPlace } from "./usePlanEdits";
 import type { PlanVersionActions, ShownVersions } from "./usePlanPointVersions";
+import type { PlanEdit } from "@/utils/planEdits";
 import type { WriteSubmission } from '@/utils/recoverableWrite';
 
 const Card = React.forwardRef<HTMLDivElement, { className?: string; children: React.ReactNode }>(
@@ -120,9 +127,24 @@ export type PlanPointTexts = {
   /** Measures the pair of cards of the point anew, shorter ones too. */
   refit: (pointId: string) => void;
 };
+/** The rounds of his edits (`usePlanEdits`) and the window where he says them. */
+export type PlanPointEdits = {
+  openId: string | null;
+  open: (pointId: string) => void;
+  close: () => void;
+  all: readonly PlanEdit[];
+  /** `taken` is told when the request, his words in it, is kept on the device. False when no answer came. */
+  send: (pointId: string, shown: Record<string, string>, said: string, taken: () => void) => Promise<boolean>;
+  /** The rounds are read: a new one knows what was said before it. */
+  ready: boolean;
+  goTo: (pointId: string, place: PlanEditPlace) => void;
+  /** Words of requests that did not work out, by point. */
+  unsent: Readonly<Record<string, string>>;
+  unsentTaken: (pointId: string) => void;
+};
 const NO_TEXTS: PlanPointTexts = {
   versions: {}, requests: {}, waiting: {},
-  actions: { turn: () => undefined, compare: () => undefined, decide: async () => undefined, write: async () => undefined },
+  actions: { turn: () => undefined, compare: () => undefined, goToSource: () => undefined, decide: async () => undefined, write: async () => undefined },
   checkRequest: async () => undefined, dismissRequest: () => undefined, refit: () => undefined,
 };
 
@@ -143,6 +165,7 @@ interface PlanMainLayoutContextValue {
   isLoading: boolean;
   generatingIds: Record<string, boolean>;
   texts: PlanPointTexts;
+  edits?: PlanPointEdits;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   generatedContent: Record<string, string>;
@@ -155,7 +178,7 @@ interface PlanMainLayoutContextValue {
   savedSermonPoints: Record<string, boolean>;
   editModePoints: Record<string, boolean>;
   getThoughtsForSermonPoint: (outlinePointId: string) => Thought[];
-  onGenerate: (outlinePointId: string) => Promise<void>;
+  onGenerate: (outlinePointId: string) => Promise<unknown>;
   onOpenFragmentsModal: (outlinePointId: string) => void;
   /**
    * Saves EVERY cell of one outline point at once — see `planNodes.ts`. The map is keyed
@@ -188,6 +211,62 @@ interface SermonPointCardProps {
   sectionName: SermonSectionKey;
 }
 
+/** The thoughts of a point, each under its sub-point: beside the plan, and in the window of edits. */
+const PointThoughts = ({ outlinePoint, thoughts, sectionColors }: { outlinePoint: SermonPoint; thoughts: Thought[]; sectionColors: SectionColors }) => {
+  const { t } = usePlanMainLayoutContext();
+  const renderEntries = buildSubPointRenderableEntries(thoughts, outlinePoint.subPoints ?? []);
+  const hasSubPoints = (outlinePoint.subPoints?.length ?? 0) > 0;
+
+  const renderThought = (thought: Thought) => (
+    <div key={thought.id} className="mb-3 text-gray-700 dark:text-gray-300 leading-relaxed text-base flex items-start gap-2">
+      <span className="mt-1.5">•</span>
+      <div className="flex-1 min-w-0">
+        <MarkdownDisplay content={thought.text} compact />
+        {thought.keyFragments && thought.keyFragments.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {thought.keyFragments.map((fragment, index) => (
+              <Chip
+                key={index}
+                tone="custom"
+                size="sm"
+                style={{ backgroundColor: sectionColors.light, color: sectionColors.dark }}
+              >
+                &quot;{markdownPreviewText(fragment)}&quot;
+              </Chip>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {renderEntries.map((entry) => (
+        entry.type === "item" ? (
+          <div key={entry.item.id} className="mt-2 ml-4 text-base">
+            {renderThought(entry.item)}
+          </div>
+        ) : (
+          <div key={entry.subPoint.id} className={`mt-3 ${LEVEL_INDENT} border-l-2 border-gray-200 dark:border-gray-600`}>
+            <h4 className="text-base font-semibold text-gray-600 dark:text-gray-300 mb-1">{entry.subPoint.text}</h4>
+            {entry.items.length > 0 ? (
+              <div className="ml-2 text-base">
+                {entry.items.map(renderThought)}
+              </div>
+            ) : (
+              <p className={`text-xs ${NEUTRAL_CAPTION} ml-2`}>{t("plan.noThoughts")}</p>
+            )}
+          </div>
+        )
+      ))}
+      {thoughts.length === 0 && !hasSubPoints && (
+        <p className="text-base text-gray-500 ml-4">{t("plan.noThoughts")}</p>
+      )}
+    </>
+  );
+};
+
 const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>(({
   outlinePoint,
   thoughts,
@@ -199,6 +278,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
     generatedContent,
     generatingIds,
     texts,
+    edits,
     aiBlocked,
     onOpenFragmentsModal,
     readOnly,
@@ -239,7 +319,8 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
               </span>
             )}
           </Button>
-          <PlanGenerationButton
+          <PlanGenerateControl
+            onEdit={edits && (currentGeneratedContent || edits.all.some(({ pointId }) => pointId === outlinePoint.id)) ? () => edits.open(outlinePoint.id) : undefined}
             onClick={() => void onGenerate(outlinePoint.id)}
             colors={sectionColors}
             generating={isGenerating}
@@ -251,59 +332,7 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
       </h3>
 
       <div className="mb-3">
-        {(() => {
-          const renderEntries = buildSubPointRenderableEntries(thoughts, outlinePoint.subPoints ?? []);
-          const hasSubPoints = (outlinePoint.subPoints?.length ?? 0) > 0;
-
-          const renderThought = (thought: Thought) => (
-            <div key={thought.id} className="mb-3 text-gray-700 dark:text-gray-300 leading-relaxed text-base flex items-start gap-2">
-              <span className="mt-1.5">•</span>
-              <div className="flex-1 min-w-0">
-                <MarkdownDisplay content={thought.text} compact />
-                {thought.keyFragments && thought.keyFragments.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {thought.keyFragments.map((fragment, index) => (
-                      <Chip
-                        key={index}
-                        tone="custom"
-                        size="sm"
-                        style={{ backgroundColor: sectionColors.light, color: sectionColors.dark }}
-                      >
-                        &quot;{markdownPreviewText(fragment)}&quot;
-                      </Chip>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-
-          return (
-            <>
-              {renderEntries.map((entry) => (
-                entry.type === "item" ? (
-                  <div key={entry.item.id} className="mt-2 ml-4 text-base">
-                    {renderThought(entry.item)}
-                  </div>
-                ) : (
-                  <div key={entry.subPoint.id} className={`mt-3 ${LEVEL_INDENT} border-l-2 border-gray-200 dark:border-gray-600`}>
-                    <h4 className="text-base font-semibold text-gray-600 dark:text-gray-300 mb-1">{entry.subPoint.text}</h4>
-                    {entry.items.length > 0 ? (
-                      <div className="ml-2 text-base">
-                        {entry.items.map(renderThought)}
-                      </div>
-                    ) : (
-                      <p className={`text-xs ${NEUTRAL_CAPTION} ml-2`}>{t("plan.noThoughts")}</p>
-                    )}
-                  </div>
-                )
-              ))}
-              {thoughts.length === 0 && !hasSubPoints && (
-                <p className="text-base text-gray-500 ml-4">{t("plan.noThoughts")}</p>
-              )}
-            </>
-          );
-        })()}
+        <PointThoughts outlinePoint={outlinePoint} thoughts={thoughts} sectionColors={sectionColors} />
       </div>
     </Card>
   );
@@ -505,6 +534,53 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
 });
 PlanOutlinePointEditor.displayName = "PlanOutlinePointEditor";
 
+/** The window of edits over the point he has opened it for: the same thoughts, texts and Save as in its two cards. */
+function PointEdits({ point, sectionKey, edits }: { point: SermonPoint; sectionKey: SermonSectionKey; edits: PlanPointEdits }) {
+  const { sermonId, texts, generatedContent, generatingIds, aiBlocked, formatCell, noContentText, modifiedContent, getThoughtsForSermonPoint, onSaveSermonPoint, t } = usePlanMainLayoutContext();
+  const nodes = planNodesForPoint(point);
+  const versions = texts.versions[point.id];
+  const shown = Object.fromEntries(nodes.map(({ id }) => [id, versions?.shown.cells[id] ?? generatedContent[id] ?? ""]));
+  const own = editsOfPoint(edits.all, point.id);
+  const { at, exact } = roundOnScreen(edits.all, point.id, shown);
+  // What the round has changed stands in colour until he has seen enough of it.
+  const [plain, setPlain] = useState<string | null>(null);
+  const before = exact && at ? at.base ?? own.find(({ id }) => id === at.parent)?.cells : undefined;
+  const changes = Boolean(before) && plain !== at?.id;
+  const busy = Boolean(generatingIds[point.id]) || Boolean(texts.waiting[point.id]) || texts.requests[point.id]?.kind === "pending";
+  const modified = nodes.filter(({ id }) => modifiedContent[id]);
+  const choosing = Boolean(versions && !versions.writing);
+  const save = () => onSaveSermonPoint(point.id, Object.fromEntries((modified.length ? modified : nodes).map(({ id }) => [id, generatedContent[id] ?? ""])), sectionKey);
+  const colors = SERMON_SECTION_COLORS[sectionKey === "main" ? "mainPart" : sectionKey];
+  const thoughts = getThoughtsForSermonPoint(point.id);
+  const { unsentTaken } = edits;
+  const takeUnsent = useCallback(() => unsentTaken(point.id), [point.id, unsentTaken]);
+  return (
+    <PlanEditsWindow sermonId={sermonId} pointId={point.id} pointName={point.text} edits={own}
+      atId={exact ? at?.id : undefined} road={new Set(editsBehind(own, at?.id).map(({ id }) => id))} atStart={Boolean(own[0]?.base && showsCells(shown, own[0].base))}
+      busy={busy} blocked={aiBlocked ? t("settings.usage.aiUsageExhausted") : undefined} unsent={edits.unsent[point.id]} onUnsentTaken={takeUnsent}
+      waiting={!edits.ready} onSend={(said, taken) => edits.send(point.id, shown, said, taken)} onGoTo={(place) => edits.goTo(point.id, place)} onClose={edits.close}
+      thoughts={<PointThoughts outlinePoint={point} thoughts={thoughts} sectionColors={colors} />} thoughtCount={thoughts.length}
+      planScrollKey={changes ? at?.id : undefined}
+      planTools={<>
+        {before && <button type="button" aria-pressed={changes} onClick={() => setPlain(changes && at ? at.id : null)}
+          className={`hidden h-8 shrink-0 rounded-md px-2 text-[13px] font-semibold ring-1 ring-gray-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:ring-gray-600 sm:inline-block ${changes ? "bg-gray-200 text-gray-900 dark:bg-gray-600 dark:text-white" : "text-gray-700 dark:text-gray-200"}`}>{t("plan.edits.changes")}</button>}
+        {versions && <PlanVersionTurn pointId={point.id} versions={versions} actions={texts.actions} comparable={false} />}
+        <Button className="inline-flex h-8 w-8 items-center justify-center !p-0" variant={choosing || modified.length ? "section" : "default"} sectionColor={choosing || modified.length ? colors : undefined}
+          disabled={busy || Boolean(versions?.settling) || (!choosing && !modified.length)} title={t(versions && choosing ? versionSaveLabel(versions) : "plan.save")}
+          onClick={() => void (versions ? texts.actions.decide(point.id, save, { showsWhatGoes: false }) : save())}><Save className="h-4 w-4" /></Button>
+      </>}
+      plan={<div className="space-y-3 text-base">
+        {changes && <p className="text-[13.5px] leading-5 text-gray-600 dark:text-gray-300"><PlanComparisonLegend goes={t("plan.edits.goes")} comes={t("plan.edits.comes")} /></p>}
+        {nodes.map((node) => <div key={node.id} className={node.kind === "subPoint" ? `${LEVEL_INDENT} border-l-2 ${SECTION_TONE_CLASSES[sectionKey].border}` : ""}>
+          {node.kind === "subPoint" && <h4 className={`mb-1 font-semibold ${SECTION_TONE_CLASSES[sectionKey].text}`}>{node.heading}</h4>}
+          {changes && before
+            ? <PlanComparison before={formatCell(node.id, before[node.id] ?? "")} after={formatCell(node.id, shown[node.id])} />
+            : (shown[node.id] || nodes.length === 1) && <MarkdownRenderer markdown={formatCell(node.id, shown[node.id]) || noContentText} section={sectionKey} />}
+        </div>)}
+      </div>} />
+  );
+}
+
 interface PlanSectionColumnsProps {
   sectionKey: SermonSectionKey;
   outlinePoints?: SermonPoint[];
@@ -639,6 +715,7 @@ export interface PlanMainLayoutProps {
   generatingIds: Record<string, boolean>;
   /** Texts of the points that are not in the plan, and requests for a text that have no answer. */
   texts?: PlanPointTexts;
+  edits?: PlanPointEdits;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   introductionSectionRef: React.RefObject<HTMLDivElement | null>;
@@ -655,7 +732,7 @@ export interface PlanMainLayoutProps {
   findSermonPointById: (outlinePointId: string) => SermonPoint | undefined;
   onThoughtSave: (updatedThought: Thought) => WriteSubmission;
   getThoughtsForSermonPoint: (outlinePointId: string) => Thought[];
-  onGenerate: (outlinePointId: string) => Promise<void>;
+  onGenerate: (outlinePointId: string) => Promise<unknown>;
   /**
    * Saves EVERY cell of one outline point at once — see `planNodes.ts`. The map is keyed
    * by node id (the point's own id and each sub-point's id), because a preacher filling a
@@ -683,6 +760,7 @@ export default function PlanMainLayout({
   isLoading,
   generatingIds,
   texts = NO_TEXTS,
+  edits,
   aiBlocked,
   registerPairRef,
   introductionSectionRef,
@@ -720,6 +798,7 @@ export default function PlanMainLayout({
     isLoading,
     generatingIds,
     texts,
+    edits: readOnly ? undefined : edits,
     aiBlocked,
     registerPairRef,
     generatedContent,
@@ -783,6 +862,12 @@ export default function PlanMainLayout({
               rightTestId="plan-conclusion-right-section"
             />
           </div>
+
+          {edits?.openId && !readOnly && (() => {
+            const sectionKey = ([SECTION_NAMES.INTRODUCTION, SECTION_NAMES.MAIN, SECTION_NAMES.CONCLUSION] as const).find((key) => sermon.outline?.[key]?.some(({ id }) => id === edits.openId));
+            const point = findSermonPointById(edits.openId);
+            return point && sectionKey ? <PointEdits key={point.id} point={point} sectionKey={sectionKey} edits={edits} /> : null;
+          })()}
 
           {modalSermonPointId && !readOnly && (() => {
             const outlinePoint = findSermonPointById(modalSermonPointId);

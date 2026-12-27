@@ -175,7 +175,7 @@ it("does not lay the answer over a sub-point written while it was being generate
   mockGenerate.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
   const onGenerated = jest.fn();
   const view = open({ p1: "" }, onGenerated);
-  let request!: Promise<void>;
+  let request!: Promise<unknown>;
   act(() => { request = view.result.current.generateSermonPointContent("p1"); });
   await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
 
@@ -219,7 +219,7 @@ it("does not lay the answer over words typed while the saved answers were still 
   mockGenerate.mockResolvedValue({ content: generated });
   const onGenerated = jest.fn();
   const view = open({ p1: "" }, onGenerated);
-  let request!: Promise<void>;
+  let request!: Promise<unknown>;
   act(() => { request = view.result.current.generateSermonPointContent("p1"); });
 
   view.rerender({ generatedContent: { p1: "", s1: "Typed after asking" } });
@@ -236,7 +236,7 @@ it("is not held back by typing in a sub-point the answer does not write", async 
   mockGenerate.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
   const onGenerated = jest.fn();
   const view = open({ p1: "" }, onGenerated);
-  let request!: Promise<void>;
+  let request!: Promise<unknown>;
   act(() => { request = view.result.current.generateSermonPointContent("p1"); });
   await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
 
@@ -253,7 +253,7 @@ it("lays reworded groups by the order the model was shown, though the sub-points
   mockGenerate.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
   const onGenerated = jest.fn();
   const view = open({ p1: "" }, onGenerated);
-  let request!: Promise<void>;
+  let request!: Promise<unknown>;
   act(() => { request = view.result.current.generateSermonPointContent("p1"); });
   await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
 
@@ -303,4 +303,78 @@ it("treats an answer the previous version left whole in the point as on screen, 
   await act(async () => { await view.result.current.saveSermonPoint("p1", { p1: generated }, "introduction"); });
   expect(findDraftCopies(sermon.userId, sermon.id, "plan-result-confirmation-thoughts").map(copy => copy.value))
     .toEqual([{ id: "before-the-update", cells: { p1: generated } }]);
+});
+
+describe("a round of his edits", () => {
+  const edit = { round: { text: "Take the second out", rank: 2, parent: "round-1" }, cells: { p1: "", s1: "one", s2: "two" }, earlier: ["Begin with a question"] };
+
+  it("is sent whole, offered beside his plan and told as a round with the cells it gives", async () => {
+    mockGenerate.mockResolvedValue({ content: generated });
+    const view = open({ s1: "one", s2: "two" });
+    let answered: boolean | undefined;
+    await act(async () => { answered = await view.result.current.generateSermonPointContent("p1", edit); });
+    expect(answered).toBe(true);
+    expect(mockGenerate).toHaveBeenCalledWith(expect.objectContaining({ outlinePointId: "p1", edit }), expect.anything());
+    expect(offerOf(view)).toMatchObject({ kind: "ai", cells: laidOut, fresh: true });
+    expect(view.result.current.answeredEdits).toEqual([expect.objectContaining({ pointId: "p1", round: edit.round, cells: laidOut, own: true, id: offerOf(view)?.id })]);
+  });
+
+  it("is never laid by itself, also over a point that stands empty, and is a round also when the plan came back the same", async () => {
+    mockGenerate.mockResolvedValue({ content: generated });
+    const empty = open({});
+    await act(async () => { await empty.result.current.generateSermonPointContent("p1", edit); });
+    expect(writer.applyPlanProposal).not.toHaveBeenCalled();
+    empty.unmount();
+    localStorage.clear();
+    const same = open(laidOut);
+    await act(async () => { await same.result.current.generateSermonPointContent("p1", edit); });
+    expect(offerOf(same)).toBeUndefined();
+    expect(same.result.current.answeredEdits).toEqual([expect.objectContaining({ round: edit.round })]);
+  });
+
+  it("says when the request holds his words, and keeps them there when it fails over an answer that waited", async () => {
+    mockGenerate.mockResolvedValueOnce({ content: generated }).mockRejectedValueOnce(Object.assign(new Error("no"), { status: 500, operationEnded: true }));
+    const view = open({ s1: "one" });
+    await act(async () => { await view.result.current.generateSermonPointContent("p1"); });
+    const held = () => findDraftCopies(sermon.userId, sermon.id, "plan-point-generation").some(({ value }) => JSON.stringify(value).includes("Take the second out"));
+    let heldWhenTaken = false;
+    await act(async () => { await view.result.current.generateSermonPointContent("p1", edit, () => { heldWhenTaken = held(); }); });
+    expect(heldWhenTaken).toBe(true);
+    expect(view.result.current.unfinishedResults.p1).toMatchObject({ kind: "failed", edit });
+    expect(offerOf(view)).toBeDefined();
+  });
+
+  it("needs no thoughts: it is said over the plan", async () => {
+    mockGenerate.mockResolvedValue({ content: "new" });
+    const bare = { ...sermon, thoughts: [] } as Sermon;
+    const view = renderHook(() => usePlanActions({ sermon: bare, planVolume: ALL_SHORT, outlineLookup, generatedContent: { s1: "one" }, t: (key: string) => key,
+      setGeneratingIds: jest.fn(), onGenerated: jest.fn(), onSaved: jest.fn() }), { wrapper });
+    await act(async () => { await view.result.current.generateSermonPointContent("p1", edit); });
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells that it did not work out, so his words come back into the field", async () => {
+    mockGenerate.mockRejectedValue(Object.assign(new Error("no"), { status: 500, operationEnded: true }));
+    const view = open({ s1: "one" });
+    let answered: boolean | undefined;
+    await act(async () => { answered = await view.result.current.generateSermonPointContent("p1", edit); });
+    expect(answered).toBe(false);
+    expect(view.result.current.unfinishedResults.p1).toMatchObject({ kind: "failed", edit });
+  });
+
+  it("cut by the clock keeps his words in the request: they do not come back while it may be answered", async () => {
+    mockGenerate.mockRejectedValue(Object.assign(new Error("cut"), { status: 504, code: "AI_RESULT_PENDING" }));
+    const view = open({ s1: "one" });
+    let held: boolean | undefined;
+    await act(async () => { held = await view.result.current.generateSermonPointContent("p1", edit); });
+    expect(held).toBe(true);
+    expect(view.result.current.unfinishedResults.p1).toMatchObject({ kind: "pending", edit });
+  });
+
+  it("found on another device keeps what he said", async () => {
+    const item = ready("round-2", "p1", generated);
+    mockInbox.mockResolvedValue({ items: [planInboxItem.parse({ ...item, value: { ...item.value, edit: edit.round } })], closed: [] });
+    const view = open({ s1: "one" });
+    await waitFor(() => expect(view.result.current.answeredEdits).toEqual([expect.objectContaining({ id: "round-2", round: edit.round, own: false })]));
+  });
 });

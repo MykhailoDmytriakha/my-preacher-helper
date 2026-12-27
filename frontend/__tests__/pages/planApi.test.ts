@@ -43,6 +43,15 @@ describe("planApi", () => {
     jest.clearAllMocks();
   });
 
+  it("sends a round of edits in the body, and names it whole when it asks for its answer again", async () => {
+    mockedApiClient.mockResolvedValue({ ok: true, json: async () => ({ content: "Changed" }) } as Response);
+    const edit = { round: { text: "Shorter", rank: 1 }, cells: { p: "plan" }, earlier: [] };
+    await generatePlanPointContent({ sermonId: "s", outlinePointId: "p", style: "memory", edit }, attempt);
+    expect(mockedApiClient).toHaveBeenCalledWith("/api/sermons/s/plan?outlinePointId=p&style=memory", expect.objectContaining({ method: "POST", body: JSON.stringify(edit) }));
+    await generatePlanPointContent({ sermonId: "s", outlinePointId: "p", style: "memory", edit }, { ...attempt, recoverOnly: true });
+    expect(mockedApiClient.mock.calls[1][1]).toMatchObject({ method: "POST", body: JSON.stringify(edit), headers: { "X-AI-Recover-Only": "1" } });
+  });
+
   it("gets content with the operation ID that the plan saved", async () => {
     mockedApiClient.mockResolvedValue({
       ok: true,

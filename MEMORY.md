@@ -123,6 +123,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - части пункта, закон плана — what a plan point consists of → `utils/planLaw.ts` · build-a-plan-point-from-thoughts
 - объём плана, коротко средне детально — how much the AI writes for each part of the sermon, kept in the account → `components/plan/planVolume.ts` · keep-a-device-choice
 - версии пункта, листать — a text not yet in the plan → `(pages)/(private)/sermons/[id]/plan/planVersions.ts` · apply-a-generated-plan-point
+- правки к плану, круги — a round of his edits: what changes, what stays, where it is kept → `utils/planLineEdits.ts` (the lines), `(pages)/(private)/sermons/[id]/plan/usePlanEdits.ts` (the rounds, `planEdits`) · apply-a-generated-plan-point
 - режимы проповеди — address of prep, classic and raw → `utils/urlUtils.ts` · fix-clipped-or-misaligned-layout
 - проповедь ← заметка, источник — which notes a sermon grew from; a deleted one stays only as a link to remove → `hooks/useSermonNoteLinks.ts` · link-two-entities
 - проповедь из заметки — how many sketches a note is cut into → `utils/noteCutCorridor.ts` · create-sermon-from-note

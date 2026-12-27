@@ -9,12 +9,15 @@ import { NotePlanResultSchema, type NotePlanRequest, type NotePlanResult } from 
 import { PLAN_RESULT_OPENING_HEADER, planPointGroups } from '@/utils/planResultOrigin';
 import { resolveOwnerUid } from '@/utils/queryKeys';
 
+import type { PlanEditRequest } from '@/utils/planEdits';
 import type { PlanPointAnswer } from '@/utils/planPointMarkdown';
 
 interface GeneratePlanPointContentParams {
   sermonId: string;
   outlinePointId: string;
   style: PlanStyle;
+  /** A round of his edits over the plan he looks at, in place of a plan made anew. */
+  edit?: PlanEditRequest;
 }
 
 type PlanOperation = { ownerId: string; operationId: string; recoverOnly?: boolean; openingKey?: string };
@@ -60,6 +63,7 @@ export async function generatePlanPointContent({
   sermonId,
   outlinePointId,
   style,
+  edit,
 }: GeneratePlanPointContentParams, { ownerId, operationId, openingKey, recoverOnly = false }: {
   ownerId: string;
   operationId: string;
@@ -72,8 +76,10 @@ export async function generatePlanPointContent({
   // The plan already keeps this identity in the proposal record before the request starts.
   const response = await apiClient(path, {
     cache: "no-store",
+    ...(edit && { method: 'POST', body: JSON.stringify(edit) }),
     headers: {
       ...authHeaders,
+      ...(edit && { 'Content-Type': 'application/json' }),
       [AI_RESULT_OPERATION_HEADER]: operationId,
       ...(openingKey && { [PLAN_RESULT_OPENING_HEADER]: openingKey }),
       ...(recoverOnly && { [AI_RESULT_RECOVERY_ONLY_HEADER]: '1' }),

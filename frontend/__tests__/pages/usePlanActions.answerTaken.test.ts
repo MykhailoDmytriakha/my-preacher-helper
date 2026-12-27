@@ -253,7 +253,7 @@ it("does not bring back an answer he has decided about while the request for a n
   mockGenerate.mockResolvedValueOnce({ content: answer }).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
   const view = open({ p2: "My own words" });
   await ask(view);
-  let asking!: Promise<void>;
+  let asking!: Promise<unknown>;
   await act(async () => { asking = view.result.current.generateSermonPointContent("p2"); });
   await act(async () => { offerOf(view)!.retire(["p2"]); });
   await act(async () => { refuse(Object.assign(new Error("Refused"), { status: 422 })); await asking; });
@@ -333,7 +333,7 @@ it("does not keep on the device an answer another device has closed, when the re
   mockGenerate.mockResolvedValueOnce({ content: answer }).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
   const view = open({ p2: "My own words" });
   await ask(view);
-  let asking!: Promise<void>;
+  let asking!: Promise<unknown>;
   await act(async () => { asking = view.result.current.generateSermonPointContent("p2"); });
   const [first] = mockGenerate.mock.calls.map(([, { operationId }]) => operationId);
   mockInbox.mockResolvedValue({ items: [], closed: [first] });

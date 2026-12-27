@@ -35,8 +35,10 @@ export type PlanVersionActions = {
   /** One version earlier (−1) or later (1). */
   turn: (pointId: string, step: -1 | 1) => void;
   compare: (pointId: string) => void;
+  /** The version made from this answer or text, as soon as it stands among the versions of the point. */
+  goToSource: (pointId: string, sourceId: string) => void;
   /** Saves the version on the screen; the others are over. `save` is the ordinary save of the point. */
-  decide: (pointId: string, save: () => Promise<boolean>) => Promise<void>;
+  decide: (pointId: string, save: () => Promise<boolean>, look?: { /** False where the screen compares with another text than the one that goes. */ showsWhatGoes: boolean }) => Promise<void>;
   /** Lays the words of the version into the point, unsaved, and opens one of its cells for writing. */
   write: (pointId: string, nodeId: string) => Promise<void>;
 };
@@ -147,6 +149,23 @@ export function usePlanPointVersions({ sermonId, revision, sources, saved, visib
     if (point.writing) now.current.setWriting(now.current.cellsOf(pointId), false);
     goTo(pointId, next.id, false);
   }, [goTo]);
+  /** A text he goes back to is among the sources a moment before it is among the versions: until then it is remembered. */
+  const [wanted, setWanted] = useState<Record<string, string | undefined>>({});
+  const goToSource = useCallback((pointId: string, sourceId: string) => setWanted((previous) => ({ ...previous, [pointId]: sourceId })), []);
+  const found = JSON.stringify(Object.entries(wanted).flatMap(([pointId, sourceId]) => {
+    if (!sourceId || !byPoint.get(pointId)?.some(({ id }) => id === sourceId)) return [];
+    const list = versions[pointId]?.list ?? [];
+    // Words that stand in the point already are no version of their own: they are the text of the plan.
+    const at = list.find(({ from }) => from.includes(sourceId)) ?? list.find(({ kind }) => kind === 'standing');
+    return [[pointId, at?.id ?? null, sourceId]];
+  }));
+  useEffect(() => {
+    for (const [pointId, id, sourceId] of JSON.parse(found) as [string, string | null, string][]) {
+      if (id && now.current.versions[pointId]?.writing) now.current.setWriting(now.current.cellsOf(pointId), false);
+      if (id) goTo(pointId, id, false);
+      setWanted((previous) => (previous[pointId] === sourceId ? { ...previous, [pointId]: undefined } : previous));
+    }
+  }, [found, goTo]);
   const compare = useCallback((pointId: string) => {
     const point = now.current.versions[pointId];
     if (point?.comparable && !point.settling) goTo(pointId, point.shown.id, !point.compared);
@@ -155,7 +174,7 @@ export function usePlanPointVersions({ sermonId, revision, sources, saved, visib
   /** The version would cover words he has typed and not saved; the ones an answer of the AI put there are not his. */
   const typedUnder = useCallback((pointId: string, { cells }: PlanVersion) => now.current.cellsOf(pointId)
     .some((id) => id in cells && now.current.isUnsaved(id) && !now.current.laid[pointId]?.nodeIds.includes(id)), []);
-  const decide = useCallback(async (pointId: string, save: () => Promise<boolean>) => {
+  const decide = useCallback(async (pointId: string, save: () => Promise<boolean>, { showsWhatGoes } = { showsWhatGoes: true }) => {
     const point = now.current.versions[pointId];
     if (!point || point.settling) return;
     const { shown, list, standing, writing, compared } = point;
@@ -166,7 +185,7 @@ export function usePlanPointVersions({ sermonId, revision, sources, saved, visib
     const unsaved = now.current.cellsOf(pointId).filter(now.current.isUnsaved);
     // Words typed by hand are nowhere else. They go without a question only when he sees them go, line by line.
     const losesTyped = over.some((version) => version !== shown && version.kind === 'device')
-      || (!compared && typedUnder(pointId, shown));
+      || (!(compared && showsWhatGoes) && typedUnder(pointId, shown));
     await askBeforeDiscard(losesTyped, async () => {
       setSettling((previous) => ({ ...previous, [pointId]: { ...point, settling: true } }));
       try {
@@ -194,6 +213,6 @@ export function usePlanPointVersions({ sermonId, revision, sources, saved, visib
     }, () => sameChoice(point, now.current.versions[pointId]), 'plan.versions.discard');
   }, [askBeforeDiscard, typedUnder]);
 
-  const actions = useMemo(() => ({ turn, compare, decide, write }), [turn, compare, decide, write]);
+  const actions = useMemo(() => ({ turn, compare, goToSource, decide, write }), [turn, compare, goToSource, decide, write]);
   return { versions, actions, question: discardDialog };
 }

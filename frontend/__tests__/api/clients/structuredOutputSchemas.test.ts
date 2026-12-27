@@ -27,6 +27,7 @@ import { InsightsResponseSchema } from '@/config/schemas/zod/insights.zod';
 import { NotePlanResponseSchema } from '@/config/schemas/zod/notePlan.zod';
 import { OccasionMeaningResponseSchema } from '@/config/schemas/zod/occasionMeaning.zod';
 import { PlanPointConclusionSchema, PlanPointIntroductionSchema, PlanPointMainSchema } from '@/config/schemas/zod/planPointParts.zod';
+import { PlanPointEditSchema } from '@/config/schemas/zod/planPointEdit.zod';
 import { PolishTranscriptionSchema } from '@/config/schemas/zod/polishTranscription.zod';
 import { SectionHintsResponseSchema } from '@/config/schemas/zod/sectionHints.zod';
 import { SermonPointsResponseSchema } from '@/config/schemas/zod/sermonPoints.zod';
@@ -53,6 +54,7 @@ const STRUCTURED_OUTPUT_SCHEMAS: Array<[string, z.ZodType]> = [
   ['sermon_points', SermonPointsResponseSchema],
   ['compose_plan_from_scratch', ComposePlanResponseSchema],
   ['brainstorm', BrainstormSuggestionSchema],
+  ['plan_point_edit', PlanPointEditSchema],
   ['polishTranscription', PolishTranscriptionSchema],
   ['sorting', SortingResponseSchema],
   ['speech_optimization', SpeechOptimizationResponseSchema],

@@ -48,7 +48,7 @@ import { mergeOrphans, OrphanedPlanText, orphanedCells } from "./OrphanedPlanTex
 import { PlanCellDocument } from "./PlanCellEditor";
 import { savedPlanCells, showDirtyPlanCells, showPlanCellDrafts } from './planDraftCheckpoint';
 import PlanImmersiveView from "./PlanImmersiveView";
-import PlanMainLayout, { type PlanPointTexts } from "./PlanMainLayout";
+import PlanMainLayout, { type PlanPointEdits, type PlanPointTexts } from "./PlanMainLayout";
 import { PlanModeHistory, PlanModeStatus, usePlanRecovery, type PlanRecovery } from './PlanModeStatus';
 import { planNodesForPoint } from "./planNodes";
 import { buildPlanOutlineLookup, getPointFromLookup, getPointSectionFromLookup } from "./planOutlineLookup";
@@ -64,6 +64,7 @@ import usePairedPlanCardHeights from "./usePairedPlanCardHeights";
 import { usePendingPlanCells } from "./usePendingPlanCells";
 import usePlanActions from "./usePlanActions";
 import { usePlanDraftSources } from "./usePlanDraftSources";
+import { editPlaceKey, newRound, usePlanEdits } from "./usePlanEdits";
 import { usePlanPointVersions } from "./usePlanPointVersions";
 import usePlanTextDraft from "./usePlanTextDraft";
 import usePlanViewMode, { usePlanScreenOnCopy } from "./usePlanViewMode";
@@ -596,6 +597,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
 
   const {
     generateSermonPointContent,
+    answeredEdits,
     answerOffers,
     detachedAnswers,
     laidAnswers,
@@ -631,8 +633,10 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
   const deviceTexts = usePlanDraftSources({
     owner: sermon?.userId, sermonId, outline: sermon?.outline, confirmed: confirmedPlanText, recovery, legacy: planDraft, enabled: !readOnly,
   });
+  const [editsPointId, setEditsPointId] = useState<string | null>(null);
+  const planEdits = usePlanEdits({ userId: sermon?.userId, sermonId, answered: answeredEdits, active: !readOnly });
   const { versions, actions: versionActions, question: versionQuestion } = usePlanPointVersions({
-    sermonId, revision: confirmedRevision, sources: readOnly ? [] : [...answerOffers, ...deviceTexts.sources], laid: readOnly ? undefined : laidAnswers,
+    sermonId, revision: confirmedRevision, sources: readOnly ? [] : [...answerOffers, ...deviceTexts.sources, ...planEdits.sources], laid: readOnly ? undefined : laidAnswers,
     saved: savedText, visible: generatedContent, cellsOf: cellsOfPoint, isWriting: isWritingPoint,
     isUnsaved: (nodeId) => Boolean(modifiedContent[nodeId]),
     take: (outlinePointId, cells) => takeText(outlinePointId, cells, "plan.pointSaved"), lay: layText,
@@ -641,6 +645,39 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
   const pointTexts: PlanPointTexts = {
     versions, actions: versionActions, requests: unfinishedResults, waiting: waitingPointIds,
     checkRequest: recoverPointResult, dismissRequest: dismissFailure, refit: syncPairHeightsByPointId,
+  };
+  const [unsentEdits, setUnsentEdits] = useState<Record<string, string>>({});
+  const unsentTaken = useCallback((pointId: string) => {
+    setUnsentEdits(({ [pointId]: _taken, ...others }) => others);
+    dismissFailureRef.current(pointId);
+  }, []);
+  const dismissFailureRef = useRef(dismissFailure);
+  dismissFailureRef.current = dismissFailure;
+  const pointEdits: PlanPointEdits = {
+    openId: editsPointId, all: planEdits.edits, unsent: {
+      // Left by a request that failed after he had gone: its words wait in the record of the request.
+      ...Object.fromEntries(Object.entries(unfinishedResults).flatMap(([pointId, result]) => (result.kind === 'failed' && result.edit ? [[pointId, result.edit.round.text]] : []))),
+      ...unsentEdits,
+    }, unsentTaken,
+    open: (pointId) => {
+      // The window shows the text as it reads; words typed in an open cell stay in it, unsaved.
+      setEditModePoints((previous) => ({ ...previous, ...Object.fromEntries(cellsOfPoint(pointId).map((nodeId) => [nodeId, false])) }));
+      setEditsPointId(pointId);
+    },
+    close: () => setEditsPointId(null),
+    ready: planEdits.ready,
+    send: async (pointId, shown, said, taken) => {
+      let kept = false;
+      const answered = await generateSermonPointContent(pointId, newRound(planEdits.edits, pointId, shown, said), () => { kept = true; taken(); });
+      // Not taken, the words never left the field.
+      if (!answered && kept) setUnsentEdits((previous) => ({ ...previous, [pointId]: said }));
+      return answered;
+    },
+    goTo: (pointId, place) => {
+      const offered = place.which === 'after' && answerOffers.some(({ id }) => id === place.id);
+      if (!offered) planEdits.revive(pointId, place);
+      versionActions.goToSource(pointId, offered ? place.id : editPlaceKey(place));
+    },
   };
   /** Unsaved text whose card is gone — typed here, left by an earlier session or answered by the AI — kept in sight. */
   const planOrphans = mergeOrphans(orphanedCells(generatedContent, modifiedContent, livePlanNodes),
@@ -1172,6 +1209,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         isLoading={isLoading}
         generatingIds={generatingIds}
         texts={pointTexts}
+        edits={pointEdits}
         aiBlocked={aiBlocked}
         registerPairRef={registerPairRef}
         introductionSectionRef={introductionSectionRef}

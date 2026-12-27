@@ -46,6 +46,8 @@ const placeLine = (place: PlanPlace): string => {
   return `- ${place.label}${words ? ` = ${words}` : ' (named without its words: give its name alone)'}`;
 };
 
+export const placesForPrompt = (places: readonly PlanPlace[]): string => places.map(placeLine).join('\n');
+
 /** The user message of one plan point: the sermon, the places with the Bible's words, then the thoughts in his order. */
 export function createPlanPointContentUserMessage({ sermonTitle, mainText, point, thoughts, sentences, keyFragments, subPoints, places }: PlanPointRequest): string {
   const ordered = sortSubPointsByPosition(subPoints);
@@ -61,7 +63,7 @@ export function createPlanPointContentUserMessage({ sermonTitle, mainText, point
     mainText.trim() ? `MAIN TEXT OF THE SERMON (context; it leads here only when the thoughts below speak of it): ${mainText.trim()}` : '',
     `OUTLINE POINT: ${point}`,
     ordered.length ? `SUB-POINTS (his own division: every step stands under one of them; a thought marked with a sub-point goes to a step of that sub-point, any other where it fits best):\n${ordered.map((subPoint, index) => `${index + 1}. ${subPoint.text}`).join('\n')}` : '',
-    places.length ? `PLACES (his Bible's own words):\n${places.map(placeLine).join('\n')}` : 'PLACES: none — the thoughts name no Scripture, so every place field stays null or empty.',
+    places.length ? `PLACES (his Bible's own words):\n${placesForPrompt(places)}` : 'PLACES: none — the thoughts name no Scripture, so every place field stays null or empty.',
     thoughtList.join('\n\n'),
     keyFragments.length ? `WORDS HE UNDERLINED (keep them where their thought stands):\n${keyFragments.map((fragment) => `- ${fragment}`).join('\n')}` : '',
     '--------------------------------',

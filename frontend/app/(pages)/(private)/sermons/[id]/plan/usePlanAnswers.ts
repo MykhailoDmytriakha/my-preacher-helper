@@ -8,6 +8,7 @@ import { usePlanResultOriginChecks, type PlanOriginMatch } from './usePlanResult
 
 import type { PlanPointResult } from './planPointResult.client';
 import type { Sermon } from '@/models/models';
+import type { PlanEditRound } from '@/utils/planEdits';
 import type { PlanPointAnswer } from '@/utils/planPointMarkdown';
 import type { PlanInboxItem } from '@/utils/planResultOrigin';
 
@@ -26,6 +27,9 @@ export type PlanAnswer = PlanPointAnswer & {
 };
 
 /** An answer that waited when a newer one was asked for: this device keeps one request a point, so the page holds it. */
+/** An answer that is a round of his edits, with the cells it fills: to be kept as one, decided about or not. */
+export type AnsweredEdit = { id: string; pointId: string; round: PlanEditRound; cells: Record<string, string>; madeAtMs?: number; /** Answered on this open page: nobody can have kept it yet. */ own: boolean };
+
 export type EarlierAnswer = Extract<PlanPointResult, { kind: 'ready' }> & { pointId: string };
 
 /**
@@ -55,6 +59,14 @@ export function usePlanAnswers(inboxItems: PlanInboxItem[] | undefined, localRes
       : [{ [pointId]: generatedContent[pointId] ?? '' }];
     return [{ id, openingKey, contextKey, cells, ...(alternatives.length && { alternatives }), context: notePlanContextKey(sermon, pointId) }];
   }) : []);
+
+  const edits = [...waiting.values()].flat().flatMap((answer): AnsweredEdit[] => {
+    const point = pointOf(answer.pointId);
+    const asked = answer.edit && ('round' in answer.edit ? answer.edit.round : answer.edit);
+    if (!asked || !point) return [];
+    const madeAtMs = 'startedAtMs' in answer ? answer.startedAtMs : answer.askedAtMs;
+    return [{ id: answer.id, pointId: answer.pointId, round: asked, cells: planPointContentCells(answer, point), ...(madeAtMs !== undefined && { madeAtMs }), own: false }];
+  });
 
   const answers: Record<string, PlanAnswer[]> = {};
   const onScreen: Record<string, { id: string; cells: Record<string, string> }> = {};
@@ -95,5 +107,5 @@ export function usePlanAnswers(inboxItems: PlanInboxItem[] | undefined, localRes
     if (item.kind === 'ready') delete unfinished[pointId];
     else unfinished[pointId] = item;
   }
-  return { answers, onScreen, unfinished, pending };
+  return { answers, onScreen, unfinished, pending, edits };
 }

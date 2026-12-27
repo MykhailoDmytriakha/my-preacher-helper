@@ -15,15 +15,18 @@ import { AI_RESULT_NOT_STARTED, AI_RESULT_OPERATION_HEADER, AI_RESULT_RECOVERY_O
 import { requestLanguage } from '@/utils/appLocale';
 import { sermonLanguage } from '@/utils/documentLanguage';
 import { notePlanContextKey } from '@/utils/notePlan';
+import { planEditRequest, type PlanEditRequest } from '@/utils/planEdits';
 import { PLAN_RESULT_OPENING_HEADER, planResultOrigin } from '@/utils/planResultOrigin';
 import { getVisualOrderedThoughtsForOutlinePoint } from '@/utils/sermonVisualOrder';
 import { buildSubPointRenderableEntries, flattenSubPointRenderableEntries, normalizeSubPointId } from '@/utils/subPoints';
 import { generatePlanPointContent, recoverPlanPointContent } from '@clients/planPoint.structured';
+import { editPlanPointContent } from '@clients/planPointEdit.structured';
+import { PLAN_STYLES, type PlanStyle } from '@clients/planTypes';
 import { sermonsRepository } from '@repositories/sermons.repository';
 
 import { handleNotePlanProposal, NotePlanRefusal } from './notePlanProposal.server';
 
-import type { PlanStyle } from '@clients/planTypes';
+
 
 export const dynamic = 'force-dynamic';
 const PLAN_POINT_MODEL_BUDGET_MS = 45_000;
@@ -87,6 +90,8 @@ async function generateSermonPointContent(
   uid: string,
   style: PlanStyle,
   startedAt: number,
+  /** A round of his edits over the plan he has, in place of a plan made anew. */
+  edit?: PlanEditRequest,
 ) {
   try {
     // Fetch the sermon
@@ -99,12 +104,13 @@ async function generateSermonPointContent(
     }
     const openingKey = request.headers?.get(PLAN_RESULT_OPENING_HEADER);
     const origin = openingKey && planResultOrigin.safeParse({
-      sermonId, mode: 'thoughts', pointId: outlinePointId, style, openingKey,
+      sermonId, mode: 'thoughts', pointId: outlinePointId, style, openingKey, ...(edit && { edit: edit.round }),
       contextKey: createHash('sha256').update(notePlanContextKey(sermon, outlinePointId)).digest('hex'),
     });
     const operation = request.headers?.has(AI_RESULT_OPERATION_HEADER) ? aiResultRecoveryForRequest(request, {
       ownerId: uid,
-      source: ['sermon-plan-point-v1', sermonId, outlinePointId, style],
+      // A round of edits is the request of these very words over this very plan: another one is never given its answer.
+      source: edit ? ['sermon-plan-point-edit-v1', sermonId, outlinePointId, style, edit] : ['sermon-plan-point-v1', sermonId, outlinePointId, style],
       ...(origin && origin.success && { plan: origin.data }),
       deadline: startedAt + AI_RESULT_RESPONSE_BUDGET_MS,
     }) : undefined;
@@ -124,11 +130,17 @@ async function generateSermonPointContent(
       );
     }
 
+    // A sub-point this screen has not seen would come back emptied, and the words of one that is gone would be passed by.
+    const nodeIds = [outlinePoint.id, ...(outlinePoint.subPoints ?? []).map(({ id }) => id)];
+    if (edit && (Object.keys(edit.cells).length !== nodeIds.length || nodeIds.some((nodeId) => !Object.hasOwn(edit.cells, nodeId)))) {
+      return jsonNoStore({ error: 'The structure of the point has changed' }, { status: 409 });
+    }
+
     // Find thoughts related to this outline point in the shared visual order.
     // A thought begun and left empty says nothing: the model is not asked about it.
     const relatedThoughts = getVisualOrderedThoughtsForOutlinePoint(sermon, outlinePointId).filter(({ text }) => /[\p{L}\p{N}]/u.test(text));
 
-    if (relatedThoughts.length === 0) {
+    if (relatedThoughts.length === 0 && !edit) {
       return jsonNoStore(
         { error: 'No thoughts associated with this outline point' },
         { status: 400 }
@@ -144,6 +156,11 @@ async function generateSermonPointContent(
         outlinePoint.subPoints
       )
     );
+    const input = {
+      sermonTitle: sermon.title, sermonVerse: sermon.verse, point: outlinePoint.text, section, thoughts, subPoints: outlinePoint.subPoints, style,
+      documentLanguage: sermonLanguage(sermon), interfaceLanguage: requestLanguage(request),
+    };
+    const work = operation && { recovery: operation.recovery, deadline: startedAt + PLAN_POINT_MODEL_BUDGET_MS };
     const keyFragments = relatedThoughts.reduce((acc: string[], thought) => {
       if (thought.keyFragments && thought.keyFragments.length > 0) {
         return acc.concat(thought.keyFragments);
@@ -151,23 +168,12 @@ async function generateSermonPointContent(
       return acc;
     }, []);
 
-    // Fetch adjacent outline points for context
-    const adjacentContext = await sermonsRepository.fetchAdjacentOutlinePoints(sermonId, outlinePointId);
-
-    // Generate the content using the AI client
-    const { success, ...answer } = await generatePlanPointContent({
-      sermonTitle: sermon.title,
-      sermonVerse: sermon.verse,
-      point: outlinePoint.text,
-      section,
-      thoughts,
-      keyFragments,
-      subPoints: outlinePoint.subPoints,
-      context: adjacentContext || undefined,
-      style,
-      documentLanguage: sermonLanguage(sermon),
-      interfaceLanguage: requestLanguage(request),
-    }, uid, operation && { recovery: operation.recovery, deadline: startedAt + PLAN_POINT_MODEL_BUDGET_MS });
+    // Generate the content using the AI client; a plan made anew also reads the points beside it.
+    const { success, ...answer } = edit
+      ? await editPlanPointContent({ ...input, pointId: outlinePointId, edit }, uid, work)
+      : await generatePlanPointContent({
+        ...input, keyFragments, context: (await sermonsRepository.fetchAdjacentOutlinePoints(sermonId, outlinePointId)) || undefined,
+      }, uid, work);
 
     if (!success) {
       return jsonNoStore(
@@ -193,12 +199,22 @@ async function generateSermonPointContent(
   }
 }
 
-/** Generate a note-backed proposal. Only the editor can accept and save the text. */
+/**
+ * Generate a note-backed proposal, or — with `?outlinePointId=` in the address — take a round of his edits over the plan
+ * of a point (`utils/planEdits.ts`). Only the editor can accept and save the text.
+ */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const startedAt = performance.now();
   const uid = await getRequiredAuthenticatedUid(request);
   if (!uid) return jsonNoStore({ error: 'Unauthorized' }, { status: 401 });
   const { id } = await params;
+  const editedPointId = request.nextUrl?.searchParams.get('outlinePointId');
+  if (editedPointId) {
+    const edit = planEditRequest.safeParse(await request.json().catch(() => null));
+    if (!edit.success || !request.headers.has(AI_RESULT_OPERATION_HEADER)) return jsonNoStore({ error: 'Invalid request' }, { status: 400 });
+    const style = PLAN_STYLES.find((known) => known === request.nextUrl.searchParams.get('style')) ?? 'memory';
+    return generateSermonPointContent(request, id, editedPointId, uid, style, startedAt, edit.data);
+  }
   try {
     return jsonNoStore(await handleNotePlanProposal(request, uid, id, requestLanguage(request), startedAt));
   } catch (error) {

@@ -183,6 +183,16 @@ export const PROMPT_REGISTRY: Record<string, PromptDescriptor> = {
     hasPrompt: true,
     legacyNames: ["plan_point_content"],
   },
+  "sermon.conspect.point.edit": {
+    area: "sermon",
+    areaLabel: "Проповедь",
+    stageLabel: "План",
+    step: "6.3",
+    display: "Проповедь · План · правки к пункту",
+    where: "«План проповеди» → меню у звёздочек пункта → «Поправить с заметкой»",
+    hasPrompt: true,
+    legacyNames: [],
+  },
   "sermon.export.speech_text": {
     area: "sermon",
     areaLabel: "Проповедь",

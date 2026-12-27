@@ -16,7 +16,7 @@ const standing = version({ id: 'standing', from: [], kind: 'standing', order: 'e
 const shown = (list: PlanVersion[], at: number, over: Partial<ShownVersions> = {}): ShownVersions => ({
   list, at, shown: list[at], comparable: list[at].kind !== 'standing' && list.some(({ kind }) => kind === 'standing'), compared: false, standing: {}, writing: false, settling: false, ...over,
 });
-const actions = (): jest.Mocked<PlanVersionActions> => ({ turn: jest.fn(), compare: jest.fn(), decide: jest.fn(), write: jest.fn() });
+const actions = (): jest.Mocked<PlanVersionActions> => ({ turn: jest.fn(), compare: jest.fn(), goToSource: jest.fn(), decide: jest.fn(), write: jest.fn() });
 const button = (name: RegExp | string) => screen.getByRole('button', { name });
 
 /** «Мне понравился 3 Листать во времени» (owner, 2026-12-22): one count with two arrows in place of a row of buttons. */

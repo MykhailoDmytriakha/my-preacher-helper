@@ -42,11 +42,11 @@ export interface PlanPointInput {
 }
 
 const LOCALES = { en, ru, uk };
-const LAW_NAMES: Record<AppLocale, Record<LabelledPart, { name: string }>> = { en: en.plan.law, ru: ru.plan.law, uk: uk.plan.law };
-const LANGUAGE_NAMES: Record<AppLocale, string> = { en: 'English', ru: 'Russian', uk: 'Ukrainian' };
+export const LAW_NAMES: Record<AppLocale, Record<LabelledPart, { name: string }>> = { en: en.plan.law, ru: ru.plan.law, uk: uk.plan.law };
+export const LANGUAGE_NAMES: Record<AppLocale, string> = { en: 'English', ru: 'Russian', uk: 'Ukrainian' };
 
 /** The short name of a Bible the sermon's own language would not open: the reader of the plan must open this very one. */
-const bibleMark = (language: AppLocale, document: AppLocale) => (bible: BibleId): string | undefined =>
+export const bibleMark = (language: AppLocale, document: AppLocale) => (bible: BibleId): string | undefined =>
   (bible === bibleForLocale(document) ? undefined : LOCALES[language].bible.translations[bible].short);
 
 function systemPrompt({ section, context, keyFragments }: PlanPointInput, language: AppLocale): string {

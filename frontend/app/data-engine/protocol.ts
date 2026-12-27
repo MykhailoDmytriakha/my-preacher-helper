@@ -100,6 +100,8 @@ const fields: Record<string, readonly string[]> = {
   bibleOwnWords: ['bible', 'verse', 'term', 'word', 'removedKey', 'afterRemovals', 'actedAt'],
   // What is known of a phrase searched by its thought (`thoughts.ts`): one document per part, made and never edited.
   bibleThoughts: ['bible', 'phrase', 'part'],
+  // A round of his edits over the plan of a point, with the plan it gave (`usePlanEdits`): made and never edited.
+  planEdits: ['sermonId', 'pointId', 'text', 'rank', 'parent', 'base', 'cells'],
   // Hard questions (`/care/questions`): a theme with its groups and bases, and one document per question.
   hardQuestionThemes: ['title', 'intro', 'rank', 'groups', 'bases'],
   hardQuestions: ['title', 'themeId', 'groupId', 'rank', 'alternates', 'short', 'detail', 'differ', 'scriptureRefs', 'basisIds'],
