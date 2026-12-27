@@ -4,6 +4,7 @@ import { XMarkIcon, CalendarIcon, MapPinIcon } from "@heroicons/react/24/outline
 import { isValid, parseISO } from "date-fns";
 import Link from "next/link";
 import { useId, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { useModalLayer } from '@/hooks/useModalLayer';
@@ -32,7 +33,8 @@ export default function PreachedSermonsWindow({ title, count, empty, entries, re
     /* One rule for every window: holds the page still, answers Escape (`useModalLayer`). */
     const layer = useModalLayer({ onClose });
 
-    return (
+    // Over the whole page, not in its column: there the gap between the page's blocks left a bright strip above the window.
+    return createPortal(
         <div {...layer} className="fixed inset-0 z-[100] flex items-center justify-center overscroll-contain bg-black/50 p-4 backdrop-blur-sm">
             <div
                 role="dialog"
@@ -103,6 +105,7 @@ export default function PreachedSermonsWindow({ title, count, empty, entries, re
                     )}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

@@ -92,6 +92,14 @@ describe('MonthlySermonsModal', () => {
         expect(screen.getByText(/No sermons for this month yet/i)).toBeInTheDocument();
     });
 
+    it('covers the whole page, whatever block of it opened the window', () => {
+        const { container } = render(
+            <div className="space-y-8"><p>Page</p><MonthlySermonsModal isOpen={true} onClose={mockOnClose} monthKey="2024-01" entries={[]} /></div>
+        );
+        expect(container.querySelector('[data-modal-layer]')).toBeNull();
+        expect(document.body.lastElementChild).toHaveAttribute('data-modal-layer', 'true');
+    });
+
     it('renders entries correctly', () => {
         render(
             <MonthlySermonsModal
