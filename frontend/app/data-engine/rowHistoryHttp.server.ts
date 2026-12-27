@@ -6,6 +6,15 @@ import { withStore } from '@/services/storeAvailability.server';
 import {
   assertDataEngineEnabled,
   DataEngineServerError,
+  listSermonChurchHistory,
+  listBibleMarkHistory,
+  listMeetingDateHistory,
+  listGroupMeetingFieldHistory,
+  listPreachDateFieldHistory,
+  listPreachDateHistory,
+  listPreachStatusHistory,
+  listGroupStatusHistory,
+  listSermonVerseHistory,
   listCommentKindHistory,
   listCouncilAssemblyHistory,
   listCouncilOutcomeHistory,
@@ -39,6 +48,15 @@ import {
 } from './server';
 
 const histories = {
+  sermonChurch: { collection: 'sermons', list: listSermonChurchHistory },
+  bibleMark: { collection: 'bibleMarks', list: listBibleMarkHistory },
+  meetingDate: { collection: 'groups', list: listMeetingDateHistory },
+  meetingField: { collection: 'groups', list: listGroupMeetingFieldHistory },
+  preachDateField: { collection: 'sermons', list: listPreachDateFieldHistory },
+  preachDate: { collection: 'sermons', list: listPreachDateHistory },
+  preachStatus: { collection: 'sermons', list: listPreachStatusHistory },
+  groupStatus: { collection: 'groups', list: listGroupStatusHistory },
+  sermonVerse: { collection: 'sermons', list: listSermonVerseHistory },
   groupStepPlacement: { collection: 'groups', list: listGroupStepPlacementHistory },
   groupStepDuration: { collection: 'groups', list: (owner: string, id: string, generation: string, cursor?: string) =>
     listGroupFlowHistory(owner, id, generation, cursor, 'duration') },
