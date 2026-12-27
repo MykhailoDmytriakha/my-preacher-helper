@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
+import { inPageSpring } from '@/utils/pageSpring';
 import { useTranslation } from '@locales/useTranslation';
 
 import { BibleIcon } from '../BibleIcon';
@@ -101,7 +102,7 @@ function useSpot(place: StickerPlace, area: { width: number; height: number; top
     // begins there.
     if (dropped) look(true);
     let frame = 0;
-    const next = () => { if (!frame) frame = window.requestAnimationFrame(() => { frame = 0; if (now) look(false); }); };
+    const next = () => { if (!frame) frame = window.requestAnimationFrame(() => { frame = 0; if (now && !inPageSpring()) look(false); }); };
     const drawing = window.setInterval(next, LOOK_EVERY_MS);
     timers.push(window.setTimeout(() => window.clearInterval(drawing), DRAWN_MS));
     let changing = 0;

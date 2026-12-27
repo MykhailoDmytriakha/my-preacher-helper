@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { inPageSpring } from '@/utils/pageSpring';
+
 /** Gap between the app nav and a panel that sticks under it, and between that panel and the window's bottom. */
 export const STICKY_PANEL_GAP_PX = 16;
 
@@ -31,6 +33,7 @@ export function useWindowFittedPanel(top: number, cssVar: string) {
         let frame = 0;
         const fit = () => {
             frame = 0;
+            if (inPageSpring()) return;
             const shownTop = Math.max(element.getBoundingClientRect().top, top);
             const left = Math.floor(window.innerHeight - shownTop - STICKY_PANEL_GAP_PX);
             element.style.setProperty(cssVar, `${Math.max(0, left)}px`);

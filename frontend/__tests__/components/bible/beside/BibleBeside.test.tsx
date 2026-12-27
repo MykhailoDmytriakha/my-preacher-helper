@@ -347,6 +347,30 @@ describe('the divider', () => {
     expect(awake()).toBe(false);
   });
 
+  it('does not follow the spring of a page pulled past its bottom or its top, and hears the bar move at rest', () => {
+    opened();
+    const bar = document.querySelector('[data-whole-window]') as HTMLElement;
+    let bottom = 65;
+    bar.getBoundingClientRect = () => ({ top: bottom - 65, bottom, height: 65 }) as DOMRect;
+    jest.spyOn(document.documentElement, 'scrollHeight', 'get').mockReturnValue(HEIGHT + 500);
+    let scrollY = 0;
+    Object.defineProperty(window, 'scrollY', { configurable: true, get: () => scrollY });
+    const scrollTo = (y: number, barAt: number) => {
+      scrollY = y;
+      bottom = barAt;
+      act(() => { window.dispatchEvent(new Event('scroll')); });
+      return area().style.top;
+    };
+    try {
+      expect(scrollTo(500, 65)).toBe('65px');
+      expect([scrollTo(540, 25), scrollTo(620, -55), scrollTo(503, 62), scrollTo(500, 65)]).toEqual(['65px', '65px', '65px', '65px']);
+      expect([scrollTo(-30, 95), scrollTo(-2, 67)]).toEqual(['65px', '65px']);
+      expect(scrollTo(0, 102)).toBe('102px');
+    } finally {
+      delete (window as unknown as Record<string, unknown>).scrollY;
+    }
+  });
+
   it('stands on the side it was put to after a reload that lost the device’s storage', () => {
     opened();
     fireEvent.click(screen.getByRole('button', { name: 'bible.beside.swap' }));

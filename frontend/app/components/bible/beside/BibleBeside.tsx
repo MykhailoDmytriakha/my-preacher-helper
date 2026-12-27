@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { toast } from 'sonner';
 
 import { hasOpenLayer } from '@/utils/modalLayerRegistry';
+import { inPageSpring } from '@/utils/pageSpring';
 import { setPageInsets } from '@/utils/pageWidth';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -37,6 +38,7 @@ function useArea(page: string, away: boolean) {
     const now = document.querySelector<HTMLElement>('[data-whole-window]');
     setBar(now);
     const measure = () => {
+      if (inPageSpring()) return;
       const top = Math.max(0, Math.round(now?.getBoundingClientRect().bottom ?? 0));
       const next = { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight - top, top };
       setArea((was) => (was.width === next.width && was.height === next.height && was.top === next.top ? was : next));
