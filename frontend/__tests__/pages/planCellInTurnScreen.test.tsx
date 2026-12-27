@@ -59,7 +59,7 @@ const points = ['p1', 'p2'] as const;
 type Cell = typeof points[number];
 /** Every point has one Save, whatever it says it does. */
 const card = (cell: Cell) => screen.getAllByRole('button', { name: /^plan\.(save|versions\.(save|keep))$/ })[points.indexOf(cell)].closest<HTMLElement>('.rounded-lg')!;
-const button = (cell: Cell, name: string) => [...card(cell).querySelectorAll('button')].find(element => element.title === name);
+const button = (cell: Cell, name: string) => [...card(cell).querySelectorAll('button')].find(element => element.title.replace(/ \((⌘|Ctrl\+)S\)$/, '') === name);
 const shown = (cell: Cell) => (card(cell).querySelector('.tiptap') ?? card(cell).querySelector('[data-testid=markdown], .plan-cell-reading'))!.textContent;
 const stored = async (cell: Cell) => ((await stand.world.snapshot(resource)).value!.planText as Record<string, string>)[cell];
 const history = () => JSON.stringify(stand.world.history(resource));

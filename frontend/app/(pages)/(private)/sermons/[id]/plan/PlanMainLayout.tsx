@@ -38,6 +38,7 @@ import PlanMissingParts from "./PlanMissingParts";
 import { planNodesForPoint, pointHasContent } from "./planNodes";
 import { PlanPointRequest, PlanVersionCell, PlanVersionNotes, PlanVersionTurn, versionSaveLabel } from "./PlanPointVersions";
 import { roundOnScreen, showsCells } from "./usePlanEdits";
+import { PLAN_SAVE_CARD, usePlanSaveKey, withSaveKey } from "./usePlanSaveKey";
 
 import type { PlanPointResult } from "./planPointResult.client";
 import type {
@@ -439,6 +440,10 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
   const choosing = Boolean(versions && !versions.writing);
   const isLit = isModified || choosing;
   const save = () => onSaveSermonPoint(outlinePoint.id, cellsOfThisPoint, sectionKey);
+  const pressSave = () => void (versions ? texts.actions.decide(outlinePoint.id, save) : save());
+  const writing = isEditMode && !looked;
+  const card = useRef<HTMLHeadingElement>(null);
+  usePlanSaveKey(writing, !settling && isModified ? pressSave : undefined, card);
 
   useEffect(() => {
     onSyncPairHeights(sectionKey, outlinePoint.id);
@@ -456,10 +461,11 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
   return (
     <div
       ref={ref}
+      {...PLAN_SAVE_CARD}
       key={outlinePoint.id}
       className={`h-full bg-white dark:bg-gray-800 border rounded-lg py-4 ${INNER_FRAME_SIDE[4]} shadow-sm`}
     >
-      <h3 className={`font-semibold text-lg mb-2 ${sectionToneClasses.text} flex justify-between items-center gap-2 ${hoverActions.row}`}>
+      <h3 ref={card} className={`font-semibold text-lg mb-2 ${sectionToneClasses.text} flex justify-between items-center gap-2 ${hoverActions.row}`}>
         <span className="flex min-w-0 flex-1 items-baseline gap-1">
           <span className="shrink-0 opacity-60">{pointIndex + 1}.</span>
           {!names ? <span className="min-w-0 px-1">{outlinePoint.text}</span> : <EditableTitle value={outlinePoint.text}
@@ -469,14 +475,15 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
           {versions && <PlanVersionTurn pointId={outlinePoint.id} versions={versions} actions={texts.actions} />}
           <Button
             className="inline-flex h-8 w-8 items-center justify-center !p-0"
-            onClick={() => void (versions ? texts.actions.decide(outlinePoint.id, save) : save())}
+            onClick={pressSave}
             variant={isLit ? "section" : "default"}
             sectionColor={isLit ? sectionColors : undefined}
             // Emptying the text is a legitimate edit — gating on "has content" left the
             // stored text impossible to remove.
             // A newer text on its way does not hold the choice between the ones that are here.
             disabled={settling || (!choosing && !isModified && isSaved)}
-            title={t(versions && choosing ? versionSaveLabel(versions) : "plan.save")}
+            title={withSaveKey(t(versions && choosing ? versionSaveLabel(versions) : "plan.save"), writing)}
+            ariaLabel={t(versions && choosing ? versionSaveLabel(versions) : "plan.save")}
           >
             <Save className="h-4 w-4" />
           </Button>

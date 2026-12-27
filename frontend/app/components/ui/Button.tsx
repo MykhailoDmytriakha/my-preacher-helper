@@ -12,6 +12,8 @@ interface ButtonProps {
   disabled?: boolean;
   children: React.ReactNode;
   title?: string;
+  /** The button's own name where the title says more than it, a key for one. */
+  ariaLabel?: string;
 }
 
 /**
@@ -41,6 +43,7 @@ export const Button = ({
   disabled,
   children,
   title,
+  ariaLabel,
 }: ButtonProps) => {
   const baseClasses = "px-4 py-2 text-sm font-medium rounded-md transition-colors";
   const sectioned = variant === "section" && sectionColor;
@@ -62,6 +65,7 @@ export const Button = ({
         } as React.CSSProperties)
         : undefined}
       title={title}
+      aria-label={ariaLabel}
     >
       {children}
     </button>

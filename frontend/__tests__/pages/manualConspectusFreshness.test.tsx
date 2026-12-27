@@ -1572,7 +1572,7 @@ describe('manual deletion locks', () => {
         expect(transferredBackup).toBeDefined();
         saveDraft(independentBackup, updated[nodeId]);
       }
-      fireEvent.click(screen.getAllByTitle('plan.save')[pointIndex]);
+      fireEvent.click(screen.getAllByTitle(/^plan\.save( |$)/)[pointIndex]);
       await waitFor(() => expect(reached).toBe(true));
       if (departure === 'keep typing') typeAtEnd(editor, ' Typed after Save.');
       if (departure === 'rename the point') {
@@ -1698,7 +1698,7 @@ describe('manual deletion locks', () => {
     const { parent, child, other, gate } = await begin();
     expect(parent.isEditable).toBe(false);
     expect(child.isEditable).toBe(false);
-    expect(screen.getAllByTitle('plan.save')[0]).toBeDisabled();
+    expect(screen.getAllByTitle(/^plan\.save( |$)/)[0]).toBeDisabled();
     await attemptTyping(parent);
     await attemptTyping(child);
     expect(markdown(parent)).toBe('Opening.');
@@ -1811,7 +1811,7 @@ describe('manual deletion locks', () => {
     await act(async () => { await mockConspectus.savePoint('p1', 'introduction', ['p1', 'child']); });
     expect((harness.server.value?.planText as Record<string, string>).p1).toBe('Phone words.');
     typeAtEnd(parent, ' New edit.');
-    fireEvent.click(screen.getAllByTitle('plan.save')[0]);
+    fireEvent.click(screen.getAllByTitle(/^plan\.save( |$)/)[0]);
     await waitFor(() => expect((harness.server.value?.planText as Record<string, string>).p1).toBe('Phone words. New edit.'));
     expect(toast.error).toHaveBeenCalledTimes(1);
   });
@@ -1961,7 +1961,7 @@ describe('manual deletion locks', () => {
     expect(mockPlanTextWrites).toHaveBeenCalledTimes(1);
     await act(async () => { gate.resolve(); });
     await waitFor(() => expect(screen.queryByTitle('plan.deleteSubPoint')).not.toBeInTheDocument());
-    fireEvent.click(screen.getAllByTitle('plan.save')[0]);
+    fireEvent.click(screen.getAllByTitle(/^plan\.save( |$)/)[0]);
     expect(markdown(parent).match(/Child words\./g)).toHaveLength(1);
     await waitFor(() => expect((harness.server.value?.planText as Record<string, string>).p1).toBe('Opening.\n\nChild words.'));
     expect(mockPlanTextWrites).toHaveBeenCalledTimes(1);

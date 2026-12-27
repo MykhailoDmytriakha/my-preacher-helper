@@ -44,6 +44,7 @@ import useCopyFormattedContent from "../useCopyFormattedContent";
 import { useEnginePlanWriter } from "../useEnginePlanWriter";
 import { usePlanDraftSources } from "../usePlanDraftSources";
 import { usePlanPointVersions, type PlanVersionActions, type ShownVersions } from "../usePlanPointVersions";
+import { PLAN_SAVE_CARD, usePlanSaveKey, withSaveKey } from "../usePlanSaveKey";
 import usePlanViewMode, { usePlanScreenOnCopy } from "../usePlanViewMode";
 
 
@@ -119,9 +120,14 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
   const choosing = Boolean(versions && !versions.writing);
   const isLit = isModified || choosing;
   const save = () => conspectus.savePoint(point.id, section, nodeIds);
+  const held = !isLit || Boolean(versions?.settling) || (choosing && awaitingChoice) || nodeIds.some(id => conspectus.busyNodeIds.has(id));
+  const pressSave = () => void (versions ? versionActions.decide(point.id, save) : save());
+  const writing = !readOnly && !looked && nodeIds.some((id) => editingIds[id]);
+  const card = useRef<HTMLDivElement>(null);
+  usePlanSaveKey(writing, !held && isModified ? pressSave : undefined, card);
 
   return (
-    <div className={`h-full rounded-lg border bg-white py-4 ${INNER_FRAME_SIDE[4]} shadow-sm dark:bg-gray-800`}>
+    <div ref={card} {...PLAN_SAVE_CARD} className={`h-full rounded-lg border bg-white py-4 ${INNER_FRAME_SIDE[4]} shadow-sm dark:bg-gray-800`}>
       <h3 className={`mb-2 flex items-center justify-between gap-2 text-lg font-semibold ${tone.text} ${hoverActions.row}`}>
         <span className="flex min-w-0 flex-1 items-baseline gap-1">
           <span className="shrink-0 opacity-60">{index + 1}.</span>
@@ -136,8 +142,8 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
           {noteMode && <NotePointGenerateButton point={point} section={section} />}
           <button
             type="button"
-            onClick={() => void (versions ? versionActions.decide(point.id, save) : save())}
-            disabled={!isLit || Boolean(versions?.settling) || (choosing && awaitingChoice) || nodeIds.some(id => conspectus.busyNodeIds.has(id))}
+            onClick={pressSave}
+            disabled={held}
             /**
              * THE SAME SIGNAL AS THE PAIRED SCREEN: the button lights up in the section's
              * colour while something is unsaved. Two screens over one plan teaching different
@@ -148,7 +154,7 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
                 ? `${tone.saveButton} text-white`
                 : "bg-gray-200 text-gray-800 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600"
             }`}
-            title={t(versions && choosing ? versionSaveLabel(versions) : "plan.save")}
+            title={withSaveKey(t(versions && choosing ? versionSaveLabel(versions) : "plan.save"), writing)}
             aria-label={t(versions && choosing ? versionSaveLabel(versions) : "plan.save")}
           >
             <Save className="h-4 w-4" />

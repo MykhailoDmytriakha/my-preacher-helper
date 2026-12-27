@@ -789,7 +789,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     const textareas = await screen.findAllByPlaceholderText('No content');
     fireEvent.change(textareas[0], { target: { value: 'Updated Intro Content' } });
 
-    const saveButtons = await screen.findAllByTitle('Save');
+    const saveButtons = await screen.findAllByTitle(/^Save( |$)/);
     expect(saveButtons[0]).toBeEnabled();
     fireEvent.click(saveButtons[0]);
 
@@ -845,7 +845,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
 
     await act(async () => { await harness.remote({ planText: { 'intro-p1': 'Rewritten on the phone' } }); });
 
-    const saveButtons = await screen.findAllByTitle('Save');
+    const saveButtons = await screen.findAllByTitle(/^Save( |$)/);
     fireEvent.click(saveButtons[0]);
 
     await waitFor(() => {
@@ -913,7 +913,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     expect(storedPlanText()['intro-p1']).not.toBe('Mock Generated Content');
     // One Save a point, and it says what it does. A comparison is for looking: the pencil stands with a text.
     const intro = within(introduction);
-    expect(intro.queryByTitle('Save')).not.toBeInTheDocument();
+    expect(intro.queryByTitle(/^Save( |$)/)).not.toBeInTheDocument();
     expect(intro.getByTitle('plan.versions.save')).toBeEnabled();
     expect(intro.queryByTitle('Edit Mode')).not.toBeInTheDocument();
     await turn('earlier');
@@ -936,7 +936,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     await waitFor(noVersions);
     const intro = within(screen.getByTestId('plan-introduction-right-section'));
     expect(intro.getByText('Mock Generated Content')).toBeInTheDocument();
-    await waitFor(() => expect(intro.getByTitle('Save')).toBeDisabled());
+    await waitFor(() => expect(intro.getByTitle(/^Save( |$)/)).toBeDisabled());
     expect(readDraft(planPointResultKey('test-user', resource.id, 'intro-p1'))).toBeNull();
   });
 
@@ -1405,7 +1405,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
         await screen.findByTestId('plan-introduction-right-section');
         fireEvent.click(screen.getAllByTitle('Edit Mode')[0]);
         fireEvent.change((await screen.findAllByPlaceholderText('No content'))[0], { target: { value: 'Saved here' } });
-        fireEvent.click((await screen.findAllByTitle('Save'))[0]);
+        fireEvent.click((await screen.findAllByTitle(/^Save( |$)/))[0]);
         expect(window.location.pathname + window.location.search).toBe('/sermons/test-sermon-id/plan?planView=edit');
         // Application metadata may remain, but dispatch markers must not bypass Next's URL integration.
         expect(window.history.state ?? {}).not.toHaveProperty('__NA');
@@ -1610,7 +1610,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       expect(editor.state.selection.toJSON()).toEqual({ type: 'text', anchor: 4, head: 4 });
       act(() => { editor.commands.insertContent('X'); });
       expect(markdown(editor)).toBe(expected);
-      fireEvent.click(within(intro).getByTitle('Save'));
+      fireEvent.click(within(intro).getByTitle(/^Save( |$)/));
       await waitFor(() => expect(storedPlanText()['intro-p1']).toBe(markdown(editor)));
     } finally { view.unmount(); mockRealEditor = false; }
   });
@@ -1660,10 +1660,10 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       expect(await findTurner()).toBeInTheDocument();
       expect(markdown(editor)).toBe('Phone words.');
       expect(mockToast.success).not.toHaveBeenCalledWith('Content generated');
-      fireEvent.click(within(intro).getByTitle('Save'));
+      fireEvent.click(within(intro).getByTitle(/^Save( |$)/));
       expect(storedPlanText()['intro-p1']).toBe('Phone words.');
       typeAtEnd(editor, ' After');
-      fireEvent.click(within(intro).getByTitle('Save'));
+      fireEvent.click(within(intro).getByTitle(/^Save( |$)/));
       await waitFor(() => expect(storedPlanText()['intro-p1']).toBe('Phone words. After'));
     } finally { view.unmount(); mockRealEditor = false; global.fetch = previousFetch; }
   });
