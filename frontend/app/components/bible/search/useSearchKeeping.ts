@@ -74,5 +74,5 @@ export function useSearchKeeping(keep: SearchToKeep | null, bible: BibleId, inSi
   }, [typed, keepKey, inSight, keepShown]);
 
   useVisibleRest(keep?.byRest && !isDeclined ? `${keepKey}#${typed}#${keep.meaning}` : null, inSight, KEEP_AFTER_MS, keepShown);
-  return { keepLine, keepShown, forgetEntry, declineAll, launched };
+  return { keepLine, keepShown, forgetEntry, declineAll, launched, isDeclined };
 }

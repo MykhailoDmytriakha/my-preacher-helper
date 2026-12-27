@@ -12,7 +12,7 @@ import { useFollowAfterClose } from '../useFollowAfterClose';
 import { useVerseWordSenses } from '../wordPick/useVerseWordSenses';
 
 import { FoundBar } from './FoundBar';
-import { askForList, chooseFound, closeFound, foundAt, foundKey, foundListKey, foundSteps, type FoundVerse, type FoundByThought, type FoundWordsSearch, heldOrder, listSteps, showFound, shownFor, takeListAsked, useChosenFound, useFoundSearch } from './foundInBible';
+import { askForList, chooseFound, closeFound, foundAt, foundKey, foundListKey, foundListPlace, foundSteps, type FoundVerse, type FoundByThought, type FoundWordsSearch, heldOrder, listSteps, setFoundSheet, sheetPlaceOf, showFound, shownFor, takeListAsked, takeSheetBack, useChosenFound, useFoundSearch } from './foundInBible';
 import { foundOrder } from './foundOrder';
 import { FoundPanel, type FoundOfWords } from './FoundPanel';
 import { FoundWordChips, FoundWordsLead } from './FoundWords';
@@ -140,6 +140,14 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   // frame later (`useFollowAfterClose`: on iOS a jump made under a window was undone when the window let the page go).
   const [listOpened, setListOpened] = useState<object | null>(null);
   const closeList = useCallback(() => setListOpened(null), []);
+  // A sheet that stood open at a reload opens again, when its verses are here.
+  const canOpen = Boolean(shown && !column && placed && verses?.verses.length && !verses.loading);
+  useEffect(() => { if (canOpen && takeSheetBack()) setListOpened({}); }, [canOpen]);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (listOpened || wasOpen.current) setFoundSheet(Boolean(listOpened));
+    wasOpen.current = Boolean(listOpened);
+  }, [listOpened]);
   const goFromList = useFollowAfterClose(Boolean(listOpened), closeList, onGo);
   const backFromList = useFollowAfterClose(Boolean(listOpened), closeList, backToSearch);
   const closeFromList = useFollowAfterClose(Boolean(listOpened), closeList, closeFound);
@@ -190,10 +198,12 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
     if (!column) setListOpened({});
   }, [bible, column]);
 
+  // After a reload the verses come book by book: until they are all here a list without a place of its own is shown.
+  const awaited = Boolean(foundListPlace(placeKey)?.reloaded) && (!placed || Boolean(verses?.loading));
   const panel = shown && verses && column ? (
     <FoundPanel
       // Another search is another list: drawn from its first hundred.
-      key={listKey}
+      key={awaited ? `${listKey} awaited` : listKey}
       line={shown.line}
       title={printed}
       words={ofWords}
@@ -203,7 +213,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
       arrived={arrivedAt && arrival ? { key: arrivedAt.key, of: arrival } : null}
       locale={locale}
       look={wide ? 'column' : 'sticky'}
-      keepAs={placeKey}
+      keepAs={awaited ? undefined : placeKey}
       onGo={onGo}
       onBack={backToSearch}
       onClose={closeFound}
@@ -240,8 +250,9 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
         arrived={at ? { key: at.key, of: listOpened } : null}
         locale={locale}
         look="sheet"
-        // Read from its top, the list of words would begin again at each opening: there it goes on from where he left it.
-        keepAs={words ? placeKey : undefined}
+        // Read from its top, the list of words would begin again at each opening: there it goes on from where he left it. Another
+        // list opens at the verse read; its place is kept for a reload alone.
+        keepAs={words ? placeKey : sheetPlaceOf(placeKey)}
         titleId={listTitleId}
         onGo={goFromList}
         onBack={backFromList}

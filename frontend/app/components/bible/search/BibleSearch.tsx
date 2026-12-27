@@ -37,6 +37,7 @@ import { SearchResults, type ReadLabels, type VerseRow } from './SearchResults';
 import { SignBar, type SearchSign } from './SignBar';
 import { askMoreOfThought, askThought, askWhichSay, changeWord, comesFrom, isByMeaning, learnedNow, lineOf, setByMeaning, thoughtNow, useThought, useThoughtParts, useThoughtsRead, type ThoughtPhrase } from './thoughts';
 import { useDictionary } from './useDictionary';
+import { useLineOverReload } from './useLineOverReload';
 import { useSearchKeeping } from './useSearchKeeping';
 import { useSimilar } from './useSimilar';
 import { useWordsRead } from './useWordsRead';
@@ -80,6 +81,8 @@ export type BibleSearchProps = {
   onOpenFound?: (search: { line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought }, target: OpenTarget) => void;
   /** «К поиску» from the found verses: the window opens on that search, on the verse last stood at, as a search of the history does. */
   startSearch?: { line: string; asWords: boolean } | null;
+  /** Whose line it is, to be there again after a reload (`overReload.ts`); absent — it is not kept. */
+  overReload?: 'line' | 'window';
   /** What stands under an empty line: the books, the trail, the chapters. */
   children?: ReactNode;
   /** The word on a found place's button where pressing it does not open it (a comment moved: «Сюда»). */
@@ -136,7 +139,7 @@ function AllInBibleButton({ allInBible }: { allInBible: { label: string; count: 
   );
 }
 
-export function BibleSearch({ bible, locale, wide, surface, hereBook = null, autoFocus = false, openWithRecent = false, onOpen, onOpenFound, startSearch = null, children, actionLabel, readLabels, keepsLine = false }: BibleSearchProps) {
+export function BibleSearch({ bible, locale, wide, surface, hereBook = null, autoFocus = false, openWithRecent = false, onOpen, onOpenFound, startSearch = null, children, actionLabel, readLabels, keepsLine = false, overReload }: BibleSearchProps) {
   const { t, i18n } = useTranslation();
   // The search by the thought asks a model and is kept in the account: a guest searches by the words alone.
   const guest = useGuestVisit();
@@ -293,7 +296,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // The history keeps a search worked with (`searchKeeping.ts`).
   // An IME's word being composed is not yet the line: no clock, no keys (Codex review, 2026-10-27).
   const [composing, setComposing] = useState(false);
-  const { keepLine, keepShown, forgetEntry, declineAll, launched } = useSearchKeeping(keep, bible, line.trim() !== '' && panel === 'none' && deferred === line && !composing, line);
+  const { keepLine, keepShown, forgetEntry, declineAll, launched, isDeclined } = useSearchKeeping(keep, bible, line.trim() !== '' && panel === 'none' && deferred === line && !composing, line);
 
   const pickable = model.rows.filter((row) => row.type === 'place' || row.type === 'book' || row.type === 'verse' || row.type === 'showMore');
   // Nothing chosen yet: the first row. A chosen row that left the list (beyond those shown) chooses
@@ -581,6 +584,13 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // over the page from inside the line's part of it (a book of the list below): portalled, its keys still
   // bubble here through React, and this took Escape from that window (Codex review, 2026-10-23).
   const rootRef = useRef<HTMLDivElement | null>(null);
+  useLineOverReload(overReload ?? null, rootRef, { bible, line, asWords, limit: limitFor(line), chosen: chosenKey }, !index.loading && !thought?.judging, panel === 'none' ? model.rows.length : 0, isDeclined, (was) => {
+    writeKept(was.line, was.asWords);
+    setMore({ line: lineKey(was.line), asWords: was.asWords, limit: was.limit });
+    awaitedInSight.current = null;
+    setChosenKey(was.chosen);
+    setSelectedKey(was.chosen);
+  });
   const onEscape = (event: React.KeyboardEvent) => {
     if (event.key !== 'Escape' || !rootRef.current?.contains(event.target as Node)) return;
     // The reader's search window opens on its kept searches: with the line empty they are the window itself,

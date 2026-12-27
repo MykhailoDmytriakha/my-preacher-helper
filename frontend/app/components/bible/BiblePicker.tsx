@@ -20,11 +20,13 @@ import { booksOf } from './bookOrder';
 import { ChapterChoice, type ChapterChoiceProps, type ChosenVerses } from './ChapterChoice';
 import { GroupBooks } from './GroupBooks';
 import { BibleSearch } from './search/BibleSearch';
+import { heldOverReload } from './search/overReload';
 import { useBookTexts, useBookTextsState } from './useBookTexts';
 import { useSheetPull } from './useSheetPull';
 
 import type { FoundByThought, FoundWordsSearch } from './search/foundInBible';
 import type { FoundSearch } from './search/foundInBible';
+import type { LineNow } from './search/useLineOverReload';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BibleSearchPlace as Place } from '@/utils/bibleSearch/place';
 
@@ -945,6 +947,8 @@ export function useSearchPicker({ bookId, bible, locale, wide, look, folded = fa
   const lineTrigger = useRef<HTMLButtonElement | null>(null);
   const triggerRef = look === 'header' ? headerTrigger : lineTrigger;
   const label = t('bible.search.openSearch');
+  // Open as the page was reloaded, it is open again on the same search; the line itself takes it back.
+  useEffect(() => { if (heldOverReload<LineNow>('window')?.bible === bible) setOpen(true); }, [bible]);
   useEffect(() => {
     if (!request) return;
     setStart(request);
@@ -986,6 +990,7 @@ export function useSearchPicker({ bookId, bible, locale, wide, look, folded = fa
           locale={locale}
           wide={wide}
           surface="window"
+          overReload="window"
           hereBook={bookId}
           autoFocus
           openWithRecent

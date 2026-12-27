@@ -45,6 +45,19 @@ describe('a gap hardly wider than it', () => {
   });
 });
 
+describe('a gap that holds it with its air and no more', () => {
+  afterEach(() => { delete (document as unknown as Record<string, unknown>).elementsFromPoint; });
+  it('is found on the page', () => {
+    document.body.innerHTML = '<button></button><button></button>';
+    const [above, below] = document.querySelectorAll('button');
+    const place = (element: HTMLElement, top: number, bottom: number) => { element.getBoundingClientRect = () => ({ left: 900, right: 1000, top, bottom, width: 100, height: bottom - top }) as DOMRect; };
+    place(above, 0, 203);
+    place(below, 335, 768);
+    document.elementsFromPoint = (_x, y) => (y <= 203 ? [above] : y >= 335 ? [below] : []);
+    expect(findSpot(at('side', 'right', 1, 0.6), { width: 1000, height: 768 }, (box) => pressedUnder(box, null))).toMatchObject({ top: 205 });
+  });
+});
+
 describe('what is under it', () => {
   const rect = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom, width: right - left, height: bottom - top }) as DOMRect;
   const box = { left: 900, top: 100, width: 28, height: 128 };
@@ -70,7 +83,7 @@ describe('what is under it', () => {
   it('is a button whose press reaches past its own edge', () => {
     const chip = under('<button></button>', rect(860, 60, 960, 90));
     document.elementsFromPoint = (_x, y) => (y <= 99 ? [chip] : []);
-    expect(pressedUnder(box, null)).toMatchObject({ top: 60, bottom: 98 });
+    expect(pressedUnder(box, null)).toMatchObject({ top: 60, bottom: 98.5 });
   });
 
   it('is a card or a line too, not the page’s own ground', () => {

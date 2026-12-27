@@ -4,6 +4,7 @@ import { User, onAuthStateChanged } from 'firebase/auth';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { bindSearchOwner } from '@/components/bible/search/overReload';
 import { auth } from '@/services/firebaseAuth.service';
 import { recordLastSeen } from '@/services/lastSeen.client';
 import { claimPendingReferral } from '@/services/referral.client';
@@ -47,6 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let previousUid: string | null | undefined;
 
     bindDraftStorageOwner(() => auth.currentUser?.uid);
+    bindSearchOwner(() => auth.currentUser?.uid);
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       const nextUid = firebaseUser?.uid ?? null;
       if (previousUid !== undefined && previousUid !== nextUid) {

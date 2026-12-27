@@ -149,15 +149,18 @@ export function FoundPanel({ line, title = line, words, found, atKey, chosenKey 
     const first = !shownOnce.current;
     shownOnce.current = true;
     takePlace();
+    // Back after a reload the list stands as it was left, wherever the reading does.
+    const asLeft = first && Boolean(placeKept?.reloaded);
+    if (asLeft && arrived) brought.current = arrived.of;
     if (!unplaced.current) toBring.current = null;
-    if (first && arrived && arrived.key !== atKey) { waiting.current = arrived.of; waitingFrom.current = atKey; }
+    if (first && !asLeft && arrived && arrived.key !== atKey) { waiting.current = arrived.of; waitingFrom.current = atKey; }
     if (!first && waiting.current && arrived?.of === waiting.current && atKey !== waitingFrom.current && atKey !== arrived.key) {
       brought.current = waiting.current;
       waiting.current = null;
     }
     const fresh = arrived && arrived.of !== brought.current && (arrived.of !== waiting.current || arrived.key === atKey) ? arrived : null;
     // Words of a verse are read from the top, wherever the reading stands.
-    const key = words ? null : first ? (atKey ?? fresh?.key ?? null) : fresh?.key ?? null;
+    const key = words || asLeft ? null : first ? (atKey ?? fresh?.key ?? null) : fresh?.key ?? null;
     const row = key ? rowOf(list, key) : null;
     if (key && row) {
       if (fresh && fresh.key === key) brought.current = fresh.of;

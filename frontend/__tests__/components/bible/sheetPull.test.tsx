@@ -136,3 +136,14 @@ it('a first move that is not clear yet is left to a strip scrolled sideways', ()
   expect(takesMove(chip, -1, 2)).toBe(true);
   expect(takesMove(chip, -1, 9)).toBe(false);
 });
+
+it('a second finger beside the sheet ends the pull too', () => {
+  open();
+  const head = screen.getByText('found');
+  finger(head, 100, 300);
+  fireEvent.touchStart(document.body, { touches: [{ clientX: 100, clientY: 300 }, { clientX: 20, clientY: 20 }] });
+  lift(head);
+  act(() => { jest.advanceTimersByTime(300); });
+  expect(sheet().style.transform).toBe('');
+  expect(close).not.toHaveBeenCalled();
+});

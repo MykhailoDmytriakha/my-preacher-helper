@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { resolveAppLocale } from '@/utils/appLocale';
@@ -20,7 +20,7 @@ import { usePlaceTrail } from './placeTrailStore';
 import { BibleListSwitch, type BibleListView } from './recent/BibleListSwitch';
 import { RecentInBibleList } from './recent/RecentInBible';
 import { BibleSearch } from './search/BibleSearch';
-import { askForList, foundKey, openedAlone, showFound } from './search/foundInBible';
+import { askForList, foundKey, openedAlone, showFound, takeFoundBack } from './search/foundInBible';
 
 import type { LastPlace } from './lastPlace';
 import type { BibleId } from '@/utils/bibles';
@@ -44,6 +44,8 @@ type BibleBookListProps = {
 export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible, view = 'books', onView, onOpenHref }: BibleBookListProps) {
   const { t, language: interfaceLanguage } = useTranslation();
   const locale = resolveAppLocale(interfaceLanguage);
+  // Reloaded here, the found verses kept beside the text are there when he comes to it.
+  useEffect(takeFoundBack, []);
   const lastBookId = lastPlace ? bookIdFromSlug(lastPlace.slug) : undefined;
   // "Continue" in the Bible read now, even when the place was left in another one.
   const continueAt = lastPlace && lastBookId
@@ -80,6 +82,7 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible, view = 
         locale={locale}
         wide={wide}
         surface="page"
+        overReload="line"
         autoFocus={wide}
         onOpen={({ bookId, ...place }, fromSearch) => {
           // A verse of a search opens alone from here: a search kept beside the text in the reader is put away.

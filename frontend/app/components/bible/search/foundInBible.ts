@@ -1,21 +1,23 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
-import { lineKey } from '@/utils/bibleSearch/words';
+import { matchesSurface, type WordMatcher } from '@/utils/bibleSearch/wordForms';
+import { lineKey, piecesOfText } from '@/utils/bibleSearch/words';
 import { forgetBetweenVisits } from '@/utils/guestVisit';
 
 import { rememberWords } from '../searchHistoryStore';
 
+import { keepOverReload, takeOverReload } from './overReload';
+
 import type { BibleId } from '@/utils/bibles';
 import type { VerseHit } from '@/utils/bibleSearch/searchIndex';
-import type { WordMatcher } from '@/utils/bibleSearch/wordForms';
 
 /*
  * THE FOUND VERSES SHOWN IN THE BIBLE (the owner's choice on the canvas «Путь в Библию», 30.10, «Поиск → Библия»): a
  * search opened in the reader keeps its verses beside the text — the list instead of the trail, a mark on the minimap,
  * a frame round each found verse — until the person closes it; «К поиску» brings back the same search window on the
- * verse stood at. The search is kept here, in the page's memory: the reader is made anew for each book, and the found
+ * verse stood at. The search is kept here, in the page's memory, and over a reload of it (`overReload.ts`): the reader is made anew for each book, and the found
  * verses go from book to book with the person. What a line finds is the search's own (`utils/bibleSearch`).
  */
 
@@ -53,9 +55,31 @@ export type FoundListPlace = {
   /** The verses as the list had them, when it has an order of its own, and how tall the row over them stood. */
   list?: readonly FoundVerse[];
   lead?: number;
+  /** From before a reload: taken once the verses are all here again and the reading stands at its place, and nothing is brought over it. */
+  reloaded?: boolean;
 };
 /** How far a list may be scrolled and still stand at its top: there a new order is taken at once. */
 export const LIST_TOP_PX = 24;
+
+/** The search as a reload keeps it: a matcher is a function, so the words it lit in these verses go instead. */
+type HeldSearch = Omit<FoundSearch, 'byThought'> & { byThought?: Omit<FoundByThought, 'matchers'> & { lit: string[] } };
+/** What changes while he reads is kept apart: a long list is not written again with each scroll of it. */
+type HeldPlace = { chosen: string | null; place: FoundListPlace | null; sheet: boolean };
+
+const litKey = (word: string, surface: string) => `${word} ${surface}`;
+
+function litIn({ verses, matchers }: FoundByThought): string[] {
+  const lit = new Set<string>();
+  verses.forEach(({ text }) => piecesOfText(text).forEach((piece) => {
+    const { word } = piece;
+    if (word !== null && matchers.some((matcher) => matchesSurface(matcher, word, piece.text))) lit.add(litKey(word, piece.text));
+  }));
+  return [...lit];
+}
+
+const matcherOfLit = (lit: ReadonlySet<string>): WordMatcher => ({
+  term: '', pattern: false, tooShort: false, key: 'lit', test: (word) => lit.has(litKey(word, word)), testSurface: (word, surface) => lit.has(litKey(word, surface)),
+});
 
 let shown: FoundSearch | null = null;
 /**
@@ -65,8 +89,67 @@ let shown: FoundSearch | null = null;
  */
 let chosen: string | null = null;
 let listPlace: FoundListPlace | null = null;
+/** The list stands open as a sheet, where no column fits. */
+let sheet = false;
+let sheetBack = false;
 const listeners = new Set<() => void>();
-const tell = () => listeners.forEach((listener) => listener());
+
+let searchKept: FoundSearch | null = null;
+let keeping: ReturnType<typeof setTimeout> | undefined;
+const KEEP_AFTER_MS = 250;
+function keep(): void {
+  clearTimeout(keeping);
+  keeping = undefined;
+  if (shown !== searchKept) {
+    searchKept = shown;
+    const { byThought, ...search } = shown ?? { byThought: undefined };
+    keepOverReload('found', shown && ({
+      ...search, ...(byThought && { byThought: { verses: byThought.verses, windowOrder: byThought.windowOrder, lit: litIn(byThought) } }),
+    } as HeldSearch));
+  }
+  const place = listPlace && { of: listPlace.of, range: listPlace.range, top: listPlace.top, pressed: listPlace.pressed };
+  keepOverReload('place', shown && ({ chosen, place, sheet } satisfies HeldPlace));
+}
+const keepSoon = () => { keeping ??= setTimeout(keep, KEEP_AFTER_MS); };
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { if (keeping) keep(); });
+
+const tell = () => {
+  if (shown) keepSoon();
+  else keep();
+  listeners.forEach((listener) => listener());
+};
+
+/** After a reload, once the screen is up and the account known: what was shown is shown again (`overReload.ts`). */
+export function takeFoundBack(): void {
+  const search = takeOverReload<HeldSearch>('found');
+  const at = takeOverReload<HeldPlace>('place');
+  if (!search || shown) return;
+  const { byThought, ...rest } = search;
+  shown = { ...rest, ...(byThought && { byThought: { verses: byThought.verses, windowOrder: byThought.windowOrder, matchers: [matcherOfLit(new Set(byThought.lit))] } }) };
+  searchKept = shown;
+  chosen = at?.chosen ?? null;
+  listPlace = at?.place ? { ...at.place, reloaded: true } : null;
+  sheet = at?.sheet ?? false;
+  sheetBack = sheet;
+  tell();
+}
+
+/** The list opened as a sheet, or closed: closed, it goes from the verse read at its next opening. */
+export function setFoundSheet(open: boolean): void {
+  if (sheet === open) return;
+  sheet = open;
+  if (!open && listPlace?.of.endsWith(SHEET)) listPlace = null;
+  keepSoon();
+}
+/** Whether it stood open as the page was reloaded: said once. */
+export function takeSheetBack(): boolean {
+  const back = sheetBack;
+  sheetBack = false;
+  return back;
+}
+/** A sheet's list has a place of its own, for a reload alone. */
+const SHEET = ' sheet';
+export const sheetPlaceOf = (list: string): string => `${list}${SHEET}`;
 
 /**
  * The search whose verses the reader shows beside the text, and the verse of it chosen (`foundKey`); of words taken from a
@@ -111,6 +194,8 @@ export function closeFound(): void {
   shown = null;
   chosen = null;
   listPlace = null;
+  sheet = false;
+  sheetBack = false;
   tell();
 }
 
@@ -133,6 +218,7 @@ export const foundListKey = (search: FoundSearch) => (search.words
  */
 export function keepFoundList(place: FoundListPlace): void {
   listPlace = place;
+  keepSoon();
 }
 
 /** The order the list still has while the person reads further down, though a newer one has come: the steps of the bar go by it too. */
@@ -167,6 +253,7 @@ const listen = (listener: () => void) => { listeners.add(listener); return () =>
 const nothing = () => null;
 
 export function useFoundSearch(): FoundSearch | null {
+  useEffect(takeFoundBack, []);
   return useSyncExternalStore(listen, () => shown, nothing);
 }
 

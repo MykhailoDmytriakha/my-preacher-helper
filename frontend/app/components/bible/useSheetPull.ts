@@ -45,11 +45,16 @@ export function useSheetPull(sheet: RefObject<HTMLElement | null>, bar: RefObjec
       const chosen = window.getSelection();
       return Boolean(chosen && !chosen.isCollapsed && own.contains(chosen.anchorNode));
     };
+    // A second finger ends the pull, wherever it comes down.
+    const another = (event: TouchEvent) => {
+      if (event.touches.length < 2) return;
+      if (pulled !== null) put(0, BACK_MS);
+      start = null;
+      pulled = null;
+    };
     const down = (event: TouchEvent) => {
       const [finger] = event.touches;
       const shown = bar.current?.getClientRects().length;
-      // A second finger ends the pull.
-      if (pulled !== null) put(0, BACK_MS);
       pulled = null;
       speed = 0;
       seen = { y: finger.clientY, at: event.timeStamp };
@@ -98,6 +103,7 @@ export function useSheetPull(sheet: RefObject<HTMLElement | null>, bar: RefObjec
         close.current();
       }, still() ? 0 : AWAY_MS);
     };
+    window.addEventListener('touchstart', another, { passive: true, capture: true });
     own.addEventListener('touchstart', down, { passive: true });
     own.addEventListener('touchmove', move, { passive: false });
     own.addEventListener('touchend', up);
@@ -105,6 +111,7 @@ export function useSheetPull(sheet: RefObject<HTMLElement | null>, bar: RefObjec
     return () => {
       window.clearTimeout(leaving);
       put(0, 0);
+      window.removeEventListener('touchstart', another, { capture: true });
       own.removeEventListener('touchstart', down);
       own.removeEventListener('touchmove', move);
       own.removeEventListener('touchend', up);

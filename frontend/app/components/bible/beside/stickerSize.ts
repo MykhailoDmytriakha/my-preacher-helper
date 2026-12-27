@@ -11,6 +11,8 @@ export type Area = { width: number; height: number };
 const SIZE = { side: [28, 128], ribbon: [32, 58] } as const;
 /** The page's things keep this much air. */
 const AIR = 2;
+/** Looked at just short of that: what begins where the air ends does not count. */
+const REACH = AIR - 0.5;
 
 /** What a thing of the page takes in the same pixels as the box. */
 export type Span = { left: number; right: number; top: number; bottom: number };
@@ -84,8 +86,8 @@ function* thingsUnder(box: Box, own: Element | null): Generator<{ element: Eleme
   const down = Math.max(1, Math.ceil(box.height / 8));
   for (let i = 0; i <= across; i += 1) {
     for (let j = 0; j <= down; j += 1) {
-      const x = box.left - AIR + ((box.width + 2 * AIR) * i) / across;
-      const y = box.top - AIR + ((box.height + 2 * AIR) * j) / down;
+      const x = box.left - REACH + ((box.width + 2 * REACH) * i) / across;
+      const y = box.top - REACH + ((box.height + 2 * REACH) * j) / down;
       for (const element of document.elementsFromPoint?.(x, y) ?? []) {
         if (looked.has(element) || own?.contains(element)) continue;
         looked.add(element);
