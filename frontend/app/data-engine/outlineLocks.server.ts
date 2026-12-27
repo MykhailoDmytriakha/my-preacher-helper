@@ -86,6 +86,25 @@ function movedBeforePointLocked(stored: ResourceSnapshot, raw: unknown, pointId:
   });
 }
 
+/**
+ * Whether this point was locked behind the back of a sketch's move: the lock stands now, the device had not seen it,
+ * and no lock of its thoughts is known to be the later of the two. The device saw the point open, so one thought locked
+ * only after the move kept it open until then, and the move is carried out as it was made.
+ */
+export function lockedUnseenByMove(stored: ResourceSnapshot, raw: unknown, pointId: string, seen: number, time?: ActionTime | null): boolean {
+  const revision = stored.metadata?.revision ?? 0;
+  const held = rows(stored.value?.thoughts).filter(row => row.outlinePointId === pointId);
+  if (!held.length || !held.every(row => row.isLocked === true)) return false;
+  const unseen = held.flatMap(row => {
+    if (typeof row.id !== 'string' || typeof row.date !== 'string') return [];
+    const { proof, floor } = readRowDetailProofState(raw, THOUGHT_LOCK_POLICY, 'isLocked', row.id, row.date, true, undefined, revision);
+    return (proof?.revision ?? floor) > seen ? [proof] : [];
+  });
+  // A thought locked twice since hides whether it was already locked at the moment of the move.
+  return unseen.length > 0 && !unseen.some(proof => time && proof?.causal && proof.time
+    && (proof.previousRevision ?? 0) <= seen && compareActionTime(time, proof.time) < 0);
+}
+
 // Ignore only the children whose non-destructive moves the server verified. A different node's
 // removal, promotion or change of parent in the same Save still needs its own permission.
 function earlierChildren(stored: ResourceSnapshot, next: DocumentData, raw: unknown,

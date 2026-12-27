@@ -127,6 +127,57 @@ describe('moving scratch notes from two devices signed into the same account', (
     expect(await world.questions()).toEqual([]);
   });
 
+  // BUG-20261226-offline-sketch-move-under-newly-locked-point
+  describe('when the point is locked on the other device', () => {
+    const thought = { id: 'thought', text: 'Words', tags: [], date: '2026-12-05', outlinePointId: 'body' };
+    const lists = { introduction: [], main: ['thought'], conclusion: [], ambiguous: [] };
+    async function openLockable() {
+      world = new DeviceWorld();
+      await world.seed(sermonRef, { ...sermonValue(), outline, thoughts: [thought], structure: lists, thoughtsBySection: lists,
+        scratch: scratchValue([{ ...notes[0], section: 'introduction', outlinePointId: 'opening' }]) } as unknown as DocumentData);
+      const phone = await world.device('phone'), desk = await world.device('desk');
+      const phoneEditor = await phone.open(sermonRef), deskEditor = await desk.open(sermonRef);
+      phone.goOffline();
+      const lock = async () => {
+        await desk.run(async () => {
+          const shown = deskEditor.getState().checkpoint;
+          await deskEditor.edit({ ...shown.draft!, thoughts: [{ ...thought, isLocked: true }] }, shown,
+            { field: 'thought-lock', rowIds: ['thought'], time: desk.clock.capture('owner') ?? null });
+          await deskEditor.save();
+        });
+        await world.settle();
+      };
+      const pointOf = async () => scratchOf((await world.snapshot(sermonRef)).value)[0].outlinePointId;
+      const meet = async () => { await phone.goOnline(); await world.settle(); };
+      return { phone, phoneEditor, lock, pointOf, meet };
+    }
+
+    it('carries out a move made before the lock', async () => {
+      const { phone, phoneEditor, lock, pointOf, meet } = await openLockable();
+      await move(phone, phoneEditor, 'first', body);
+      await jest.advanceTimersByTimeAsync(60_000);
+      await lock();
+      await meet();
+      expect(await pointOf()).toBe('body');
+      expect(await world.questions()).toEqual([]);
+    });
+
+    it.each(['local', 'remote'] as const)('asks about a move made after a lock the device had not seen, and keeps the %s answer', async side => {
+      const { phone, phoneEditor, lock, pointOf, meet } = await openLockable();
+      await lock();
+      await jest.advanceTimersByTimeAsync(60_000);
+      await move(phone, phoneEditor, 'first', body);
+      await meet();
+      expect(await pointOf()).toBe('opening');
+      expect(scratchPlacementReviewVersions(phoneEditor.getState().checkpoint)).toMatchObject({ lockedPoint: true, keepMineDisabled: false,
+        mine: [{ text: notes[0].text, point: 'Main point' }], stored: [{ text: notes[0].text, point: 'Opening' }] });
+      await phone.run(() => side === 'local' ? phoneEditor.keepLocal() : phoneEditor.acceptRemote());
+      await world.settle();
+      expect(await pointOf()).toBe(side === 'local' ? 'body' : 'opening');
+      expect(await world.questions()).toEqual([]);
+    });
+  });
+
   it('keeps both placements when distinct notes are moved before the offline device returns', async () => {
     const { phone, desk, phoneEditor, deskEditor } = await openPair();
     await move(phone, phoneEditor, 'first', opening);

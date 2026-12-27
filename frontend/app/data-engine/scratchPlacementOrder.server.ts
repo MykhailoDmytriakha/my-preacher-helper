@@ -4,6 +4,7 @@ import { boundedActionTime, boundedProvisionalActionTime, compareActionTime } fr
 import { displacedPlacement, type DisplacedPlacement } from './displacedPlacement';
 import { documentProofHeadroom } from './documentProofBudget.server';
 import { commandFingerprint, equalValues, object, readField } from './fieldValues';
+import { lockedUnseenByMove } from './outlineLocks.server';
 import { projectScratchPlacement, resolveScratchDrop, resolveScratchReminderIds, scratchOutline, scratchPlacementOpening, scratchRelocatedReminder, SCRATCH_PLACEMENT_CONFLICT } from './scratchPlacementAction';
 import { sketchRows } from './sermonScratchFrame';
 
@@ -193,6 +194,13 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
   });
   const { displaced, retain } = scratchMoveHistory(notes, outline, action, placement);
   const proofs: Proposed[] = [], moving: ScratchPlacementAction['notes'] = [];
+  // Nothing is put into a locked point or taken out of it. The device checks that on its own copy, so a lock set
+  // meanwhile on another device is met here, and the person decides.
+  const meetsUnseenLock = (note: ScratchNote, shown: ScratchPlacementAction['notes'][number]) => {
+    const { observedRevision, time } = shown.original ?? action;
+    return [scratchPlaceOf(note, outline).pointId, action.place.pointId]
+      .some(id => id !== null && lockedUnseenByMove(current, raw, id, observedRevision, time && boundedActionTime(time)));
+  };
 
   for (const shown of action.notes) {
     const id = keyOf(shown.id, shown.createdAt);
@@ -201,7 +209,7 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
     const prior = previous.get(id);
     const decision = untracked.get(id) ?? decideMove(shown, action, prior, placement, revision, tracked.floor, serverMs);
     retain(note, prior, decision);
-    if (decision.kind === 'compare') {
+    if (decision.kind === 'compare' || (decision.kind === 'apply' && meetsUnseenLock(note, shown))) {
       unresolved.push(note);
     } else if (decision.kind !== 'ignore') {
       if (decision.kind === 'apply') moving.push(shown);

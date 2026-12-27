@@ -1,4 +1,5 @@
 import { SECTION_KEYS } from '@/utils/outlineDnd';
+import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { alternateOutlineNoteTarget, materializedNoteAddress, materializeOutlineNotes, OLD_REMINDER_CREATED_AT, outlineNoteTargetOf, placeOfNode, placeScratchNotes, resolveScratchDestination, resolveStoredScratchCard, sameScratchPlace, scratchNoteAt, scratchPlaceOf } from '@/utils/scratchPlacement';
 import { readOutlineNoteText } from '@/utils/sermonNoteText';
 
@@ -282,7 +283,10 @@ export function scratchPlacementReviewVersions(checkpoint: SessionCheckpoint) {
     const reminder = review.competing.includes(shown.id) && !notes?.some(note => note.id === shown.id) && scratchRelocatedReminder(stored, shown);
     return reminder ? [reminder] : [];
   });
-  return { identity: review.identity, mine: describe(local), stored: describe(stored, changed), keepMineDisabled: !local,
+  // The question is another one when the point was locked meanwhile: nobody moved the sketch a second time.
+  const locked = lockedOutlinePointIds((Array.isArray(review.stored.thoughts) ? review.stored.thoughts : []).filter(object));
+  const lockedPoint = [...describe(local), ...describe(stored)].some(({ place }) => place.pointId !== null && locked.has(place.pointId));
+  return { identity: review.identity, mine: describe(local), stored: describe(stored, changed), keepMineDisabled: !local, ...(lockedPoint && { lockedPoint }),
     ...(changed.length && { sourceChanged: true }) };
 }
 
