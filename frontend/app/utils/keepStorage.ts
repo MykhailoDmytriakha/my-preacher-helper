@@ -15,10 +15,15 @@ async function answerOf(): Promise<StorageAnswer> {
   return (await storage.persist()) ? 'granted' : 'refused';
 }
 
+/** One request at a time: another reason met while the browser is thinking waits for the same answer. */
+let asking = false;
+
 async function ask(reason: AskedFor): Promise<void> {
-  if (asksThePerson()) return;
+  if (asking || asksThePerson()) return;
+  asking = true;
   const answered = noteStorageRequest(reason);
   const answer = await answerOf().catch(() => 'failed' as const);
+  asking = false;
   answered(answer);
   // The log keeps what was really asked; the rest is in the report (`storagePromise`).
   if (answer !== 'already' && answer !== 'unsupported') recordDiagnostic('storage-promise', { source: reason, result: answer });

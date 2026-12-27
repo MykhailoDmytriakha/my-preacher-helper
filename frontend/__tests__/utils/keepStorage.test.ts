@@ -88,3 +88,17 @@ it('work kept only here still asks, in a tab too', async () => {
   await jest.advanceTimersByTimeAsync(0);
   expect(promise()).toMatchObject({ for: 'work', answer: 'refused' });
 });
+
+it('asked for work while the browser is still thinking, the launch does not ask over it', async () => {
+  opened('icon');
+  let answer: (kept: boolean) => void = () => undefined;
+  const persist = jest.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+  setStorage({ persisted: async () => false, persist });
+  keep.askAtLaunch();
+  keep.askToKeepStorage();
+  await jest.advanceTimersByTimeAsync(3000);
+  expect(persist).toHaveBeenCalledTimes(1);
+  answer(true);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(promise()).toMatchObject({ for: 'work', answer: 'granted' });
+});
