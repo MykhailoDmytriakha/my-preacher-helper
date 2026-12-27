@@ -17,6 +17,7 @@ import React from 'react';
 import { useTranslation } from '@locales/useTranslation';
 
 import { indentBlock, outdentBlock } from './blockIndent';
+import { listAt } from './listToggle';
 
 interface RichMarkdownToolbarProps {
     editor: Editor | null;
@@ -48,8 +49,8 @@ export function RichMarkdownToolbar({ editor, stickyTop, elementRef, disabled = 
             heading1: currentEditor?.isActive('heading', { level: 1 }) ?? false,
             heading2: currentEditor?.isActive('heading', { level: 2 }) ?? false,
             heading3: currentEditor?.isActive('heading', { level: 3 }) ?? false,
-            bulletList: currentEditor?.isActive('bulletList') ?? false,
-            orderedList: currentEditor?.isActive('orderedList') ?? false,
+            bulletList: currentEditor?.state ? listAt(currentEditor.state) === 'bulletList' : false,
+            orderedList: currentEditor?.state ? listAt(currentEditor.state) === 'orderedList' : false,
             blockquote: currentEditor?.isActive('blockquote') ?? false,
             // Asked without a dispatch: only whether there is something to move where the caret is.
             canIndent: currentEditor?.state ? indentBlock(currentEditor.state) : false,

@@ -1,3 +1,4 @@
+import { lineIndentOf } from './lineIndent';
 import { readMarkdownHtml } from './markdownHtml';
 
 import type { Element, RootContent } from 'hast';
@@ -42,8 +43,10 @@ function renderList(node: Element, render: NodeRenderer, omitBulletMarkers = fal
     .map((item, index) => {
       const marker = node.tagName === 'ol' ? `${start + index}. ` : omitBulletMarkers ? '' : '- ';
       const body = renderFlow(item.children, render, '\n');
-      return body.split('\n').map((line, lineIndex) =>
-        (lineIndex ? '  ' : marker) + line).join('\n');
+      // An item moved right goes with its marker and all it holds.
+      const moved = body.slice(0, lineIndentOf(body));
+      return body.slice(moved.length).split('\n').map((line, lineIndex) =>
+        moved + (lineIndex ? '  ' : marker) + line).join('\n');
     }).join('\n');
 }
 

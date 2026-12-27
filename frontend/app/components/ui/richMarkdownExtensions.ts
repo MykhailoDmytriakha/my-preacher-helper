@@ -4,8 +4,10 @@ import { Markdown } from 'tiptap-markdown';
 
 import { MarkdownSourcePaste } from '@/utils/markdownPaste';
 
+import { LineBulletList, LineOrderedList } from './listToggle';
 import { MarkdownCodeBlock } from './markdownCodeBlock';
 import { MarkdownLineIndent } from './markdownLineIndent';
+import { MarkdownLineKeys } from './markdownLineKeys';
 import { MarkdownListItem } from './markdownListItem';
 import { MarkdownBlockComment, MarkdownImage, MarkdownInlineComment, MarkdownNonTextBoundaries } from './markdownNonText';
 import { MarkdownRangeEnter } from './markdownRangeEnter';
@@ -16,7 +18,9 @@ import { MarkdownTable } from './markdownTable';
 export function richMarkdownExtensions() {
     return [
         // The code block comes separately: its Markdown fence must outgrow the backticks inside.
-        StarterKit.configure({ codeBlock: false, listItem: false }),
+        StarterKit.configure({ codeBlock: false, listItem: false, bulletList: false, orderedList: false }),
+        LineBulletList,
+        LineOrderedList,
         MarkdownCodeBlock,
         MarkdownListItem,
         MarkdownImage,
@@ -36,6 +40,7 @@ export function richMarkdownExtensions() {
         // ProseMirror skip tiptap-markdown entirely — this extension covers that case.
         MarkdownSourcePaste,
         MarkdownLineIndent,
+        MarkdownLineKeys,
         // Last: it wraps the parser and serializer that `Markdown` creates.
         MarkdownSourceKeeper,
     ];

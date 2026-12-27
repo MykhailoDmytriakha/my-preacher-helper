@@ -58,7 +58,8 @@ it('takes a verse out of a step: the list splits, and the next step keeps its nu
 });
 
 it('says when there is nothing to move', () => {
-  expect(indentBlock(editorAt('# Heading', 'Heading').state)).toBe(false);
+  expect(indentBlock(editorAt('```\ncode\n```', 'code').state)).toBe(false);
+  expect(outdentBlock(editorAt('# Heading', 'Heading').state)).toBe(false);
   expect(outdentBlock(editorAt('Just a paragraph', 'Just').state)).toBe(false);
 });
 
@@ -140,7 +141,8 @@ describe('plain lines', () => {
     let bar = 0;
     editor.state.doc.descendants((node, pos) => { if (node.text === 'Bar') bar = pos; });
     editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, bar)));
-    expect(indentBlock(editor.state)).toBe(false);
+    run(editor, indentBlock);
+    expect(markdownOf(editor)).toBe(`1. ${STEP}First\n2. ${STEP}Second\n\nBar`);
   });
 
   it('puts the indent ahead of a marked first word and rewrites nothing after it', () => {
@@ -170,8 +172,9 @@ describe('plain lines', () => {
     ['One  \n<span lang="fr">\u2003Foo</span>', 'One  \n<span lang="fr">Foo</span>'],
   ])('keeps a tag that stands before the deleted space: %s', (source, left) => {
     const editor = editorAt(source, '\u2003Foo');
+    // The caret stands behind the space: it is no word.
     const at = editor.state.selection.from;
-    editor.view.dispatch(editor.state.tr.delete(at, at + 1));
+    editor.view.dispatch(editor.state.tr.delete(at - 1, at));
     expect(markdownOf(editor)).toBe(left);
   });
 

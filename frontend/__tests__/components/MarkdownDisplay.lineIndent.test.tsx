@@ -42,3 +42,21 @@ it('shows the first line moved in a plan too, and a dash after the indent as wor
   expect([...container.querySelectorAll('p')].map((line) => [line.textContent, /padding-inline-start: 2em/.test(line.getAttribute('style')!)]))
     .toEqual([[`${STEP}- Foo`, true], [`${STEP}Bar`, true]]);
 });
+
+/* Owner, 2026-12-27: any structure from two buttons — a list item goes with its mark, a quote with its rule. */
+it('shows items, headings and quotes moved, the lines inside them where they stood', () => {
+  const source = `- ${STEP}One\n  - Under\n- Two\n\n- ${STEP}Loose\n\n  Verse\n\n## ${STEP}Title\n\n> ${STEP}Quote\n>\n> ${STEP}${STEP}Deeper`;
+  const { container } = render(<PlanMarkdown markdown={source} />);
+  const styleOf = (words: string, tag: string) => {
+    const found = [...container.querySelectorAll(tag)].find(node => node.textContent!.trim().startsWith(words));
+    return found!.getAttribute('style') ?? '';
+  };
+  expect(styleOf('One', 'li')).toBe('margin-inline-start: 2em;');
+  expect(styleOf('Loose', 'li')).toBe('margin-inline-start: 2em;');
+  expect([styleOf('Under', 'li'), styleOf('Two', 'li'), styleOf('Verse', 'p'), styleOf('Quote', 'p')]).toEqual(['', '', '', '']);
+  expect(styleOf('Title', 'h2')).toContain('padding-inline-start');
+  expect(styleOf('Quote', 'blockquote')).toBe('margin-inline-start: 2em;');
+  expect(styleOf('Deeper', 'p')).toMatch(/padding-inline-start: 2em/);
+  // The spaces are drawn once, as the place, and not again in front of the words.
+  expect(container.querySelector('li')!.textContent).not.toContain(STEP);
+});

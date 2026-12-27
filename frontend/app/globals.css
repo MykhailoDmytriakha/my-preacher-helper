@@ -135,6 +135,20 @@ input[type="search"]::-webkit-search-results-decoration {
   font-size: calc(1.25rem * var(--text-scale));
 }
 
+/*
+ * One em of the text around a heading, for a heading moved right (`utils/lineIndent.ts`): registered as a length, it is
+ * counted once where it is set, so letters of any size inside step as far as the lines beside them.
+ */
+@property --line-indent-em {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 16px;
+}
+
+:where(.prose, .markdown-content) {
+  --line-indent-em: 1em;
+}
+
 /* Utility class for markdown content - applies scaling to all descendants */
 .prose-scaled {
   --prose-font-size: 1rem;

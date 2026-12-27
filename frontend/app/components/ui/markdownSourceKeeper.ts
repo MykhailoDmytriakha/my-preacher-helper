@@ -229,7 +229,8 @@ function write(doc: DocumentNode, slots: Slots, resolve: (entry: Entry) => Regis
         parts.forEach((part, step) => {
             const closes = step === parts.length - 1;
             written.set(part.at, { ...part, text: (step ? '' : piece.lead) + part.text + (closes ? tails.map((tail, order) => order ? tail : tail.replace(/^(?!\r?\n)/, eol + eol)).join(eol) : ''),
-                gap: closes ? end.gap : '', index: end.index, first: step ? -1 : piece.index, entry: slot.entry, last: false, count: 1 });
+                // A list's own source takes the blank line after it: a part that ends without it is still set apart.
+                gap: closes ? (tails.length || part.text.endsWith('\n') ? '' : NEWLINES.exec(end.head)![0]) + end.gap : '', index: end.index, first: step ? -1 : piece.index, entry: slot.entry, last: false, count: 1 });
         });
         pieces.forEach(item => used.add(item));
         return true;

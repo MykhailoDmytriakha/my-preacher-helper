@@ -84,7 +84,7 @@ export const normalizePlanPointHeadings = (content: string): string => {
       continue;
     }
 
-    const headingMatch = line.match(/^(#{1,6})\s+(.*?)\s*$/);
+    const headingMatch = line.match(/^(#{1,6})[^\S\u2003]+(.*?)\s*$/);
     if (headingMatch) {
       out.push(`${headingMatch[1]} ${headingMatch[2].replace(TRAILING_COLON, '')}`);
       continue;

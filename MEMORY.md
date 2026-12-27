@@ -138,6 +138,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - заголовки, разделы заметки — where a section begins → `utils/markdownHeadings.ts`; labels and matching → `utils/markdownSections.ts`; folding → `utils/markdownFolding.ts` · render-note-markdown
 - превью, выдержка, простой текст — Markdown as plain words → `utils/markdownPlainText.ts` · render-note-markdown
 - исходник Markdown — editing without touching code and links → `utils/markdownSource.ts` · extend-tiptap-editor
+- место строки в редакторе (сдвиг, списки, клавиши) → `components/ui/blockIndent.ts`, `listToggle.ts`, `markdownLineKeys.ts`; в чтении → `utils/lineIndent.ts` · extend-tiptap-editor
 - таблица — in the editor → `components/ui/markdownTable.ts`; in Word → `utils/markdownTables.ts` · extend-tiptap-editor
 - блок кода в Word → `utils/markdownCode.ts` · extend-tiptap-editor
 - старые выноски [Quote: …] → `utils/markdownStructuredBlocks.ts` · render-note-markdown

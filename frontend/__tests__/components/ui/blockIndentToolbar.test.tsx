@@ -42,7 +42,7 @@ it('moves a plain line right and offers to move it back', () => {
 });
 
 it('keeps both buttons off where nothing can move', () => {
-  render(<RichMarkdownToolbar editor={editorAt('# Just a heading', 'Just') as never} />);
+  render(<RichMarkdownToolbar editor={editorAt('```\nJust code\n```', 'Just') as never} />);
   expect(screen.getByRole('button', { name: 'richText.indent' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'richText.outdent' })).toBeDisabled();
 });

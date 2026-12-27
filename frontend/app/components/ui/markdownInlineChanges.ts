@@ -99,23 +99,50 @@ function scatteredChanges(source: string, visible: string, places: Array<[number
     return withoutEmptied(parts.join('') + source.slice(cursor));
 }
 
+type Shown = { type?: string; text?: string; content?: Shown[] };
+
+/** The lines a block shows: each with the place of its first character among the visible ones, and whether it opens a paragraph. */
+function linesOfJson(block: Shown): Array<{ start: number; text: string; opens: boolean }> {
+    const lines: Array<{ start: number; text: string; opens: boolean }> = [];
+    let at = 0;
+    const visit = (node: Shown): void => {
+        if (!node.content?.some(child => child.type === 'text' || child.type === 'hardBreak')) { node.content?.forEach(visit); return; }
+        visibleOfJson(node).split('\n').forEach((text, index) => {
+            if (index) at += 1;
+            lines.push({ start: at, text, opens: index === 0 });
+            at += text.length;
+        });
+    };
+    visit(block);
+    return lines;
+}
+
+/** What may stand on a source line before the words of an item, a quote or a heading. */
+const LINE_MARKS = /^(?:[ \t>]|[-*+](?=[ \t])|\d+[.)](?=[ \t])|#{1,6}(?=[ \t]))*/;
+
 /** The source with only its lines' indents changed (`lineIndent.ts`), however many lines moved; null when more than that did. */
-function movedLines(source: string, places: Array<[number, number]>, before: string, after: string): string | null {
-    const old = before.split('\n'), next = after.split('\n');
+function movedLines(source: string, places: Array<[number, number]>, before: Shown, after: Shown): string | null {
+    const old = linesOfJson(before), next = linesOfJson(after);
     if (old.length !== next.length) return null;
-    let result = '', cursor = 0, start = 0;
+    let result = '', cursor = 0;
     for (let line = 0; line < old.length; line++) {
-        const was = lineIndentOf(old[line]), now = lineIndentOf(next[line]);
-        if (old[line].slice(was) !== next[line].slice(now)) return null;
-        if (was !== now) {
-            // Ahead of the line's own marks: right after the break before it.
-            const from = start ? places[start - 1][1] : 0, to = was ? places[start + was - 1][1] : from;
-            // Only the bare spaces are taken: a tag or an entity among them is left to the general way.
-            if (source.slice(from, to) !== old[line].slice(0, was)) return null;
-            result += source.slice(cursor, from) + next[line].slice(0, now);
-            cursor = to;
+        const { start, text, opens } = old[line];
+        const was = lineIndentOf(text), now = lineIndentOf(next[line].text);
+        if (text.slice(was) !== next[line].text.slice(now) || opens !== next[line].opens) return null;
+        if (was === now) continue;
+        // Ahead of the line's own marks: right after the break before it, or after the marks of its item, quote or heading.
+        let from = 0;
+        if (!opens) from = places[start - 1][1];
+        else if (before.type !== 'paragraph') {
+            if (!places[start]) return null;
+            const lineStart = source.lastIndexOf('\n', places[start][0] - 1) + 1;
+            from = lineStart + LINE_MARKS.exec(source.slice(lineStart, places[start][0]))![0].length;
         }
-        start += old[line].length + 1;
+        const to = was ? places[start + was - 1][1] : from;
+        // Only the bare spaces are taken: a tag or an entity among them is left to the general way.
+        if (from < cursor || source.slice(from, to) !== text.slice(0, was)) return null;
+        result += source.slice(cursor, from) + next[line].text.slice(0, now);
+        cursor = to;
     }
     return result + source.slice(cursor);
 }
@@ -139,7 +166,7 @@ export function spliceBlock(piece: { head: string }, oldKey: string, node: Docum
     const removed = before.length - prefix - suffix, added = after.slice(prefix, after.length - suffix);
     const places = locate(piece.head, before);
     if (!places) return null;
-    const moved = movedLines(piece.head, places, before, after);
+    const moved = movedLines(piece.head, places, JSON.parse(oldKey) as Shown, node.toJSON() as Shown);
     if (moved !== null && moved !== piece.head) {
         const read = readHead(moved);
         if (read.length === 1 && read[0] === expected) return moved;

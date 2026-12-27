@@ -4,11 +4,14 @@ import type { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 
 interface MarkdownListWriter {
+  out: string;
   write(text: string): void;
   render(node: ProseMirrorNode, parent: ProseMirrorNode, index: number): void;
   renderContent(node: ProseMirrorNode): void;
   closeBlock(node: ProseMirrorNode): void;
 }
+
+const EMPTY_LINE = '<span></span>';
 
 /** Bridge CommonMark block-first items to the editor's required leading paragraph. */
 export const MarkdownListItem = ListItem.extend({
@@ -35,8 +38,20 @@ export const MarkdownListItem = ListItem.extend({
             }
           },
         },
-        serialize(state: MarkdownListWriter, node: ProseMirrorNode) {
+        serialize(state: MarkdownListWriter, node: ProseMirrorNode, _parent: ProseMirrorNode, index: number) {
+          const spaces = /^[ \t]+/.exec(node.firstChild?.firstChild?.text ?? '')?.[0].length;
+          // Spaces after the marker are read as its own width, and what the item holds would fall out of it.
+          if (spaces) node = node.cut(1 + spaces);
           const first = node.firstChild;
+          // An empty line of an item that Markdown would lose: «-» right under words makes a heading of them, and what
+          // stands under an empty item falls out of it. An empty tag shows nothing and holds the place.
+          const lost = node.childCount > 1 ? node.child(1).type.name === 'paragraph' : index === 0 && /\S[^\n]*\n[^\n]*$/.test(state.out);
+          if (first?.type.name === 'paragraph' && first.content.size === 0 && lost) {
+            state.write(EMPTY_LINE);
+            state.closeBlock(first);
+            node.forEach((child, _offset, at) => { if (at) state.render(child, node, at); });
+            return;
+          }
           const placeholder = node.childCount > 1 && first?.type.name === 'paragraph'
             && first.content.size === 0 && node.child(1).type.name !== 'paragraph';
           if (!placeholder) {
