@@ -19,6 +19,8 @@ const STICKS_WITHIN = 0.012;
 /** This near the top or the bottom the sticker turns into a ribbon. */
 const RIBBON_ZONE = 84;
 const CORNER = 70;
+/** A ribbon's middle goes from this far of one side of the window to this far of the other. */
+export const RIBBON_INSET = 20;
 const KEY_STEP = 0.02;
 
 const between = (value: number, least: number, most: number) => Math.min(most, Math.max(least, value));
@@ -38,13 +40,13 @@ export function steppedRatio(ratio: number, key: 'ArrowLeft' | 'ArrowRight', sid
   return allowed(ratio + (side === 'right' ? -towardsRight : towardsRight));
 }
 
-/** The sticker carried to a point of the area under the app's bar. */
-export function stickerAt(x: number, y: number, width: number, height: number): StickerPlace {
+/** The sticker carried to a point of the area under the app's bar; `off` — how far from the sticker's middle it is held. */
+export function stickerAt(x: number, y: number, width: number, height: number, off = { x: 0, y: 0 }): StickerPlace {
   return {
     edge: y < RIBBON_ZONE ? 'top' : y > height - RIBBON_ZONE ? 'bottom' : 'side',
     side: x < width / 2 ? 'left' : 'right',
-    tx: x < CORNER ? 0 : x > width - CORNER ? 1 : x / width,
-    ty: between(y / height, 0.1, 0.9),
+    tx: x < CORNER ? 0 : x > width - CORNER ? 1 : between((x - off.x - RIBBON_INSET) / (width - 2 * RIBBON_INSET), 0, 1),
+    ty: between((y - off.y) / height, 0.1, 0.9),
   };
 }
 

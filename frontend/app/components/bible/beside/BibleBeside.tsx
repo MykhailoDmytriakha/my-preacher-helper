@@ -18,6 +18,7 @@ import { BibleSticker } from './BibleSticker';
 import { keepFieldInSight } from './fieldInSight';
 import { besideAddress, BESIDE_FRAME, heardFromFrame } from './frame';
 import { allowed, bibleWidth, DIVIDER, LAYOUTS, LEAST, LEAST_WINDOW, otherSide, sameLayout, steppedRatio, willClose } from './geometry';
+import { onlyOurs } from './onlyOurs';
 import { SheetWaiting } from './SheetWaiting';
 import { useBesideDrag } from './useBesideDrag';
 
@@ -31,18 +32,20 @@ const NOTHING = { left: 0, right: 0 };
 /** The room under the app's bar: the two halves share it. */
 function useArea(page: string, away: boolean) {
   const [area, setArea] = useState({ width: 0, height: 0, top: 0 });
+  const [bar, setBar] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const bar = document.querySelector<HTMLElement>('[data-whole-window]');
+    const now = document.querySelector<HTMLElement>('[data-whole-window]');
+    setBar(now);
     const measure = () => {
-      const top = Math.max(0, Math.round(bar?.getBoundingClientRect().bottom ?? 0));
+      const top = Math.max(0, Math.round(now?.getBoundingClientRect().bottom ?? 0));
       const next = { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight - top, top };
-      setArea((now) => (now.width === next.width && now.height === next.height && now.top === next.top ? now : next));
+      setArea((was) => (was.width === next.width && was.height === next.height && was.top === next.top ? was : next));
     };
     measure();
     // A notice above the bar moves it, and leaves with the scroll.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(document.body);
-    if (bar) observer?.observe(bar);
+    if (now) observer?.observe(now);
     // Where the page holds the window's height, a notice pushes the bar down and nothing grows.
     const shell = document.getElementById('app-shell');
     const notices = shell && typeof MutationObserver !== 'undefined' ? new MutationObserver(measure) : null;
@@ -57,7 +60,7 @@ function useArea(page: string, away: boolean) {
     };
     // The shell takes its bar away while a sermon is preached and draws another after it.
   }, [away, page]);
-  return area;
+  return { area, bar };
 }
 
 /** The divider's buttons are awake while they are of use, and go by themselves. */
@@ -99,7 +102,7 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
   const router = useRouter();
   const choice = besideChoice.useChoice();
   const { side, edge, tx } = choice;
-  const area = useArea(page, away);
+  const { area, bar } = useArea(page, away);
   const open = useBesideOpen();
   const { awake, rest, stir } = useAwake();
   /** The ready layouts, and what opened them: keys get the keyboard's focus, a pointer leaves it in the page. */
@@ -149,6 +152,8 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
 
   const fits = area.width >= LEAST_WINDOW;
   const shown = fits && !away;
+  // The page went on to a screen without the sticker while it was held.
+  useEffect(() => { if (!shown) stop(); }, [shown, stop]);
   const dragging = dragged !== null;
   const isOpen = shown && (open || dragging);
   const ratio = dragged ?? (isOpen ? choice.ratio : 0);
@@ -157,16 +162,10 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
   // Slid out rather than squeezed while it opens, closes or is pulled below its least width.
   const frameWidth = Math.max(bibleWidth(isOpen ? Math.max(ratio, LEAST) : choice.ratio, area.width), 1);
 
-  // Pressing the sticker, the divider or a button is no press "outside" for the page: a field being typed in keeps the cursor and
-  // stays open (forms close on a `mousedown` past them, heard at the document).
   useEffect(() => {
     const own = areaRef.current;
-    const stopHere = (event: globalThis.MouseEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    own?.addEventListener('mousedown', stopHere);
-    return () => own?.removeEventListener('mousedown', stopHere);
+    own?.addEventListener('mousedown', onlyOurs);
+    return () => own?.removeEventListener('mousedown', onlyOurs);
   }, []);
 
   useEffect(() => { if (isOpen) setAddress((now) => now ?? besideAddress()); }, [isOpen]);
@@ -315,7 +314,7 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
 
       </div>
 
-      {shown ? <BibleSticker stickerRef={stickerRef} place={choice} area={area} page={page} gone={isOpen} carrying={carrying}
+      {shown && bar ? <BibleSticker bar={bar} stickerRef={stickerRef} place={choice} area={area} page={page} gone={isOpen} carrying={carrying}
         onPointerDown={(event) => begin(event, 'sticker')} onClick={onStickerClick} /> : null}
 
       {dragging ? (

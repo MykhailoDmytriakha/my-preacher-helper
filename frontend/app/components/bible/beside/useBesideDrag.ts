@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 
 import { besideChoice } from './besideStore';
 import { draggedRatio, stickerAt, willClose, type BesideSide, type StickerEdge } from './geometry';
@@ -38,6 +39,10 @@ export function useBesideDrag({ area, side, edge, ratio, onSettle, onHold }: {
     const sticker = held === 'sticker';
     const from = sticker ? 0 : ratio;
     let at = from;
+    // Carried, it stays under the same point of itself: it does not jump to have its middle there.
+    const own = currentTarget.getBoundingClientRect();
+    const offX = x0 - own.left - own.width / 2;
+    const offY = y0 - own.top - own.height / 2;
     let carry = false;
     movedRef.current = false;
     // The pointer crosses the frame, which would keep its moves to itself.
@@ -47,14 +52,25 @@ export function useBesideDrag({ area, side, edge, ratio, onSettle, onHold }: {
       if (Math.max(Math.abs(dx), sticker ? Math.abs(dy) : 0) < STARTS_MOVING) return false;
       carry = sticker && (edge !== 'side' || Math.abs(dy) > Math.abs(dx));
       movedRef.current = true;
-      setCarrying(carry);
       return true;
+    };
+    const carryTo = ({ clientX, clientY }: PointerEvent) => {
+      const x = clientX - box.left;
+      const y = clientY - box.top;
+      besideChoice.save(stickerAt(x, y, box.width, box.height, { x: offX, y: offY }));
     };
     const move = (moved: PointerEvent) => {
       if (moved.pointerId !== pointerId) return;
       const dx = moved.clientX - x0;
-      if (!movedRef.current && !starts(dx, moved.clientY - y0)) return;
-      if (carry) besideChoice.save(stickerAt(moved.clientX - box.left, moved.clientY - box.top, box.width, box.height));
+      const taken = !movedRef.current;
+      if (taken && !starts(dx, moved.clientY - y0)) return;
+      if (taken && carry) {
+        // Its new place and that it is held are drawn together: apart, it would be seen once where it no longer is.
+        flushSync(() => {
+          setCarrying(true);
+          carryTo(moved);
+        });
+      } else if (carry) carryTo(moved);
       else {
         at = draggedRatio(from, dx, side, box.width);
         setDragged(at);
@@ -67,7 +83,11 @@ export function useBesideDrag({ area, side, edge, ratio, onSettle, onHold }: {
       else setDragged(null);
     };
     // Moves are heard, or it was no drag: after a scroll Safari draws the page's scroll bar over the sticker, and a press there moves the bar.
-    const up = (ended: PointerEvent) => { if (ended.pointerId === pointerId) finish(at); };
+    const up = (ended: PointerEvent) => {
+      if (ended.pointerId !== pointerId) return;
+      if (carry) carryTo(ended);
+      finish(at);
+    };
     const cancel = (ended: PointerEvent) => { if (ended.pointerId === pointerId) finish(sticker ? null : from); };
     const holding = pointerType === 'touch' && !sticker
       ? window.setTimeout(() => {

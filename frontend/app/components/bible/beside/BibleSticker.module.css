@@ -1,13 +1,17 @@
 /* One box for every look: what is seen is what is pressed. */
 .sticker {
-  position: absolute;
-  z-index: 6;
+  position: fixed;
+  /* An element of the app's bar, under everything the bar opens. */
+  z-index: -1;
   padding: 0;
   cursor: grab;
   touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
+/* Past the bar's own line. */
+.sticker[data-sticker="top"] { position: absolute; top: calc(100% + 1px); }
+.sticker[data-thin], .sticker[data-unmeasured] { pointer-events: none; }
 .glides { transition: left 0.18s, top 0.18s, width 0.18s, height 0.18s; }
 .carried { cursor: grabbing; transition: width 0.18s, height 0.18s; }
 .sticker[data-gone] { visibility: hidden; transition: none; }

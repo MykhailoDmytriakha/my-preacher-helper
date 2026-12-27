@@ -1,13 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 
 import { useTranslation } from '@locales/useTranslation';
 
 import { BibleIcon } from '../BibleIcon';
 
 import styles from './BibleSticker.module.css';
+import { onlyOurs } from './onlyOurs';
 import { coversPage, findSpot, scrollbarAt, stickerBox, type Box, type Spot } from './stickerSize';
+
 
 import type { StickerPlace } from './geometry';
 
@@ -39,15 +42,30 @@ function near(box: Box, place: StickerPlace, area: { width: number; height: numb
   return place.side === 'left' ? x < NEAR_EDGE : x > area.width - NEAR_EDGE;
 }
 
+type Found = {
+  spot: Spot | null;
+  /** The place `spot` was found for. */
+  of: string;
+  /** Already shown on this page: from here on it moves, rather than appears. */
+  seen: boolean;
+  glides: boolean;
+};
+const UNSEEN: Found = { spot: null, of: '', seen: false, glides: false };
+
 /**
- * The free place it stands at; null until the page has been measured. While the page stays, it moves only when something comes under
+ * The free place it stands at; none until the page has been measured. While the page stays, it moves only when something comes under
  * it — so it does not breathe with the scroll — and a new page, place or window is measured anew.
+ *
+ * A spot counts only for the place it was found for. Carried and let go, the sticker stands where the hand left it until that place is
+ * measured, and from there goes to the free one, if it must: never back to where it was taken.
  */
-function useSpot(ref: RefObject<HTMLElement | null>, place: StickerPlace, area: { width: number; height: number; top: number }, gone: boolean, page: string) {
-  const [found, setFound] = useState<{ spot: Spot | null; glides: boolean }>({ spot: null, glides: false });
+function useSpot(place: StickerPlace, area: { width: number; height: number; top: number }, gone: boolean, carrying: boolean, page: string) {
+  const [found, setFound] = useState<Found>(UNSEEN);
   const standsOn = useRef('');
+  const letGo = useRef('');
   const { edge, side, tx, ty } = place;
   const { width, height, top } = area;
+  const of = `${edge} ${side} ${tx} ${ty}`;
   useEffect(() => {
     if (gone || !width) {
       standsOn.current = '';
@@ -57,19 +75,31 @@ function useSpot(ref: RefObject<HTMLElement | null>, place: StickerPlace, area: 
     const here = `${page} ${gone}`;
     if (standsOn.current !== here) {
       standsOn.current = here;
-      setFound({ spot: null, glides: false });
+      letGo.current = '';
+      setFound(UNSEEN);
     }
+    if (carrying) {
+      letGo.current = here;
+      setFound((was) => (was.seen && !was.spot ? was : { ...UNSEEN, seen: true }));
+      return undefined;
+    }
+    // The page under a sticker just let go has long been drawn: one look is enough, and a second could only move it again.
+    const dropped = letGo.current === here;
+    letGo.current = '';
     let now: Spot | null = null;
     const look = (anew: boolean) => {
-      const own = ref.current?.closest('[data-bible-beside]') ?? null;
+      const own = document.querySelector('[data-bible-beside]');
       const free = (box: Box) => !coversPage({ ...box, top: box.top + top }, own);
       if (!anew && now && now.size !== 'edge' && free(now)) return;
       const scrollbar = edge === 'side' ? scrollbarAt(side, top + height * ty, own) : 0;
       now = findSpot({ edge, side, tx, ty }, { width, height }, free, { scrollbar, settled: !anew });
       const spot = now;
-      setFound((was) => ({ spot, glides: was.spot !== null }));
+      setFound((was) => ({ spot, of, seen: true, glides: was.seen }));
     };
-    const timers = MEASURED_AT.map((wait) => window.setTimeout(() => look(true), wait));
+    const timers = dropped ? [] : MEASURED_AT.map((wait) => window.setTimeout(() => look(true), wait));
+    // At once, not on the next frame: until then it would go on flying to the hand's place. Looking lays out that place, and the move
+    // begins there.
+    if (dropped) look(true);
     let frame = 0;
     const next = () => { if (!frame) frame = window.requestAnimationFrame(() => { frame = 0; if (now) look(false); }); };
     const drawing = window.setInterval(next, LOOK_EVERY_MS);
@@ -94,8 +124,8 @@ function useSpot(ref: RefObject<HTMLElement | null>, place: StickerPlace, area: 
       window.removeEventListener('keyup', changed, true);
       grown?.disconnect();
     };
-  }, [edge, gone, height, page, ref, side, top, tx, ty, width]);
-  return found;
+  }, [carrying, edge, gone, height, of, page, side, top, tx, ty, width]);
+  return found.spot && found.of !== of ? { ...found, spot: null, glides: true } : found;
 }
 
 /** Awake while someone is near, for a while after, and at first on every page; then it fades. */
@@ -131,8 +161,13 @@ function useAttention(isNear: (x: number, y: number) => boolean, onPointer: (eve
 /**
  * THE STICKER OF THE BIBLE at the window's edge. In every look — at rest, under the pointer, under the keyboard — it is the same box,
  * and that box lies on nothing of the page (`stickerSize.ts`); the pointer only brightens it.
+ *
+ * It is an element of the app's bar (`bar`). The ribbon at the top hangs from the bar's lower edge by layout alone, so the bar takes it
+ * along wherever it goes: in the spring of a page pulled past its top no script is told that the bar has moved. In every other place it is
+ * fixed to the window. One element for both: moved to another parent in the hand, it would lose the pointer.
  */
-export function BibleSticker({ stickerRef, place, area, page, gone, carrying, onPointerDown, onClick }: {
+export function BibleSticker({ bar, stickerRef, place, area, page, gone, carrying, onPointerDown, onClick }: {
+  bar: HTMLElement;
   stickerRef: RefObject<HTMLButtonElement | null>;
   place: StickerPlace;
   /** The room under the app's bar, and where it starts. */
@@ -145,7 +180,7 @@ export function BibleSticker({ stickerRef, place, area, page, gone, carrying, on
   onClick: (event: MouseEvent) => void;
 }) {
   const { t } = useTranslation();
-  const { spot, glides } = useSpot(stickerRef, place, area, gone, page);
+  const { spot, seen, glides } = useSpot(place, area, gone, carrying, page);
   const [over, setOver] = useState(false);
   const [grown, setGrown] = useState(false);
   const dwell = useRef(0);
@@ -173,20 +208,36 @@ export function BibleSticker({ stickerRef, place, area, page, gone, carrying, on
     else if (!grown && (touch || !dwell.current)) settle(true, touch ? 0 : DWELL_MS);
   }, `${page} ${gone} ${shape}`);
 
-  // Carried to another edge it glides there from where it was, and follows the pointer meanwhile.
-  const wasRef = useRef<{ shape: string; left: number; top: number } | null>(null);
+  // Carried to another edge it flies there from where it was, and follows the pointer meanwhile. Let go in that flight, it goes on from the
+  // point it has reached straight to its free place: two moves at once, each its own way, would swing it there and back.
+  const wasRef = useRef<{ shape: string; left: number; top: number; carrying: boolean } | null>(null);
+  const flight = useRef<Animation | null>(null);
   const { left, top } = box;
   useLayoutEffect(() => {
     const was = wasRef.current;
-    wasRef.current = { shape, left, top };
-    if (!was || !carrying || was.shape === shape) return;
-    const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (still) return;
-    stickerRef.current?.animate?.([{ translate: `${was.left - left}px ${was.top - top}px` }, { translate: '0 0' }], { duration: GLIDE_MS, easing: 'cubic-bezier(0.25, 0.8, 0.3, 1)' });
+    const own = stickerRef.current;
+    wasRef.current = { shape, left, top, carrying };
+    // Taken again in its flight, it is the hand's at once.
+    if (carrying && !was?.carrying && was?.shape === shape) flight.current?.cancel();
+    if (!was || !own?.animate || (was.left === left && was.top === top)) return;
+    if (carrying ? was.shape === shape : flight.current?.playState !== 'running') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    // The change of place is all in this flight: the style's own move of `left` and `top` does not start.
+    own.style.transitionProperty = 'width, height';
+    const [dx = 0, dy = 0] = (window.getComputedStyle(own).translate ?? '').split(' ').map((part) => parseFloat(part) || 0);
+    own.style.transitionProperty = '';
+    flight.current = own.animate([{ translate: `${was.left + dx - left}px ${was.top + dy - top}px` }, { translate: '0 0' }], { duration: GLIDE_MS, easing: 'cubic-bezier(0.25, 0.8, 0.3, 1)' });
   }, [carrying, left, shape, stickerRef, top]);
 
-  const style: CSSProperties = { left: box.left, top: box.top, width: box.width, height: box.height };
-  return (
+  // No press "outside" for the page (`onlyOurs`).
+  useEffect(() => {
+    const own = stickerRef.current;
+    own?.addEventListener('mousedown', onlyOurs);
+    return () => own?.removeEventListener('mousedown', onlyOurs);
+  }, [bar, stickerRef]);
+
+  const style: CSSProperties = { left: box.left, top: shape === 'top' ? undefined : area.top + box.top, width: box.width, height: box.height };
+  return createPortal(
     <button
       ref={stickerRef}
       type="button"
@@ -198,7 +249,7 @@ export function BibleSticker({ stickerRef, place, area, page, gone, carrying, on
       data-thin={thin || undefined}
       data-gone={gone || undefined}
       data-faded={!gone && !awake && !over && !carrying ? '' : undefined}
-      data-unmeasured={(!spot && !carrying) || undefined}
+      data-unmeasured={(!seen && !carrying) || undefined}
       className={`${styles.sticker} ${carrying ? styles.carried : glides ? styles.glides : ''}`}
       style={style}
       onPointerDown={(event) => { wake(); onPointerDown(event); }}
@@ -211,6 +262,7 @@ export function BibleSticker({ stickerRef, place, area, page, gone, carrying, on
         <BibleIcon className={styles.icon} />
         {place.edge === 'side' && drawn !== 'small' ? <span className={styles.word}>{t('bible.title')}</span> : null}
       </span>
-    </button>
+    </button>,
+    bar,
   );
 }

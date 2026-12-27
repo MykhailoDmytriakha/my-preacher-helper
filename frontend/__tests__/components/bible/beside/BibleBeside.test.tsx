@@ -64,7 +64,10 @@ beforeEach(() => {
   width = WIDTH;
   jest.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(() => width);
   Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => width });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: HEIGHT });
   jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+    const { left, top, width: wide, height } = this.style;
+    if (this.hasAttribute('data-sticker')) return { left: parseFloat(left), top: parseFloat(top) || 0, width: parseFloat(wide), height: parseFloat(height) } as DOMRect;
     const box = this.hasAttribute('data-bible-beside') ? { left: 0, top: 0, width, height: HEIGHT } : { left: 0, top: 0, width: 0, height: 0 };
     return { ...box, x: 0, y: 0, right: box.width, bottom: box.height, toJSON: () => box } as DOMRect;
   });
@@ -116,6 +119,107 @@ describe('the sticker', () => {
     press(sticker());
     expect(area()).toHaveAttribute('data-bible-beside', 'open');
     expect(document.documentElement.style.getPropertyValue('--page-left')).toBe('508px');
+  });
+});
+
+describe('the sticker let go', () => {
+  const wait = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+  const top = () => parseFloat(sticker().style.top);
+  const left = () => parseFloat(sticker().style.left);
+  /** Every place it is given for two seconds, one after another. */
+  const places = (at: () => number) => {
+    const all = [at()];
+    for (let ms = 0; ms < 2000; ms += 10) {
+      wait(10);
+      if (at() !== all[all.length - 1]) all.push(at());
+    }
+    return all;
+  };
+  const settled = () => {
+    render(screenOf());
+    wait(2000);
+    expect(top()).toBe(336);
+  };
+
+  it('after a quick move stays where the hand left it, never back where it was taken', () => {
+    settled();
+    drag(sticker(), [1000, 400], [1000, 600]);
+    const inHand = top();
+    expect(inHand).toBe(536);
+    drop();
+    expect(places(top)).toEqual([inHand]);
+    expect(sticker()).not.toHaveAttribute('data-unmeasured');
+  });
+
+  it('is where the pointer was let go, even past the last move heard', () => {
+    settled();
+    drag(sticker(), [1000, 400], [1000, 300]);
+    last = [1000, 200];
+    drop();
+    expect(places(top)).toEqual([136]);
+  });
+
+  it('carried to another edge, or again at once, does not come back either', () => {
+    settled();
+    drag(sticker(), [1000, 400], [1000, 300], [500, 40]);
+    drop();
+    expect(sticker()).toHaveAttribute('data-sticker', 'top');
+    const first = left();
+    drag(sticker(), [500, 40], [300, 40]);
+    drop();
+    expect(left()).toBeLessThan(first);
+    expect(places(left)).toHaveLength(1);
+  });
+
+  it('on a taken place goes from there to the nearest free one, once', () => {
+    settled();
+    const button = document.body.appendChild(document.createElement('button'));
+    button.getBoundingClientRect = () => ({ left: 900, right: 1008, top: 180, bottom: 220, width: 108, height: 40 }) as DOMRect;
+    document.elementsFromPoint = () => [button];
+    try {
+      drag(sticker(), [1000, 400], [1000, 210]);
+      const inHand = top();
+      drop();
+      const all = places(top);
+      expect(all).toHaveLength(1);
+      expect(all[0]).not.toBe(inHand);
+      expect(Math.abs(all[0] - inHand)).toBeLessThan(100);
+    } finally {
+      button.remove();
+      delete (document as unknown as Record<string, unknown>).elementsFromPoint;
+    }
+  });
+
+  it('is held by the point it was taken by', () => {
+    settled();
+    drag(sticker(), [1000, 440], [1000, 430]);
+    expect(top()).toBe(326);
+    drop();
+  });
+
+  it('is no longer carried once the page has gone to a screen without it', () => {
+    const { rerender } = render(screenOf());
+    wait(2000);
+    drag(sticker(), [1000, 400], [1000, 300]);
+    const before = kept();
+    rerender(screenOf(true, '/groups/1/conduct'));
+    pointer(window, 'pointermove', 1000, 600);
+    drop();
+    expect(kept()).toEqual(before);
+  });
+
+  it('at the top is a part of the app’s bar, the same element all the way, and moves with it', () => {
+    settled();
+    const held = sticker();
+    drag(held, [1000, 400], [1000, 300], [500, 40]);
+    drop();
+    expect(sticker()).toBe(held);
+    expect(document.querySelector('[data-whole-window]')).toContainElement(held);
+    expect(held.style.top).toBe('');
+    drag(held, [500, 20], [500, 60], [1000, 400]);
+    drop();
+    expect(sticker()).toBe(held);
+    expect(held).toHaveAttribute('data-sticker', 'right');
   });
 });
 

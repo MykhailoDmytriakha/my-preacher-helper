@@ -1,4 +1,4 @@
-import type { StickerPlace } from './geometry';
+import { RIBBON_INSET, type StickerPlace } from './geometry';
 
 /**
  * WHERE THE STICKER STANDS SO THAT IT COVERS NOTHING (the owner, 2026-12-26). It keeps the place the person gave it, in the largest
@@ -27,7 +27,7 @@ export function stickerBox({ edge, side, tx, ty }: StickerPlace, size: StickerSi
   const [width, height] = SIZES[size][edge === 'side' ? 'side' : 'ribbon'];
   const within = (at: number, most: number) => Math.max(0, Math.min(most, Math.round(at)));
   if (edge !== 'side') {
-    return { left: within(20 + (area.width - 40) * tx - width / 2 + shift, area.width - width), top: edge === 'top' ? 0 : area.height - height, width, height };
+    return { left: within(RIBBON_INSET + (area.width - 2 * RIBBON_INSET) * tx - width / 2 + shift, area.width - width), top: edge === 'top' ? 0 : area.height - height, width, height };
   }
   return { left: side === 'left' ? 0 : area.width - width - scrollbar, top: within(area.height * ty - height / 2 + shift, area.height - height), width, height };
 }

@@ -13,7 +13,7 @@
 .dragging, .carrying { user-select: none; }
 
 .sheet { position: absolute; top: 0; height: 100%; }
-.area > .sheet, .area > [data-thin], .area > [data-unmeasured] { pointer-events: none; }
+.area > .sheet { pointer-events: none; }
 .sheet > * { pointer-events: auto; }
 .away { visibility: hidden; }
 .pane { position: absolute; top: 0; width: calc(100% - 8px); height: 100%; overflow: hidden; }

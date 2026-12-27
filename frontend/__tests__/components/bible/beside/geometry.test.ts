@@ -57,7 +57,7 @@ describe('the sticker', () => {
   it('goes into the corner near it and keeps off the ends of a side', () => {
     expect(stickerAt(60, 20, 1000, 800).tx).toBe(0);
     expect(stickerAt(950, 20, 1000, 800).tx).toBe(1);
-    expect(stickerAt(400, 20, 1000, 800).tx).toBe(0.4);
+    expect(stickerAt(500, 20, 1000, 800).tx).toBe(0.5);
     expect(stickerAt(990, 790, 1000, 800).ty).toBe(0.9);
   });
 });
