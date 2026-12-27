@@ -868,8 +868,8 @@ export function BookPicker({ bookId, bible, currentChapter, currentVerse, text, 
     <>
       {/* The pull to the left sits on the heading, not on the button: on the button it made the heading
           eight pixels narrower than its button, and the last word wrapped with room to spare. */}
-      {/* On a wide line the name keeps its width whole; the line gives way elsewhere (`BibleBookReader`). */}
-      <h1 className="m-0 -ml-2 min-w-0 max-w-full md:shrink-0">
+      {/* In the reader's line the way back gives its width first (`BibleBookReader`); then the name wraps. */}
+      <h1 className={`m-0 -ml-2 max-w-full ${wide ? 'min-w-min' : 'min-w-0'}`}>
         <button
           ref={triggerRef}
           type="button"
@@ -877,7 +877,7 @@ export function BookPicker({ bookId, bible, currentChapter, currentVerse, text, 
           aria-expanded={open}
           aria-label={t('bible.changeBook', { book: bookName })}
           onClick={() => (open ? close() : setOpen(true))}
-          className={`inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-xl border px-2 text-left text-lg font-extrabold tracking-tight text-gray-900 transition hover:bg-indigo-50 dark:text-white dark:hover:bg-indigo-950/40 ${triggerBorder(open)}`}
+          className={`inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-xl border px-2 text-left text-lg font-extrabold leading-5 tracking-tight text-gray-900 transition hover:bg-indigo-50 dark:text-white dark:hover:bg-indigo-950/40 ${triggerBorder(open)}`}
         >
           {/* Never cut: the longest names ("1 Фессалоникийцам", "Повторення Закону") wrap instead. */}
           <span className="min-w-0 break-words">{bookName}</span>
@@ -1084,8 +1084,7 @@ export function TranslationPicker({ bible, wide, onPick, returnFocusRef }: { bib
         onClick={() => setOpen((value) => !value)}
         className={`inline-flex min-h-11 min-w-0 max-w-full items-center gap-1.5 rounded-xl border px-2.5 text-sm text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white ${triggerBorder(open)}`}
       >
-        {/* The short name can surrender room while the surrounding reader/list layout keeps the action
-            reachable. The tablet reader reserves its tools row before a palette opens (`BookLine`). */}
+        {/* The short name can surrender room while the surrounding layout keeps the action reachable. */}
         <span className="truncate">{short(bible)}</span>
         <ChevronDownIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
       </button>

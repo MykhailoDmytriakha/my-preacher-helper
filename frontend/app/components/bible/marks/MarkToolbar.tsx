@@ -31,6 +31,9 @@ const PEN_TOOL = 'ring-2 ring-gray-300 ring-offset-2 ring-offset-white dark:ring
  * as the tools do. `--gap`: what shows between a colour and its ring — the pill behind it.
  */
 const PALETTE_LINE = 'px-2 py-1.5 rounded-full bg-white shadow-lg ring-1 ring-gray-900/10 [--gap:#ffffff] dark:bg-gray-800 dark:ring-white/10 dark:[--gap:#1f2937]';
+/** In a reader's line under 67 rem the pill hangs under the tools, over the text: the row has no room for it (`BookLine`).
+ * `--colors-drop`: how far, when something stands right under the line. */
+const PALETTE_HANGING = 'absolute right-0 top-full z-10 mt-[var(--colors-drop,0.375rem)] [@media(min-width:67rem)]:static [@media(min-width:67rem)]:mt-0';
 const PALETTE_COLUMN = 'flex-col [--gap:#ffffff] dark:[--gap:#111827]';
 /**
  * A tool lights up under a mouse, a trackpad or an Apple Pencil held over it, never after a finger's tap:
@@ -62,7 +65,7 @@ const DOT_HALO = 'ring-2 ring-white dark:ring-gray-900';
  * restyling the whole book (the earlier global :has workaround, 2026-10-16).
  * Open, a palette stands in the row before its tool and the row makes room for it — or, in the capsule, over the tools.
  */
-function Palette({ swatches, label, variant, open }: { swatches: Swatch[]; label: string; variant: 'line' | 'column' | 'dots'; open: boolean }) {
+function Palette({ swatches, label, variant, open, hanging = false }: { swatches: Swatch[]; label: string; variant: 'line' | 'column' | 'dots'; open: boolean; hanging?: boolean }) {
   if (variant === 'dots') {
     return (
       <div role="group" aria-label={label} hidden={!open} data-mark-palette="" className={`items-center gap-1 ${open ? 'flex' : 'hidden'}`}>
@@ -92,7 +95,7 @@ function Palette({ swatches, label, variant, open }: { swatches: Swatch[]; label
       aria-label={label}
       hidden={!open}
       data-mark-palette=""
-      className={`items-center gap-2 ${open ? 'flex' : 'hidden'} ${variant === 'column' ? PALETTE_COLUMN : PALETTE_LINE}`}
+      className={`items-center gap-2 ${open ? 'flex' : 'hidden'} ${variant === 'column' ? PALETTE_COLUMN : PALETTE_LINE} ${hanging ? PALETTE_HANGING : ''}`}
     >
       {swatches.map((swatch) => (
         <button
@@ -192,7 +195,7 @@ function useToolParts(tool: MarkToolState) {
   return { t, markerSwatches, pencilSwatches, buttons };
 }
 
-export function MarkToolbar({ tool, vertical = false, className = '' }: { tool: MarkToolState; vertical?: boolean; className?: string }) {
+export function MarkToolbar({ tool, vertical = false, hanging = false, className = '' }: { tool: MarkToolState; vertical?: boolean; hanging?: boolean; className?: string }) {
   const { t, markerSwatches, pencilSwatches, buttons } = useToolParts(tool);
   const rootRef = useRef<HTMLDivElement>(null);
   usePutAwayOnEscape(rootRef, tool.inHand !== null, tool.putAway, true);
@@ -201,11 +204,11 @@ export function MarkToolbar({ tool, vertical = false, className = '' }: { tool: 
   return (
     <div ref={rootRef} data-mark-toolbar="" role="toolbar" aria-label={t('bible.marks.toolbar')} aria-orientation={vertical ? 'vertical' : 'horizontal'} className={`relative flex items-center gap-2.5 ${vertical ? 'flex-col' : ''} ${className}`}>
       <span className={`flex items-center gap-2.5 ${vertical ? 'flex-col' : ''}`}>
-        <Palette swatches={markerSwatches} label={t('bible.marks.colors')} variant={variant} open={tool.palette === 'marker'} />
+        <Palette swatches={markerSwatches} label={t('bible.marks.colors')} variant={variant} hanging={hanging} open={tool.palette === 'marker'} />
         {buttons.marker}
       </span>
       <span className={`flex items-center gap-2.5 ${vertical ? 'flex-col' : ''}`}>
-        <Palette swatches={pencilSwatches} label={t('bible.marks.pencilColors')} variant={variant} open={tool.palette === 'pencil'} />
+        <Palette swatches={pencilSwatches} label={t('bible.marks.pencilColors')} variant={variant} hanging={hanging} open={tool.palette === 'pencil'} />
         {buttons.pencil}
       </span>
       {buttons.eraser}

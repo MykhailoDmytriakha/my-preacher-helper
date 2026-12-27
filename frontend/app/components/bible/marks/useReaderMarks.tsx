@@ -29,9 +29,9 @@ import type { BookText } from '@/utils/bibleText';
  * paint them gets any of it.
  */
 type ReaderMarks = {
-  /** The three tools for the reader's line on a wider screen, or nothing. */
+  /** The three tools for the reader's line where it has room for them, or nothing. */
   tools: ReactNode;
-  /** The same tool state for the phone's combined tools and text button. */
+  /** The same tool state for the combined tools and text button at the bottom. */
   phoneTool: ReturnType<typeof useMarkTool> | null;
   /** What the colours mean, for the "T" menu, or nothing. */
   legend: ReactNode;
@@ -54,7 +54,7 @@ type ReaderMarks = {
    * bigger with no tool in hand, the sideways pull is the browser's again, to pan to the clipped side.
    */
   textClass: string;
-  /** Marks can be made here: the book's line keeps the tools' row while they are not ready (`tools`). */
+  /** Marks can be made here: the tools will come, though they are not ready yet (`tools`). */
   toolsRoom: boolean;
   /** Verses marked in the person's other Bibles: a sign beside each, for the ribbon (2.9.3). */
   signs: RibbonSigns | undefined;
@@ -179,7 +179,7 @@ export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onM
   const armed = marking && tool.inHand !== null;
   return {
     toolsRoom: canMark && Boolean(owner),
-    tools: showTools ? <MarkToolbar tool={tool} className="ml-auto" /> : null,
+    tools: showTools ? <MarkToolbar tool={tool} hanging className="ml-auto" /> : null,
     phoneTool: showTools ? tool : null,
     // The "T" card puts its rule above what it is given: a rule of the legend's own drew a second one.
     legend: marking ? <MarkLegend /> : null,

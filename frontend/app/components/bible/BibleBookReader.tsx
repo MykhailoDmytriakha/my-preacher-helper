@@ -111,9 +111,10 @@ function WayBack({ label, phone = false, onClick }: { label: string; phone?: boo
       aria-label={t('bible.backToLabel', { place: label })}
       className={phone
         ? 'inline-flex min-h-9 min-w-4 max-w-[4.5rem] items-center truncate whitespace-nowrap text-xs font-semibold text-indigo-700 dark:text-indigo-300'
-        : 'mr-3 inline-flex min-h-9 shrink-0 items-center rounded-full border border-gray-200 bg-white px-3 text-[13px] font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-gray-700 dark:bg-gray-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40'}
+        : 'mr-3 inline-flex h-9 min-w-11 shrink-[999] flex-wrap justify-center gap-x-1 overflow-hidden whitespace-nowrap rounded-full border border-gray-200 bg-white px-3 text-[13px] font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-gray-700 dark:bg-gray-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40'}
     >
-      {t('bible.backTo', { place: label })}
+      {/* A label without room for the whole of it goes to a second row, which is cut off: the arrow alone is left. */}
+      {phone ? t('bible.backTo', { place: label }) : <><span className="leading-[calc(2.25rem-2px)]">←</span><span className="leading-[calc(2.25rem-2px)]">{label}</span></>}
     </button>
   );
 }
@@ -297,18 +298,18 @@ function useKeepPlaceOnPresentation(placeRef: { current: Place | null }, jumpTo:
  * tool in hand, as they always have, and the search folds to its magnifier while they are out to give them room
  * (`useSearchPicker` `folded`; variant 6 on the canvas, the owner: «работает как и раньше, только кнопка поиск уменьшается»). The
  * widest line — a way back, the trail, «1 Фессалоникийцам», its place, the folded search, the pencil's six colours, the tools,
- * the translation — measures about 1 000 px, and the page's margins take 64; a longer way back squeezes the translation's
- * name, never the row. The threshold is 67 rem, 1072 px at the usual 16 px: a larger system font raises
+ * the translation — measures about 1 000 px, and the page's margins take 64; what is wider still leaves the way back its arrow
+ * alone, then wraps the book's name between its words; the row stays one. The threshold is 67 rem, 1072 px at the usual 16 px: a larger system font raises
  * it with the words it widens (Codex review, 18.12); an arbitrary media query, as Tailwind drops `min-[…rem]` beside the px screens.
- * Narrower, the tools and translation keep a row of their own even while no tool is
- * taken: opening the colours must never add a row and move the text. The decision rests on the window's width alone, so the
- * line never changes rows while reading. The book's name stays whole; the translation uses its short name and keeps a usable
- * button. A phone lends its controls to the app's header (`PhoneHeader`) and uses its separate tool column.
+ * NARROWER IT IS STILL ONE ROW (the owner, 2026-12-26, on the Bible beside a sermon: «либо они помещаются наверх, либо вниз
+ * уходят, как на мобильном»): the search is its magnifier alone and the colours hang under the tools, over the text
+ * (`MarkToolbar` `hanging`), so taking a tool moves nothing. Under 48 rem — a narrow Bible beside a page — the tools leave
+ * the line for the phone's capsule at the bottom (`PhoneReaderTools`). Each step rests on the reader's own width alone, so
+ * nothing changes places while reading. Under 42 rem — a system font enlarged about twice — it may wrap: every control stays
+ * in reach. A phone lends its controls to the app's header (`PhoneHeader`).
  */
-function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, toolsRoom, translationClass, bookId, bible, currentChapter, currentVerse, text, opening, locale, onOpen, onChangeBible, searchTrigger }: {
-  lineRef: (element: HTMLElement | null) => void; wayBack: string | null; onWayBack: () => void; trailButton: ReactNode; tools: ReactNode;
-  /** The tools will stand here: their row is kept before they and the text come. */
-  toolsRoom: boolean; translationClass: string;
+function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, translationClass, bookId, bible, currentChapter, currentVerse, text, opening, locale, onOpen, onChangeBible, searchTrigger }: {
+  lineRef: (element: HTMLElement | null) => void; wayBack: string | null; onWayBack: () => void; trailButton: ReactNode; tools: ReactNode; translationClass: string;
   bookId: string; bible: BibleId; currentChapter: number; currentVerse: number; text: BookText | null; locale: AppLocale;
   /** The place the book is opening at, while its text is on its way. */
   opening: Place | null;
@@ -316,21 +317,20 @@ function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, toolsRoom, 
   searchTrigger: ReactNode;
 }) {
   return (
-    <header ref={lineRef} className={`relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90 ${toolsRoom ? '[@media(min-width:67rem)]:flex-nowrap' : 'md:flex-nowrap'}`}>
+    <header ref={lineRef} className="relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 [@media(min-width:42rem)]:flex-nowrap bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90">
       {wayBack ? <WayBack label={wayBack} onClick={onWayBack} /> : null}
       {trailButton}
       <BookPicker bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={text} locale={locale} wide onOpen={onOpen} />
       {text ? <ChapterControl bookId={bookId} bible={bible} locale={locale} current={currentChapter} verse={currentVerse} text={text} wide onOpen={(place) => onOpen(bookId, place)} /> : null}
       {opening ? <PlaceRoom bookId={bookId} bible={bible} place={opening} /> : null}
       {searchTrigger}
-      {/* At the end of the first row, over the tools' own; on one line — after the translation. */}
-      <BesideCloseButton className={toolsRoom ? 'ml-auto [@media(min-width:67rem)]:order-last [@media(min-width:67rem)]:ml-0' : 'order-last'} />
-      <div className={`flex min-w-0 items-center gap-1 ${toolsRoom ? 'w-full [@media(min-width:67rem)]:w-auto [@media(min-width:67rem)]:flex-1' : 'ml-auto'}`}>
+      <div className="flex shrink-0 grow items-center gap-1">
         {tools}
         <span className={`flex min-w-11 ${translationClass}`}>
           <TranslationPicker bible={bible} wide onPick={onChangeBible} />
         </span>
       </div>
+      <BesideCloseButton />
       {/* The gap under the stuck line shows a strip of the verse above the one read: it fades out
           instead of being cut by a hard edge. */}
       <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-white/90 to-transparent dark:from-gray-900/90" />
@@ -416,6 +416,10 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const locale = resolveAppLocale(interfaceLanguage);
   // Beside a page the minimap stands from 680 px, as in the layout the owner accepted (2026-12-26): half of a 1440 px window has it.
   const wide = useMediaQuery(insideBeside() ? '(min-width: 680px)' : '(min-width: 768px)', false);
+  // Where the marker, the pencil and the eraser stand, by the reader's own width (`BookLine`).
+  const roomyLine = useMediaQuery('(min-width: 67rem)', false);
+  const toolsFitLine = useMediaQuery('(min-width: 48rem)', false);
+  const toolsInLine = wide && toolsFitLine;
   const [attempt, setAttempt] = useState(0);
   const [currentChapter, setCurrentChapter] = useState(1);
   const [currentVerse, setCurrentVerse] = useState(1);
@@ -1066,7 +1070,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   }, [bookId, onFindWords, wordsOffered]);
   // The window and its live input stay in the reader. Only their opener moves
   // between the shell header and the book line when the viewport changes.
-  const searchPicker = useSearchPicker({ bookId, bible, locale, wide, look: wide ? 'line' : 'header', folded: marks.colorsOut, anchorLayoutHeight: navHeight,
+  const searchPicker = useSearchPicker({ bookId, bible, locale, wide, look: wide ? 'line' : 'header', folded: marks.colorsOut || (marks.toolsRoom && !roomyLine), anchorLayoutHeight: navHeight,
     onOpen: openFromLine, onOpenFound: found.onOpenFound, request: found.searchRequest, onRequestTaken: found.takeSearchRequest });
   // «К поиску» from the bar's list: the phone's search lives in its header, which folds while reading and then holds no
   // search to open — the header opens first, and its search takes the request (Codex review, 2026-11-30).
@@ -1174,7 +1178,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       ref={readerRef}
       data-reader-panes={wide ? '' : undefined}
       className={`mx-auto w-full ${found.readerWidth ?? trail.readerWidth} ${frame.root}`}
-      style={{ '--reading-top': `${readingInset}px` } as CSSProperties}
+      // With the trail's row under the line the colours of a tool hang below it: over it they covered the last places.
+      style={{ '--reading-top': `${readingInset}px`, '--colors-drop': trail.underLine ? '4.625rem' : undefined } as CSSProperties}
     >
       {wide ? (
         <BookLine
@@ -1183,9 +1188,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
           onWayBack={goBack}
           // The found verses stand in the trail's place: its button would show and hide a column not there.
           trailButton={found.panel ? null : trail.inLine}
-          tools={marks.tools}
-          toolsRoom={marks.toolsRoom || Boolean(marks.tools)}
-          translationClass={marks.translationClass}
+          tools={toolsInLine ? marks.tools : null}
+          translationClass={toolsInLine ? marks.translationClass : 'ml-auto'}
           bookId={bookId}
           bible={bible}
           currentChapter={currentChapter}
@@ -1297,13 +1301,13 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       {occasion.dialog}
       {translations.dialog}
       {/* The found verses where no column fits beside the text: a bar over the tools, the list as a sheet. It waits while
-          verses are chosen and, on a phone, while a marker's or pencil's colours stand over its tools, where the bar is; a
-          tablet's colours open in its book line (Codex review, 2026-11-30, rounds 1–2). */}
-      {verseCopy.picking || wordPick.picking || (!wide && marks.phoneTool?.palette) ? null : found.bar}
+          verses are chosen and, with the tools at the bottom, while a marker's or pencil's colours stand over them, where the
+          bar is; a tablet's colours open in its book line (Codex review, 2026-11-30, rounds 1–2). */}
+      {verseCopy.picking || wordPick.picking || (!toolsInLine && marks.phoneTool?.palette) ? null : found.bar}
       {found.sheet}
       {/* While verses are chosen the tools wait: a passage's bar stands where they are, and a tool taken in hand mid-choice
           would let the whole choice go (verses chosen to copy have no bar since 2026-12-14; Codex review r2). */}
-      {verseCopy.picking || wordPick.picking ? null : wide ? (
+      {verseCopy.picking || wordPick.picking ? null : toolsInLine || (wide && !marks.toolsRoom) ? (
         <FloatingTextScaleControls>
           {marks.legend}
           {guest ? null : <BibleSettingsLink />}
@@ -1312,7 +1316,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
         <PhoneReaderTools tool={marks.phoneTool} besideColumn={Boolean(found.panel)}>
           {(returnFocusRef) => <>
             {marks.legend}
-            <TranslationPicker bible={bible} wide={false} onPick={changeBible} returnFocusRef={returnFocusRef} />
+            {wide ? null : <TranslationPicker bible={bible} wide={false} onPick={changeBible} returnFocusRef={returnFocusRef} />}
             {guest ? null : <BibleSettingsLink />}
           </>}
         </PhoneReaderTools>
