@@ -990,6 +990,8 @@
       "keysPick": "choose",
       "keysOpen": "open",
       "keysCopy": "copy",
+      "keysContext": "in context",
+      "inContext": "In context",
       "openInBible": "Open in the Bible",
       "keysClose": "close",
       "keysClear": "clear",

@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, DocumentDuplicateIcon, QuestionMarkCircleIcon, SignalSlashIcon, SparklesIcon } from '@heroicons/react/24/outline';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, DocumentDuplicateIcon, EyeIcon, QuestionMarkCircleIcon, SignalSlashIcon, SparklesIcon } from '@heroicons/react/24/outline';
 import { memo } from 'react';
 
 import { BusyCircle } from '@/components/ui/BusyCircle';
@@ -29,7 +29,7 @@ type Props = {
   touch: boolean;
   /** «Как искать» under a fix: only where the line has no «?» of its own at hand. */
   showHowTo: boolean;
-  keysHint: { esc: string; copy: string | null } | null;
+  keysHint: { esc: string; copy: string | null; context: boolean } | null;
   /** The id of the list of choices: the line's `aria-controls`. */
   listId: string;
   /** The language of the Bible's text (`lang` of the verses). */
@@ -41,6 +41,8 @@ type Props = {
   /** A verse copied, and which one was just copied — its sign is a tick for a moment. */
   onCopy: (row: VerseRow) => void;
   copiedKey: string | null;
+  /** The verse read among its neighbours in a window over the results; absent where the main button already reads it in its chapter. */
+  onContext?: (row: VerseRow) => void;
   onHowTo: () => void;
   onToggleBooks: () => void;
   /** What pressing a place does, where it is not opening it (a comment moved: «Сюда»); by default «Открыть». */
@@ -89,7 +91,7 @@ const isOption = (row: ModelRow): row is OptionRow => row.type === 'place' || ro
 export type VerseRow = Extract<ModelRow, { type: 'verse' }>;
 type OptionProps = {
   selected: boolean; wide: boolean; touch: boolean; textLang: string; id: string; onRun: (intent: Intent) => void;
-  onChoose: (key: string) => void; onCopy: (row: VerseRow) => void; copiedKey: string | null; actionLabel?: string; readLabels?: ReadLabels;
+  onChoose: (key: string) => void; onCopy: (row: VerseRow) => void; copiedKey: string | null; onContext?: (row: VerseRow) => void; actionLabel?: string; readLabels?: ReadLabels;
 };
 
 /**
@@ -154,22 +156,29 @@ function BookOption({ row, ...props }: OptionProps & { row: Extract<ModelRow, { 
 
 /**
  * The chosen verse's own buttons, for a mouse and a finger: they act, the row is not pressed under them. Copied, the
- * sign turns into a tick for a moment, as the links window's does (the owner, 2026-10-27). The keyboard has the same
- * two — Enter and ⌘C / Ctrl+C on the line — so the buttons are drawn, as «Открыть ↵» of a place is, not announced
+ * sign turns into a tick for a moment, as the links window's does (the owner, 2026-10-27). Between the two, «В контексте»
+ * shows what stands around the verse and leaves the search as it was (the owner, 2026-12-27). The keyboard has the same
+ * three — ⌘C / Ctrl+C, Shift+Enter and Enter on the line — so the buttons are drawn, as «Открыть ↵» of a place is, not announced
  * inside the list's option (Codex review, 2026-10-27).
  */
-function VerseActions({ row, wide, touch, onRun, onCopy, copiedKey, actionLabel, readLabels }: OptionProps & { row: VerseRow }) {
+function VerseActions({ row, wide, touch, onRun, onCopy, onContext, copiedKey, actionLabel, readLabels }: OptionProps & { row: VerseRow }) {
   const { t } = useTranslation();
   const height = touch ? 'h-11' : 'h-8';
   const keep = (event: React.MouseEvent) => { if (wide || !touch) event.preventDefault(); };
   return (
-    <span aria-hidden="true" className="mt-2.5 flex flex-wrap gap-2">
+    <span aria-hidden="true" className={`flex flex-wrap gap-2 ${wide ? 'mt-2.5' : 'pb-1'}`}>
       <button type="button" tabIndex={-1} onMouseDown={keep} onClick={(event) => { event.stopPropagation(); onCopy(row); }} className={`${SECONDARY} ${height} gap-1.5`}>
         {copiedKey === row.key
           ? <CheckIcon data-copied="" className="h-4 w-4 text-green-600 dark:text-green-400" aria-hidden="true" />
           : <DocumentDuplicateIcon className="h-4 w-4" aria-hidden="true" />}
         {t('bible.copy.copy')}
       </button>
+      {onContext ? (
+        <button type="button" tabIndex={-1} onMouseDown={keep} onClick={(event) => { event.stopPropagation(); onContext(row); }} className={`${SECONDARY} ${height} gap-1.5`}>
+          <EyeIcon className="h-4 w-4" aria-hidden="true" />
+          {t('bible.search.inContext')}
+        </button>
+      ) : null}
       <button type="button" tabIndex={-1} onMouseDown={keep} onClick={(event) => { event.stopPropagation(); onRun(row.run); }} className={`${PRIMARY} ${height} ${wide ? 'pr-2' : ''}`}>
         {readLabels?.verse ?? actionLabel ?? t('bible.search.openInBible')}
         {wide ? <EnterKey /> : null}
@@ -179,15 +188,16 @@ function VerseActions({ row, wide, touch, onRun, onCopy, copiedKey, actionLabel,
 }
 
 /**
- * The chosen verse's Copy and Open for a screen reader and the Tab key — outside the list, whose options hold no
+ * The chosen verse's Copy, In context and Open for a screen reader and the Tab key — outside the list, whose options hold no
  * controls — out of sight until a key reaches them (Codex review, 2026-10-27: on a touch screen with VoiceOver the
  * drawn buttons were all there was).
  */
-function ChosenVerseActions({ row, onRun, onCopy, actionLabel }: { row: VerseRow; onRun: (intent: Intent) => void; onCopy: (row: VerseRow) => void; actionLabel?: string }) {
+function ChosenVerseActions({ row, onRun, onCopy, onContext, actionLabel }: { row: VerseRow; onRun: (intent: Intent) => void; onCopy: (row: VerseRow) => void; onContext?: (row: VerseRow) => void; actionLabel?: string }) {
   const { t } = useTranslation();
   return (
     <div role="group" aria-label={t('bible.copy.menu', { place: row.ref })} className="sr-only flex gap-2 border-b border-gray-100 px-4 py-2 focus-within:not-sr-only dark:border-gray-800">
       <button type="button" onClick={() => onCopy(row)} className={`${SECONDARY} h-9`}>{t('bible.copy.copy')}</button>
+      {onContext ? <button type="button" onClick={() => onContext(row)} className={`${SECONDARY} h-9`}>{t('bible.search.inContext')}</button> : null}
       <button type="button" onClick={() => onRun(row.run)} className={`${PRIMARY} h-9`}>{actionLabel ?? t('bible.search.openInBible')}</button>
     </div>
   );
@@ -211,8 +221,10 @@ function VerseOption({ row, ...props }: OptionProps & { row: VerseRow }) {
             {t('bible.search.seen')}
           </span>
         ) : null}
-        {props.selected ? <VerseActions row={row} {...props} /> : null}
+        {props.selected && props.wide ? <VerseActions row={row} {...props} /> : null}
       </span>
+      {/* A phone: under the reference too, the whole row's width — in the verse's own column the three stood one under another. */}
+      {props.selected && !props.wide ? <span className="col-span-2"><VerseActions row={row} {...props} /></span> : null}
     </Option>
   );
 }
@@ -373,7 +385,7 @@ function SearchHeadView({ head, chipHeight, onRun, onToggleBooks }: { head: NonN
 }
 
 /** Memoized: the line's letters do not draw the results again; a new model, choice or copy does. */
-export const SearchResults = memo(function SearchResults({ model, selectedKey, wide, touch, showHowTo, keysHint, listId, textLang, optionId, onRun, onChoose, onCopy, copiedKey, onHowTo, onToggleBooks, actionLabel, readLabels }: Props) {
+export const SearchResults = memo(function SearchResults({ model, selectedKey, wide, touch, showHowTo, keysHint, listId, textLang, optionId, onRun, onChoose, onCopy, copiedKey, onContext, onHowTo, onToggleBooks, actionLabel, readLabels }: Props) {
   const { t } = useTranslation();
   const { head } = model;
   const chipHeight = touch ? 'h-11' : 'h-7';
@@ -390,7 +402,7 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
   const after = first < 0 ? [] : main.slice(last + 1);
   const other = (row: ModelRow) => (isOption(row) ? null : <OtherRow key={row.key} row={row} touch={touch} textLang={textLang} showHowTo={showHowTo} onRun={onRun} onHowTo={onHowTo} />);
   const chosenVerse = [...choices, ...unread].find((row): row is VerseRow => row.type === 'verse' && row.key === selectedKey) ?? null;
-  const optionProps = (row: OptionRow): OptionProps => ({ selected: row.key === selectedKey, wide, touch, textLang, id: optionId(row.key), onRun, onChoose, onCopy, copiedKey, actionLabel, readLabels });
+  const optionProps = (row: OptionRow): OptionProps => ({ selected: row.key === selectedKey, wide, touch, textLang, id: optionId(row.key), onRun, onChoose, onCopy, copiedKey, onContext, actionLabel, readLabels });
   const option = (row: ModelRow) => {
     switch (row.type) {
       case 'place':
@@ -424,7 +436,7 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
       {head ? <SearchHeadView head={head} chipHeight={chipHeight} onRun={onRun} onToggleBooks={onToggleBooks} /> : null}
       {before.map(other)}
       {choices.length ? <ul id={listId} role="listbox" aria-label={t('bible.search.results')}>{choices.map(option)}</ul> : null}
-      {chosenVerse ? <ChosenVerseActions row={chosenVerse} onRun={onRun} onCopy={onCopy} actionLabel={readLabels?.verse ?? actionLabel} /> : null}
+      {chosenVerse ? <ChosenVerseActions row={chosenVerse} onRun={onRun} onCopy={onCopy} onContext={onContext} actionLabel={readLabels?.verse ?? actionLabel} /> : null}
       {after.map(other)}
       {unread.length ? <ul role="listbox" aria-label={unread[0].type === 'head' ? unread[0].title : undefined}>{unread.map(option)}</ul> : null}
       {keysHint ? (
@@ -432,6 +444,7 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
           <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>↑</kbd><kbd className={KEYCAP}>↓</kbd> {t('bible.search.keysPick')}</span>
           <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>↵</kbd> {t('bible.search.keysOpen')}</span>
           {keysHint.copy ? <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>{keysHint.copy}</kbd> {t('bible.search.keysCopy')}</span> : null}
+          {keysHint.context ? <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>Shift ↵</kbd> {t('bible.search.keysContext')}</span> : null}
           <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>Esc</kbd> {keysHint.esc}</span>
         </p>
       ) : null}

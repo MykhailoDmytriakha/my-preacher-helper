@@ -230,6 +230,74 @@ describe('the one line', () => {
     expect(onOpen).toHaveBeenCalledWith({ bookId: 'John', chapter: 6, verse: 48, toVerse: 48 }, { line: '"хлеб жизни"', asWords: false });
   });
 
+  // The owner, 2026-12-27: «хочу вспомнить контекст чуть выше, чуть ниже» — and be back at the same results.
+  it('reads a found verse among its neighbours over the results, and leaves the search as it was', async () => {
+    const { onOpen, line } = renderLine();
+    await userEvent.type(line, '"хлеб жизни"');
+    await screen.findByText('bible.search.verses{"count":2}');
+    const [, second] = screen.getAllByRole('option');
+    await userEvent.click(second);
+    const names = within(second).getAllByRole('button', { hidden: true }).map((button) => button.textContent);
+    expect(names).toEqual(['bible.copy.copy', 'bible.search.inContext', 'bible.search.openInBible']);
+    await userEvent.click(within(second).getByRole('button', { name: 'bible.search.inContext', hidden: true }));
+    const chapter = await screen.findByRole('dialog', { name: 'Ин.6:48' });
+    await waitFor(() => expect(chapter.querySelector('[data-verse="6:48"]')).toHaveAttribute('data-arrival', 'on'));
+    expect(chapter.querySelector('[data-verse="6:47"]')).not.toBeNull();
+    expect(chapter.querySelector('[data-verse="6:49"]')).not.toBeNull();
+    // Escape closes the chapter alone: the words, the verses and the one chosen stay.
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(line).toHaveValue('"хлеб жизни"');
+    expect(line).toHaveFocus();
+    expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  // Without its bar of signs the line is shorter, and every verse stands higher than it was left.
+  it('gives a touch screen its bar of signs back with the line, once the chapter is closed', async () => {
+    const media = jest.mocked(window.matchMedia).getMockImplementation()!;
+    jest.mocked(window.matchMedia).mockImplementation((query) => ({ ...media(query), matches: query.includes('coarse') }));
+    const { line } = renderLine();
+    await userEvent.type(line, '"хлеб жизни"');
+    await screen.findByText('bible.search.verses{"count":2}');
+    const sign = () => screen.queryByText('*');
+    expect(sign()).toBeInTheDocument();
+    await userEvent.keyboard('{ArrowDown}{Shift>}{Enter}{/Shift}');
+    await screen.findByRole('dialog', { name: 'Ин.6:48' });
+    await waitFor(() => expect(sign()).not.toBeInTheDocument());
+    await userEvent.keyboard('{Escape}');
+    expect(line).toHaveFocus();
+    expect(sign()).toBeInTheDocument();
+  });
+
+  it('opens the verse in the Bible from its chapter as its own button does, with the search it was found by', async () => {
+    const { onOpen, line } = renderLine();
+    await userEvent.type(line, '"хлеб жизни"');
+    await screen.findByText('bible.search.verses{"count":2}');
+    await userEvent.keyboard('{ArrowDown}{Shift>}{Enter}{/Shift}');
+    expect(onOpen).not.toHaveBeenCalled();
+    const chapter = await screen.findByRole('dialog', { name: 'Ин.6:48' });
+    await userEvent.click(within(chapter).getByRole('button', { name: 'bible.sheet.openInBible' }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith({ bookId: 'John', chapter: 6, verse: 48, toVerse: 48 }, { line: '"хлеб жизни"', asWords: false });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('only shows the chapter where a verse is chosen for something else, and adds no second way where the main button reads it', async () => {
+    const { line } = renderLine({ actionLabel: 'Сюда' });
+    await userEvent.type(line, '"хлеб жизни"');
+    await screen.findByText('bible.search.verses{"count":2}');
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+    const chapter = await screen.findByRole('dialog', { name: 'Ин.6:35' });
+    expect(within(chapter).queryByRole('button', { name: 'bible.sheet.openInBible' })).not.toBeInTheDocument();
+    cleanup();
+    const again = renderLine({ readLabels: { verse: 'Открыть в главе', chapter: 'Читать главу' } });
+    await userEvent.type(again.line, '"хлеб жизни"');
+    await screen.findByText('bible.search.verses{"count":2}');
+    await userEvent.click(screen.getAllByRole('option')[1]);
+    expect(screen.queryByRole('button', { name: 'bible.search.inContext', hidden: true })).not.toBeInTheDocument();
+  });
+
   // «Поиск → Библия» (the owner's choice on the canvas «Путь в Библию», 30.10).
   it('offers «Все N — в Библии» only where the reader can keep the found verses, and opens the search on the first in the Bible\'s order', async () => {
     const plain = renderLine();

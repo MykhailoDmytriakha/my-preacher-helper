@@ -1010,6 +1010,8 @@
       "keysPick": "выбрать",
       "keysOpen": "открыть",
       "keysCopy": "копировать",
+      "keysContext": "в контексте",
+      "inContext": "В контексте",
       "openInBible": "Открыть в Библии",
       "keysClose": "закрыть",
       "keysClear": "очистить",

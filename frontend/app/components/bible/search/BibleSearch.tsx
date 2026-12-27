@@ -25,6 +25,7 @@ import { useTranslation } from '@locales/useTranslation';
 import { booksOf, bookSequence } from '../bookOrder';
 import { clearSearchHistory, rememberSearch, rememberWords, restoreSearchHistory, useSearchHistory, type SearchHistoryEntry } from '../searchHistoryStore';
 import { copyNamesOf } from '../verseCopy/useVerseCopy';
+import { VerseSheet, type SheetReference } from '../VerseSheet';
 
 import { foundInOrder, foundKey, foundPlaceOf, type FoundByThought, type FoundWordsSearch } from './foundInBible';
 import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
@@ -396,6 +397,41 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     void copyToClipboard(verseCopyText([{ chapter, verse, words: row.pieces.map((piece) => piece.text).join('') }], 'quote', copyNamesOf(bible, bookId, i18n.language, t)));
   };
 
+  // A verse found, read among its neighbours in the verse window over the results (the owner, 2026-12-27: «вспомнить контекст
+  // чуть выше, чуть ниже»): nothing is opened, so the search stays as it was — its verses, the one chosen, the place scrolled to.
+  // A window whose main button already reads the verse in its chapter has no second way to the same.
+  // The row goes with the search it was shown by: the results catch up with the line behind the window.
+  const [context, setContext] = useState<{ row: VerseRow; from: string; typed: string } | null>(null);
+  const showsContext = !readLabels;
+  const showContext = (row: VerseRow, from = searchedLine, typed = deferred) => {
+    if (typed === deferred) keepShown();
+    setContext({ row, from, typed });
+  };
+  // Closed, it gives the line its focus back while React is still putting the page together, and React does not tell of a focus
+  // then: the line would stand without its bar of signs, and every verse a bar higher than it was left.
+  useEffect(() => {
+    if (!context) return undefined;
+    return () => setFocused(document.activeElement === inputRef.current);
+  }, [context]);
+  const contextReference = useMemo((): SheetReference | null => {
+    if (context?.row.run.kind !== 'open') return null;
+    const { bookId, chapter, verse } = context.row.run.target;
+    return { bible, visitBible: bible, book: bookId, chapter, fromVerse: verse, toVerse: verse };
+  }, [context, bible]);
+  // The window's own «Открыть в Библии» — the very reference it was given — is the row's: the reader still knows the search.
+  // A cross-reference read there is a place of its own, one that begins at this verse too.
+  const openFromContext = (target: SheetReference) => {
+    if (!context || !target.chapter) return;
+    if (target === contextReference) run(context.row.run, context.from, context.typed);
+    else {
+      onOpen({
+        bookId: target.book, chapter: target.chapter, verse: target.fromVerse ?? 1,
+        ...(target.toVerse !== undefined ? { toVerse: target.toVerse } : {}), ...(target.endChapter !== undefined ? { endChapter: target.endChapter } : {}),
+      });
+    }
+    setContext(null);
+  };
+
   // `from`: the line as searched (turned from the English layout when it was typed so); `typed`: as it
   // stands in the field — what «Показать ещё» is kept by.
   const run = (intent: Intent, from = searchedLine, typed = deferred) => {
@@ -566,6 +602,15 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     }
     if (event.key === 'Enter') {
       event.preventDefault();
+      // Shift+Enter reads the chosen verse among its neighbours, the search staying where it is.
+      if (event.shiftKey && showsContext) {
+        const { model: now, searched } = understand(line);
+        const chosenRow = deferred === line ? activeRow : rowForEnter(now.rows, selectedKey);
+        if (chosenRow?.type === 'verse') {
+          showContext(chosenRow, searched, line);
+          return;
+        }
+      }
       // Typed fast and Enter at once: the rows on screen may still be of a shorter line («Пс 2» for «Пс 22»).
       if (deferred !== line) {
         const fresh = understand(line);
@@ -650,6 +695,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     keepShown();
   });
   const onResultCopy = useStableHandler(copyVerse);
+  const onResultContext = useStableHandler((row: VerseRow) => showContext(row));
   const onResultHowTo = useStableHandler(() => setPanel('help'));
   const onResultToggleBooks = useStableHandler(() => setAllBooks((now) => !now));
   // «Все 9 — в Библии»: the found verses beside the text, the first of them in the Bible's order the one opened.
@@ -664,7 +710,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     [onOpenFound, foundHere.length, t, openAllFound]);
   const showKeys = !touch && pickable.length > 1;
   const keysCopy = activeRow?.type === 'verse' ? withModifier('C') : null;
-  const keysHint = useMemo(() => (showKeys ? { esc: t('bible.search.keysClear'), copy: keysCopy } : null), [showKeys, keysCopy, t]);
+  const keysContext = showsContext && activeRow?.type === 'verse';
+  const keysHint = useMemo(() => (showKeys ? { esc: t('bible.search.keysClear'), copy: keysCopy, context: keysContext } : null), [showKeys, keysCopy, keysContext, t]);
   const card = surface === 'page'
     ? 'mt-2 w-full overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-900'
     : 'mt-2';
@@ -813,6 +860,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             onChoose={onResultChoose}
             onCopy={onResultCopy}
             copiedKey={isCopied ? copiedKey : null}
+            onContext={showsContext ? onResultContext : undefined}
             onHowTo={onResultHowTo}
             onToggleBooks={onResultToggleBooks}
             actionLabel={actionLabel}
@@ -820,6 +868,9 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
           />
         </div>
       ) : null}
+
+      {/* Where a verse is chosen for something else («Сюда»), its window only shows it. */}
+      <VerseSheet reference={contextReference} onClose={() => setContext(null)} openInBible={actionLabel ? undefined : openFromContext} />
 
       {!typed && (surface === 'page' || panel === 'none') ? children : null}
     </div>
