@@ -387,12 +387,10 @@ mockCore.data = null; mockCore.loading = false;
     fireEvent.click(await screen.findByRole('button', { name: 'sermon.materialEmpty.sortAtoms' }));
 
     // The address is the contract shared with the real header, reload and browser history.
-    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith(
-      '/sermons/abc?mode=raw&qa=keep-query', { scroll: false },
-    ));
-    expect(routerMock.push).toHaveBeenCalledTimes(1);
-    const [destination] = routerMock.push.mock.calls[0];
-    searchParamsMock = new URL(destination, 'http://localhost').searchParams;
+    expect(window.location.pathname + window.location.search).toBe('/sermons/abc?mode=raw&qa=keep-query');
+    // The mode is already in the page: the server is not asked for it.
+    expect(routerMock.push).not.toHaveBeenCalled();
+    searchParamsMock = new URLSearchParams(window.location.search);
     rerender(<TestProviders><SermonPage /></TestProviders>);
     await waitFor(() => expect(rawPane()).not.toHaveAttribute('aria-hidden'));
     expect(mockLocalStorage.setItem).toHaveBeenCalledWith('sermon-abc-mode', 'raw');

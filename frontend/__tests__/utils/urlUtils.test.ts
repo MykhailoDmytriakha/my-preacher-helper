@@ -1,6 +1,6 @@
 import { runScenarios } from '@test-utils/scenarioRunner';
 
-import { addressWithout, getFocusModeUrl, getSermonModeUrl, getStructureUrl, parseFocusModeFromUrl } from '../../app/utils/urlUtils';
+import { addressWithout, getFocusModeUrl, getSermonModeUrl, getStructureUrl, openSermonMode, parseFocusModeFromUrl } from '../../app/utils/urlUtils';
 
 describe('urlUtils', () => {
   test.each([
@@ -10,6 +10,23 @@ describe('urlUtils', () => {
     ['mode=raw&mode=classic&prepStep=text', 'prep', '/sermons/a%20b?mode=prep&prepStep=text'],
   ] as const)('builds the selected sermon mode address from %s', (query, mode, expected) => {
     expect(getSermonModeUrl('/sermons/a%20b', mode, query)).toBe(expected);
+  });
+
+  describe('openSermonMode', () => {
+    it('names the mode left on the entry it leaves, so Back opens that one and not the last kept on the device', () => {
+      window.history.replaceState(null, '', '/sermons/a?qa=keep');
+      const before = window.history.length;
+      const replaced = jest.spyOn(window.history, 'replaceState');
+      openSermonMode('/sermons/a', { from: 'classic', to: 'prep' }, 'qa=keep');
+      expect(replaced).toHaveBeenCalledWith(null, '', '/sermons/a?qa=keep&mode=classic');
+      expect(window.location.search).toBe('?qa=keep&mode=prep');
+      expect(window.history.length).toBe(before + 1);
+      replaced.mockClear();
+      openSermonMode('/sermons/a', { from: 'prep', to: 'raw' }, 'qa=keep&mode=prep');
+      expect(replaced).not.toHaveBeenCalled();
+      expect(window.location.search).toBe('?qa=keep&mode=raw');
+      replaced.mockRestore();
+    });
   });
 
   describe('getFocusModeUrl', () => {

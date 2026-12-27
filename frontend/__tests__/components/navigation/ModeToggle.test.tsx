@@ -158,3 +158,47 @@ describe('ModeToggle compact menu', () => {
     expect(screen.getByRole('button', { name: 'Classic' })).toBeInTheDocument();
   });
 });
+
+describe('ModeToggle answers the press', () => {
+  const originalWidth = window.innerWidth;
+  beforeEach(() => { jest.clearAllMocks(); resize(1280); });
+  afterEach(() => resize(originalWidth));
+
+  it('at once, while the page has not drawn the mode yet; then follows the page', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ModeToggle {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Classic' }));
+    expect(screen.getByRole('button', { name: 'Classic' })).toHaveAttribute('aria-pressed', 'true');
+    // Pressed again out of impatience: one step of history, not two.
+    await user.click(screen.getByRole('button', { name: 'Classic' }));
+    expect(props.onSetMode).toHaveBeenCalledTimes(1);
+    // Changed their mind before the page answered: the mode still on the page can be asked for.
+    await user.click(screen.getByRole('button', { name: 'Scratch notes' }));
+    expect(props.onSetMode).toHaveBeenLastCalledWith('raw');
+    rerender(<ModeToggle {...props} currentMode="prep" />);
+    expect(screen.getByRole('button', { name: 'Preparation' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Scratch notes' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('gives the page\'s own mode back when the person goes Back before the page drew the one asked for', async () => {
+    const user = userEvent.setup();
+    render(<ModeToggle {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Classic' }));
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(screen.getByRole('button', { name: 'Scratch notes' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('says nothing for the mode already on', async () => {
+    const user = userEvent.setup();
+    render(<ModeToggle {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Scratch notes' }));
+    expect(props.onSetMode).not.toHaveBeenCalled();
+  });
+
+  it('keeps a finger that slides a little: no scroll and no way back starts on it', () => {
+    render(<ModeToggle {...props} />);
+    expect(screen.getByRole('button', { name: 'Classic' }).closest('.touch-none')).not.toBeNull();
+    resize(390);
+    expect(screen.getByRole('button', { name: 'Scratch notes' })).toHaveClass('touch-none');
+  });
+});

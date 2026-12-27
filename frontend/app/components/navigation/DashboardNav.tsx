@@ -2,7 +2,7 @@
 
 import { BookOpenIcon, ChatBubbleLeftEllipsisIcon } from '@heroicons/react/24/solid';
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -27,7 +27,7 @@ import { debugLog } from "@/utils/debugMode";
 import { usePageShared } from "@/utils/pageWidth";
 import { reloadPage } from "@/utils/reloadPage";
 import { getNavItemTheme, TOP_BAR_SURFACE } from "@/utils/themeColors";
-import { getSermonModeUrl } from "@/utils/urlUtils";
+import { openSermonMode } from "@/utils/urlUtils";
 import { isConductRoute } from '@/utils/usageGrace';
 import { useTranslation } from "@locales/useTranslation";
 
@@ -101,7 +101,6 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
   const pathname = useShellPathname();
   // Any sermon-related page: there the sections are icons by the page's own rule.
   const isSermonRelated = /^\/sermons\//.test(pathname || "") || pathname === '/structure';
-  const router = useRouter();
   const searchParams = useSearchParams();
   const navItems = useMemo(() => (
     primaryNavItems
@@ -407,31 +406,12 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
     setSavedMode(storedMode ?? 'classic');
   }, [isSermonRoot, sermonIdForMode]);
 
+  // Never asks whether this mode is on already: the address may still be on its way to another one, and the switcher knows what it shows.
   const setMode = (mode: SermonMode) => {
-    try {
-      // Check if we're trying to switch to the same mode
-      if (mode === currentMode) {
-        debugLog('Already in mode', mode);
-        return;
-      }
-
-      debugLog('Switching sermon mode', { from: currentMode, to: mode });
-
-      if (sermonIdForMode && typeof window !== 'undefined') {
-        localStorage.setItem(`sermon-${sermonIdForMode}-mode`, mode);
-      }
-      setSavedMode(mode);
-
-      // Use push for better navigation
-      const newUrl = getSermonModeUrl(pathname, mode, searchParams?.toString());
-      debugLog('Navigating to sermon mode URL', newUrl);
-
-      router.push(newUrl, { scroll: false });
-
-      debugLog('Successfully switched sermon mode', mode);
-    } catch (error) {
-      console.error('Error switching mode:', error);
-    }
+    debugLog('Switching sermon mode', { from: currentMode, to: mode });
+    setSavedMode(mode);
+    openSermonMode(pathname, { from: currentMode, to: mode }, searchParams?.toString());
+    if (sermonIdForMode) localStorage.setItem(`sermon-${sermonIdForMode}-mode`, mode);
   };
 
   // Handle submitting feedback with user info

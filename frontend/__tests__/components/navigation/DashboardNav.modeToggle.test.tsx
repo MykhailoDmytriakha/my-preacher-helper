@@ -34,12 +34,17 @@ let mockSermonState: { sermon: unknown; loading: boolean; awaitingFirstAnswer: b
   awaitingFirstAnswer: false,
 };
 
+/** A mode is a step of history taken in the page itself: the router would ask the server first. */
+const pushStateSpy = jest.spyOn(window.history, 'pushState');
+const openedAddress = () => pushStateSpy.mock.calls.at(-1)?.[2];
+
 const OLD_ENV = process.env;
 const resetScenario = () => {
   jest.clearAllMocks();
   process.env = { ...OLD_ENV };
   replaceMock.mockReset();
   pushMock.mockReset();
+  window.history.replaceState(null, '', '/');
   pathnameMock = '/sermons/abc';
   paramsMap = {};
   mockSermonState = {
@@ -159,9 +164,10 @@ describe('the modes of a sermon beside the Bible', () => {
     render(<Shell />);
     act(() => setPageInsets({ left: 600, right: 0 }));
     fireEvent.click(screen.getByTestId('toggle-raw'));
-    expect(pushMock).toHaveBeenCalledWith(expect.stringContaining('mode=raw'), { scroll: false });
+    expect(openedAddress()).toEqual(expect.stringContaining('mode=raw'));
     act(() => setPageInsets({ left: 0, right: 0 }));
     expect(screen.getByTestId('toggle-raw')).toHaveAttribute('aria-pressed', 'true');
+    expect(pushMock).not.toHaveBeenCalled();
   });
 
   it('take the keyboard along, to the mode chosen', () => {
@@ -337,7 +343,7 @@ describe('DashboardNav mode toggle', () => {
               </TestProviders>
             );
             fireEvent.click(screen.getByTestId('toggle-prep'));
-            expect(pushMock).toHaveBeenCalledWith('/sermons/abc?mode=prep', { scroll: false });
+            expect(openedAddress()).toEqual('/sermons/abc?mode=prep');
           }
         },
         {
@@ -349,7 +355,7 @@ describe('DashboardNav mode toggle', () => {
               </TestProviders>
             );
             fireEvent.click(screen.getByTestId('toggle-raw'));
-            expect(pushMock).toHaveBeenCalledWith('/sermons/abc?mode=raw', { scroll: false });
+            expect(openedAddress()).toEqual('/sermons/abc?mode=raw');
           }
         },
         {
@@ -362,7 +368,7 @@ describe('DashboardNav mode toggle', () => {
               </TestProviders>
             );
             fireEvent.click(screen.getByTestId('toggle-classic'));
-            expect(pushMock).toHaveBeenCalledWith('/sermons/abc?mode=classic', { scroll: false });
+            expect(openedAddress()).toEqual('/sermons/abc?mode=classic');
           }
         },
         {
@@ -375,7 +381,7 @@ describe('DashboardNav mode toggle', () => {
               </TestProviders>
             );
             fireEvent.click(screen.getByTestId('toggle-classic'));
-            expect(pushMock).toHaveBeenCalledWith('/sermons/abc?mode=classic&otherParam=value', { scroll: false });
+            expect(openedAddress()).toEqual('/sermons/abc?mode=classic&otherParam=value');
           }
         },
         {
@@ -388,7 +394,7 @@ describe('DashboardNav mode toggle', () => {
               </TestProviders>
             );
             fireEvent.click(screen.getByTestId('toggle-classic'));
-            expect(pushMock).toHaveBeenCalledWith('/sermons/abc?mode=classic&param1=value1&param2=value2', { scroll: false });
+            expect(openedAddress()).toEqual('/sermons/abc?mode=classic&param1=value1&param2=value2');
           }
         },
         {
@@ -401,20 +407,7 @@ describe('DashboardNav mode toggle', () => {
             );
             expect(screen.getByTestId('toggle-prep')).toBeEnabled();
             fireEvent.click(screen.getByTestId('toggle-prep'));
-            expect(pushMock).toHaveBeenCalledWith('/sermons/abc?mode=prep', { scroll: false });
-          }
-        },
-        {
-          name: 'ignores clicks when already in mode',
-          run: () => {
-            paramsMap = { mode: 'prep' };
-            render(
-              <TestProviders>
-                <DashboardNav />
-              </TestProviders>
-            );
-            fireEvent.click(screen.getByTestId('toggle-prep'));
-            expect(pushMock).not.toHaveBeenCalled();
+            expect(openedAddress()).toEqual('/sermons/abc?mode=prep');
           }
         }
       ],

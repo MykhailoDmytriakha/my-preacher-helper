@@ -1,10 +1,9 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { BookOpen, Sparkles } from "lucide-react";
 import dynamicImport from "next/dynamic";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from 'sonner';
 import "@locales/i18n";
@@ -52,7 +51,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { sayFailure } from '@/utils/actionFailureMessage';
 import { sermonLanguage } from "@/utils/documentLanguage";
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
-import { getSermonModeUrl } from '@/utils/urlUtils';
+import { openSermonMode } from '@/utils/urlUtils';
 import { useThoughtFiltering } from '@hooks/useThoughtFiltering';
 import { STRUCTURE_TAGS } from '@lib/constants';
 import { useTranslation } from "@locales/useTranslation";
@@ -114,10 +113,14 @@ const getInitialUiMode = (modeParam: string | null, id: string): SermonUiMode =>
   return 'classic';
 };
 
-const PANE_TRANSLATE_X_BY_MODE: Record<SermonUiMode, string> = {
-  prep: '0%',
-  classic: '-33.333333%',
-  raw: '-66.666667%',
+/**
+ * Where the strip of the three modes stands. Classes, moved by the browser's own transition: a `transform` written into its style on every
+ * frame made the browser style the whole sermon anew each time (BUG-20261227-sermon-mode-press-answers-late).
+ */
+const STRIP_AT: Record<SermonUiMode, string> = {
+  prep: 'translate-x-0',
+  classic: '-translate-x-1/3',
+  raw: '-translate-x-2/3',
 };
 
 type PrepStepId =
@@ -243,7 +246,6 @@ function SermonPageContent({ id }: { id: string }) {
   const isReadOnly = core.isReadOnly;
   const awaitingStructureChoice = !isReadOnly && !core.syncSubject && structureChoicePending(core);
 
-  const router = useRouter();
   const pathname = useShellPathname();
   const searchParams = useSearchParams();
   const modeParam = searchParams?.get('mode');
@@ -256,7 +258,9 @@ function SermonPageContent({ id }: { id: string }) {
    */
   const [settledMode, setSettledMode] = useState<SermonUiMode>(uiMode);
   useEffect(() => {
-    const timer = setTimeout(() => setSettledMode(uiMode), 900);
+    // The strip jumps where less motion is asked for: there is no slide to wait for.
+    const jumps = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+    const timer = setTimeout(() => setSettledMode(uiMode), jumps ? 0 : 900);
     return () => clearTimeout(timer);
   }, [uiMode]);
   const paneClass = (mode: SermonUiMode) => `basis-1/3 shrink-0 overflow-x-clip ${uiMode !== mode && settledMode !== mode ? 'h-0 overflow-y-hidden' : ''}`;
@@ -438,7 +442,7 @@ function SermonPageContent({ id }: { id: string }) {
       isReadOnly={isReadOnly}
       sermon={sermon}
       scratchNotes={sermon?.scratch}
-      onOpenScratch={() => router.push(getSermonModeUrl(pathname, 'raw', searchParams?.toString()), { scroll: false })}
+      onOpenScratch={() => openSermonMode(pathname, { from: uiMode, to: 'raw' }, searchParams?.toString())}
     />
   );
 
@@ -701,13 +705,9 @@ function SermonPageContent({ id }: { id: string }) {
         {/* Keep editors mounted, but never scroll the mode strip to an offscreen control. It clips sideways only, where the
             other modes stand: clipped below too, it cut every list and menu opened near the foot of the page (2026-12-19). */}
         <div className="overflow-x-clip">
-          <motion.div
-            className="flex"
-            initial={false}
-            animate={{ x: PANE_TRANSLATE_X_BY_MODE[uiMode] }}
-            transition={{ type: 'spring', stiffness: 220, damping: 26, mass: 0.9 }}
-            onAnimationComplete={() => setSettledMode(uiMode)}
-            style={{ width: '300%', willChange: 'transform' }}
+          <div
+            className={`flex w-[300%] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform motion-reduce:transition-none ${STRIP_AT[uiMode]}`}
+            onTransitionEnd={(event) => { if (event.target === event.currentTarget) setSettledMode(uiMode); }}
           >
           {/* Clip each pane horizontally so offscreen card shadows cannot bleed into its neighbor. */}
           <div className={paneClass('prep')} aria-hidden={uiMode !== 'prep' || undefined} inert={uiMode !== 'prep'}>
@@ -752,7 +752,7 @@ function SermonPageContent({ id }: { id: string }) {
           <div className={paneClass('raw')} aria-hidden={uiMode !== 'raw' || undefined} inert={uiMode !== 'raw'}>
             {renderRawContent()}
           </div>
-          </motion.div>
+          </div>
         </div>
       </div>
       {(editingModalData || isCreateModalOpen) && <EngineThoughtModal

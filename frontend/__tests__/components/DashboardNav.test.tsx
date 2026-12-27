@@ -533,13 +533,11 @@ describe('DashboardNav Component', () => {
     expect(screen.getByTestId('toggle-prep')).toBeEnabled();
     expect(screen.queryByText('beta')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('toggle-prep'));
-    expect(require('next/navigation').useRouter().push).toHaveBeenCalled();
+    expect(window.location.search).toBe('?mode=prep');
   });
 
   test('switches between modes in DashboardNav', async () => {
-    const { useRouter } = require('next/navigation');
-    const { push } = useRouter();
-
+    window.history.replaceState(null, '', '/');
     mockUsePathname.mockReturnValue('/sermons/123');
     render(
       <TestProviders>
@@ -551,6 +549,6 @@ describe('DashboardNav Component', () => {
     const prepButton = screen.getByText('wizard.modePrep'); // default label or key
     fireEvent.click(prepButton);
 
-    expect(push).toHaveBeenCalled();
+    expect(window.location.pathname + window.location.search).toBe('/sermons/123?mode=prep');
   });
 }); 

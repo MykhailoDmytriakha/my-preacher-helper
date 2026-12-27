@@ -248,9 +248,9 @@ Object.defineProperty(window, 'localStorage', {
 
 // The sermon page shows its three modes as panes on one 300%-wide track and slides it:
 // prep x = 0% (no transform), classic x = -33.333333%, raw x = -66.666667%.
-const PREP_PANE_OFFSET = 'none';
-const CLASSIC_PANE_OFFSET = 'translateX(-33.333333%)';
-const paneTrack = () => Array.from(document.querySelectorAll<HTMLElement>('div')).find(el => el.style.width === '300%');
+const PREP_PANE_OFFSET = 'translate-x-0';
+const CLASSIC_PANE_OFFSET = '-translate-x-1/3';
+const paneTrack = () => Array.from(document.querySelectorAll<HTMLElement>('div')).find(el => el.classList.contains('w-[300%]'));
 
 const resource = { collection: 'sermons', id: 'sermon-123' };
 const storedSermon: DocumentData = {
@@ -458,7 +458,7 @@ describe('Sermon Detail Page', () => {
 
     it('starts in classic mode by default', async () => {
       // The page slides one 300%-wide track across its three panes; classic is the middle one.
-      await waitFor(() => expect(paneTrack()?.style.transform).toBe(CLASSIC_PANE_OFFSET));
+      await waitFor(() => expect(paneTrack()).toHaveClass(CLASSIC_PANE_OFFSET));
       expect(screen.getByLabelText('brainstorm.title')).toBeInTheDocument();
     });
 
@@ -474,7 +474,7 @@ describe('Sermon Detail Page', () => {
       mockLocalStorage.getItem.mockImplementation((key: string) => (key === 'sermon-sermon-123-mode' ? 'prep' : null));
       renderPage();
       // Prep is the first pane: the track is not shifted at all.
-      await waitFor(() => expect(paneTrack()?.style.transform).toBe(PREP_PANE_OFFSET));
+      await waitFor(() => expect(paneTrack()).toHaveClass(PREP_PANE_OFFSET));
     });
   });
 
