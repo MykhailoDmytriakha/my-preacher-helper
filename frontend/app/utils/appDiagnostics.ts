@@ -33,6 +33,8 @@ const EVENTS = [
   'worker-change', 'runtime-error', 'unhandled-rejection', 'auth',
   'freshness-start', 'freshness-stop', 'snapshot-cache', 'snapshot-pending', 'snapshot-server',
   'freshness-check', 'freshness-error', 'freshness-timeout', 'freshness-late-response', 'freshness-late-error',
+  // What the opening page found of its device's records (`localMirror.client.ts`): whole, rolled back, lost, or no answer.
+  'device-mirror',
   'freshness-deferred', 'storage-silent', 'storage-answered', 'storage-release',
   'edit', 'dictation', 'sync-trouble',
   // A stroke of the Bible marks: what drew it, and how it ended (`components/bible/marks`).
@@ -301,6 +303,12 @@ function browserStorageSummary() {
   return { ...facts, probedAgoMs: Math.max(0, Date.now() - at) };
 }
 
+let deviceRecords: () => object | null = () => null;
+/** Whether the device holds what the app keeps in `localStorage`, and how much that is: names of kinds and sizes, no content. */
+export function describeDeviceRecords(describe: () => object): void {
+  deviceRecords = describe;
+}
+
 export function buildDiagnosticReport() {
   const path = window.location.pathname;
   const doc = routeDocument(path);
@@ -326,6 +334,7 @@ export function buildDiagnosticReport() {
     retention: { ...DIAGNOSTIC_RETENTION, perKind: PER_KIND },
     storage: { silent: getDeviceStorageHealth().silent.map(({ database, since }) => ({ database, silentForMs: Math.max(0, Date.now() - since) })) },
     browserStorage: browserStorageSummary(),
+    deviceRecords: deviceRecords(),
     edits: editQueueSummary(),
     events: diagnosticEvents(),
   };

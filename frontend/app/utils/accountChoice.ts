@@ -51,6 +51,8 @@ export interface AccountChoice<T extends object> extends Omit<DeviceChoice<T>, '
   save(change: Partial<T>): AccountChoiceSaved;
   /** Whether the part can be changed now — its controls are unavailable while it cannot. */
   useWritable(): boolean;
+  /** Whether what it reads is the person's choice or the settled absence of one — not defaults shown until the account is heard. */
+  known(): boolean;
 }
 
 /** A device's earlier choice waits this long after the server's answer, for the settings copy to take that answer. */
@@ -284,6 +286,7 @@ export function accountChoice<T extends object>({ part, key, parse, fallback, on
       const inAccount = useSyncExternalStore(subscribe, read, () => fallback);
       return bridges === 0 ? onDevice : inAccount;
     },
+    known: () => bridges === 0 || (heard && (holds(reading, part) || answeredNow)),
     useWritable: () => useSyncExternalStore(subscribe, () => partWritable(part), () => false),
     resetForTests: entry.reset,
   };

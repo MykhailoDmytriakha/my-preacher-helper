@@ -36,6 +36,9 @@ export const EDITOR_STORAGE = [RECORDS, SNAPSHOTS, JOURNAL] as const;
 /** What a list reads before it asks the server. */
 export const LIST_STORAGE = [CURSORS, SNAPSHOTS] as const;
 
+/** The second copy of the app's `localStorage` (`localMirror.client.ts`). */
+export const DEVICE_RECORDS = 'device-records';
+
 export interface SilentStorage {
   database: string;
   /** When the oldest waiting call started. */
@@ -338,7 +341,7 @@ const ENGINE_STATE_INDEX_VERSION = 3;
 
 /** The same store `idb-keyval` would create, reopened when the browser closes it, with every call watched under `label`. */
 export function watchedStore(databaseName: string, storeName: string, label: string, initialize?: StoreInitializer): UseStore {
-  if ((ENGINE_STORAGE as readonly string[]).includes(label)) engineDatabases.set(label, databaseName);
+  if (label === DEVICE_RECORDS || (ENGINE_STORAGE as readonly string[]).includes(label)) engineDatabases.set(label, databaseName);
   const store = reconnectingStore(databaseName, storeName, {
     upgradeVersion: label === RECORDS ? ENGINE_STATE_INDEX_VERSION : undefined, initialize,
   });

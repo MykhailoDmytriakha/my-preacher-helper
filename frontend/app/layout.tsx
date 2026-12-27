@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Roboto_Mono } from "next/font/google";
 
 import { BESIDE_FRAME_SCRIPT } from "./components/bible/beside/frame";
+import { DeviceMirror } from "./components/DeviceMirror";
 import { ApplicationDiagnosticsRecorder } from "./components/diagnostics/DiagnosticsRecorder";
 import { LocalizedToaster } from "./components/LocalizedToaster";
 import { OfflineBanner } from "./components/OfflineBanner";
@@ -70,6 +71,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         className={`${interSans.variable} ${robotoMono.variable} antialiased`}
         suppressHydrationWarning={true}
       >
+        <DeviceMirror />
         <SkipLink />
         <ClockStrip />
         <ThemeWatcher />

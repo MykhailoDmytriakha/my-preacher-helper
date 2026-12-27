@@ -18,6 +18,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { getConnectivityStatus, subscribeToConnectivity } from '@/utils/connectivity';
 import { isOpenToGuests } from '@/utils/guestVisit';
+import { useLocalRecordsReady } from '@/utils/localMirror.client';
 import { isPreachingShellDocument, resolveOfflineShellRoute, type OfflineShellRoute } from '@/utils/offlineShellRoutes';
 import { runtimeErrorDetails } from '@/utils/runtimeErrorDetails';
 import { useTranslation } from '@locales/useTranslation';
@@ -163,6 +164,7 @@ export default function OfflineShell() {
   // Keep the build-time and first client render identical until the real address is read.
   const [requestedPath, setRequestedPath] = useState<string | null>(null);
   const { user, loading } = useAuth();
+  const recordsReady = useLocalRecordsReady();
   const router = useRouter();
 
   useEffect(() => {
@@ -197,8 +199,9 @@ export default function OfflineShell() {
   // The shell stands in for private pages, which the private layout guards online. Someone signed out
   // on this device gets the card, not a private page: the worker opens this shell at the start of the
   // app on a weak signal too (BUG-20261004-weak-network-delays-offline-navigation).
-  if (loading || !user) {
-    return <GenericOfflineCard requestedPath={requestedPath} pending={loading} />;
+  // Nor is one drawn over records the device is getting back, as online (`ProtectedRoute`).
+  if (loading || !user || !recordsReady) {
+    return <GenericOfflineCard requestedPath={requestedPath} pending={loading || !recordsReady} />;
   }
 
   // Dashboard: static, guaranteed offline (the home).

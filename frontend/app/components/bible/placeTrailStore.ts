@@ -110,12 +110,21 @@ export function headedOnTrail(place: TrailPlace): TrailPlace | null {
   return heading && heading.bible === place.bible && heading.book === place.book && heading.chapter === place.chapter && heading.verse === place.verse ? heading : null;
 }
 
+/**
+ * The limits the trail is cut to. Until the account has said how many places to keep, none is cut: a hundred places were cut to the
+ * default thirty as the Bible opened, before the setting came (the owner's iPad, 2026-12-26).
+ */
+function limitsNow(): TrailLimits {
+  const prefs = prefsChoice.readFresh();
+  return prefsChoice.known() ? prefs : { ...prefs, history: Number.MAX_SAFE_INTEGER };
+}
+
 /** The person came to a verse or did something with it (a link followed, a book or chapter chosen, Back, a link of the trail, a mark, a copy). */
 export function arriveOnTrail(place: TrailPlace): void {
   switching = null;
   heading = null;
   own = place;
-  write(arriveAt(trailChoice.readFresh(), place, prefsChoice.readFresh()));
+  write(arriveAt(trailChoice.readFresh(), place, limitsNow()));
 }
 
 /** The place this page's reader last put on the trail — where the way back goes from. */
@@ -169,7 +178,7 @@ forgetBetweenVisits(() => {
 /** The person leaves the verse they stopped at (`leaveAt`): it joins the trail, the light stays. */
 export function leaveOnTrail(place: TrailPlace): void {
   switching = null;
-  write(leaveAt(trailChoice.readFresh(), place, prefsChoice.readFresh()));
+  write(leaveAt(trailChoice.readFresh(), place, limitsNow()));
 }
 
 /** Where a change came from, for the technical details a feedback report sends. */

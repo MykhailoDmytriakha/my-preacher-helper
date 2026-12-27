@@ -46,16 +46,17 @@ export const TextScaleProvider: React.FC<{ children: ReactNode }> = ({ children 
 
   // Load from localStorage on mount
   useEffect(() => {
-    let savedScale: string | null = null;
+    const take = (saved: string | null) => {
+      const parsedScale = saved ? parseFloat(saved) : NaN;
+      if (parsedScale >= MIN_SCALE && parsedScale <= MAX_SCALE) setScaleState(parsedScale);
+    };
     // Browser storage can refuse (a private window, blocked site data): the reader still opens.
-    try { savedScale = localStorage.getItem(STORAGE_KEY); } catch { savedScale = null; }
-    if (savedScale) {
-      const parsedScale = parseFloat(savedScale);
-      if (!isNaN(parsedScale) && parsedScale >= MIN_SCALE && parsedScale <= MAX_SCALE) {
-        setScaleState(parsedScale);
-      }
-    }
+    try { take(localStorage.getItem(STORAGE_KEY)); } catch { /* the default stays */ }
     setMounted(true);
+    // A size the device had lost comes back a moment later (`utils/localMirror.client.ts`); one chosen in another tab comes the same way.
+    const heard = (event: StorageEvent) => { if (event.key === STORAGE_KEY) take(event.newValue); };
+    window.addEventListener('storage', heard);
+    return () => window.removeEventListener('storage', heard);
   }, []);
 
   /*
