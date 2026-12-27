@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { isLiveCollectionDocument, useDataCollection, useDocumentActions } from '@/data-engine/react.client';
-import { editsBehind, editsOfPoint, planEditRound, type PlanEdit, type PlanEditRequest, PLAN_EDIT_CHAIN } from '@/utils/planEdits';
 import { comparePlanTexts, readsTheSame } from '@/utils/planComparison';
+import { editsBehind, editsOfPoint, planEditRound, type PlanEdit, type PlanEditRequest, PLAN_EDIT_CHAIN } from '@/utils/planEdits';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -131,10 +131,11 @@ const linesApart = (shown: Cells, cells: Cells): number => Object.keys({ ...show
  * The round whose plan is on the screen. Changed by hand since, a plan belongs to the round it is nearest to, the later of
  * two: he may have gone back to the first round, saved it and added a line, and what he had said after it is not behind it.
  */
-export function roundOnScreen(edits: readonly PlanEdit[], pointId: string, shown: Cells): { at?: PlanEdit; exact: boolean } {
+export function roundOnScreen(edits: readonly PlanEdit[], pointId: string, shown: Cells, chosen?: string): { at?: PlanEdit; exact: boolean } {
   const own = editsOfPoint(edits, pointId);
   const latest = [...own].reverse();
-  const exact = latest.find(({ cells }) => showsCells(shown, cells));
+  // Two rounds may have come to one plan: the one he went to himself is the one he means.
+  const exact = latest.find(({ id, cells }) => id === chosen && showsCells(shown, cells)) ?? latest.find(({ cells }) => showsCells(shown, cells));
   if (exact) return { at: exact, exact: true };
   const parentOf = (edit: PlanEdit) => own.find(({ id }) => id === edit.parent);
   const places = latest.flatMap((edit) => [{ at: edit as PlanEdit | undefined, cells: edit.cells }, ...(edit.base ? [{ at: parentOf(edit), cells: edit.base }] : [])]);
@@ -143,9 +144,9 @@ export function roundOnScreen(edits: readonly PlanEdit[], pointId: string, shown
 }
 
 /** What the model is asked for a new round over the plan he looks at. */
-export function newRound(edits: readonly PlanEdit[], pointId: string, shown: Cells, said: string): PlanEditRequest {
+export function newRound(edits: readonly PlanEdit[], pointId: string, shown: Cells, said: string, chosen?: string): PlanEditRequest {
   const own = editsOfPoint(edits, pointId);
-  const { at, exact } = roundOnScreen(edits, pointId, shown);
+  const { at, exact } = roundOnScreen(edits, pointId, shown, chosen);
   return {
     round: { text: said.trim(), rank: (own[own.length - 1]?.rank ?? 0) + 1, ...(at && { parent: at.id }), ...(!exact && { base: { ...shown } }) },
     cells: { ...shown },

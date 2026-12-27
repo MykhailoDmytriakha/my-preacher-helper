@@ -129,6 +129,14 @@ describe('a new round', () => {
     expect(earlier).toEqual([]);
   });
 
+  it('of two rounds that came to one plan means the one he went to', () => {
+    const twins = [edit('a', 1), edit('b', 2, { parent: 'a', cells: { p: 'plan a' } })];
+    expect(newRound(twins, 'p', { p: 'plan a' }, 'now').earlier).toEqual(['said a', 'said b']);
+    expect(newRound(twins, 'p', { p: 'plan a' }, 'now', 'a')).toMatchObject({ round: { parent: 'a' }, earlier: ['said a'] });
+    // He has changed the plan since: his choice no longer says which it is.
+    expect(newRound(edits, 'p', { p: 'plan c' }, 'now', 'a')).toMatchObject({ round: { parent: 'c' } });
+  });
+
   it('over a plan changed by hand goes on from the round it is nearest to, and keeps that plan to come back to', () => {
     expect(newRound(edits, 'p', { p: 'plan c\n\nby hand' }, 'now')).toMatchObject({ round: { parent: 'c', base: { p: 'plan c\n\nby hand' } }, earlier: ['said a', 'said b', 'said c'] });
     expect(newRound(edits, 'p', { p: 'plan a\n\nby hand' }, 'now')).toMatchObject({ round: { parent: 'a' }, earlier: ['said a'] });

@@ -75,6 +75,10 @@ it('sends nothing while an answer is on its way or a recording is in work', () =
   fireEvent.change(field(), { target: { value: 'next' } });
   expect(send()).toBeDisabled();
   expect(screen.getByRole('status')).toHaveTextContent('plan.edits.working');
+  // The button that began the work shows it, in its full colour; the line is for the ear.
+  expect(send()).toHaveAttribute('aria-busy', 'true');
+  expect(send()).toHaveClass('disabled:!opacity-100');
+  expect(screen.getByRole('status')).toHaveClass('sr-only');
   mockDictation = { ...mockDictation, isRecording: true };
   view.rerender(<PlanEditsWindow {...given} busy={false} />);
   expect(send()).toBeDisabled();

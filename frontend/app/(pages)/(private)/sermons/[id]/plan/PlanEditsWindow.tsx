@@ -187,6 +187,8 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
 
   const [sending, setSending] = useState(false);
   const cannotSend = busy || sending || waiting || speaking || Boolean(blocked) || !text.trim() || Boolean(dictation.error);
+  /** The button that began the work shows it, and keeps its colour and size. */
+  const making = busy || sending;
   const send = useCallback(() => {
     if (cannotSend) return;
     const said = text.trim();
@@ -220,11 +222,12 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
         <div className="shrink-0 space-y-3 border-b border-gray-200 px-3 pb-3 pt-2 dark:border-gray-700 sm:px-4">
           <EditHistory edits={edits} atId={atId} road={road} atStart={atStart} onGoTo={onGoTo} />
           {draft.dialog}
-          <RecordingDraftBanner context="plan-edit" contextId={record} onResend={(_blob, kept) => dictation.recover(kept)}
-            excludeDraftIds={dictation.appliedDraftIds} isProcessing={speaking} resendDisabled={dictation.transcriptionBlocked} />
+          {/* A take that has just failed is offered by the circle itself: one place for one recording. */}
+          {!dictation.error && <RecordingDraftBanner context="plan-edit" contextId={record} onResend={(_blob, kept) => dictation.recover(kept)}
+            excludeDraftIds={dictation.appliedDraftIds} isProcessing={speaking} resendDisabled={dictation.transcriptionBlocked} />}
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3">
             <div className="relative flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center" title={dictation.blockedLabelKey ? t(dictation.blockedLabelKey) : undefined}>
-              <FocusRecorderButton key={dictation.recordingKey} inviting onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio}
+              <FocusRecorderButton key={dictation.recordingKey} inviting inWork={dictation.inWork} onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio}
                 onRecordingStateChange={dictation.setIsRecording} disabled={dictation.transcriptionBlocked}
                 transcriptionError={dictation.error} onRetry={dictation.retry} onClearError={dictation.clear} onDiscardRecording={dictation.discard} onError={setError} />
             </div>
@@ -233,11 +236,13 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
                 onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); send(); } }}
                 placeholder={t('plan.edits.placeholder')} aria-label={t('plan.edits.placeholder')} className={`${FORM_INPUT_CLASS} block !text-base`} />
             </div>
-            <FormButton onClick={send} disabled={cannotSend} title={blocked} className="w-full !bg-amber-700 hover:!bg-amber-800 sm:w-auto">
-              <Sparkles className="h-4 w-4" aria-hidden="true" />{t('plan.edits.send')}
+            <FormButton onClick={send} disabled={cannotSend} title={blocked} aria-busy={making} className={`w-full !bg-amber-700 hover:!bg-amber-800 sm:w-auto ${making ? 'disabled:!opacity-100' : ''}`}>
+              {making ? <span aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/40 border-t-white motion-reduce:animate-none" />
+                : <Sparkles className="h-4 w-4" aria-hidden="true" />}{t('plan.edits.send')}
             </FormButton>
           </div>
-          <DictationInWork takes={dictation.inWork} />
+          {/* The circle shows the work; here it is said aloud. */}
+          <DictationInWork takes={dictation.inWork} className="sr-only" />
           {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{sayFailure(error, t)}</p>}
         </div>
         <div className={`flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4 lg:flex-row lg:items-stretch ${viewport ? 'min-h-40' : ''}`}>
@@ -245,9 +250,7 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
             open={open.thoughts} onToggle={() => toggle('thoughts')}>{thoughts}</Pane>
           <Pane testId="plan-edits-plan" icon={<List className="h-4 w-4 shrink-0" aria-hidden="true" />} name={t('plan.columns.plan')} scrollKey={planScrollKey}
             open={open.plan} onToggle={() => toggle('plan')} tools={planTools}>
-            {busy && <p role="status" className="mb-2 flex items-center gap-2 text-sm text-blue-700 dark:text-blue-300">
-              <span aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" />{t('plan.edits.working')}
-            </p>}
+            {busy && <p role="status" className="sr-only">{t('plan.edits.working')}</p>}
             <div className={busy ? 'opacity-60' : ''}>{plan}</div>
           </Pane>
         </div>

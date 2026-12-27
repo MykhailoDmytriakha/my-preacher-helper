@@ -29,6 +29,8 @@ interface FocusRecorderButtonProps {
   size?: 'normal' | 'small'; // Size variant for different contexts
   /** The window is about speaking: the microphone at rest is green, as «New recording» is. */
   inviting?: boolean;
+  /** Recordings whose words are still on their way: the circle itself says so, and is free for the next one. */
+  inWork?: number;
   onRetry?: () => void;
   /** Kept as words and said here, in the language on screen when drawn. */
   transcriptionError?: FailureWords | null;
@@ -84,6 +86,7 @@ const MAIN_BUTTON_STATE_STYLES: Record<ButtonState, string> = {
   processing: 'bg-blue-600 focus:ring-blue-400',
 };
 
+const WORKING_STYLE = 'bg-blue-600 hover:bg-blue-700 focus:ring-blue-400';
 const INVITING_STYLE = 'bg-green-700 hover:bg-green-800 focus:ring-green-400';
 
 const MAIN_BUTTON_LABEL_KEYS: Record<ButtonState, string> = {
@@ -166,13 +169,22 @@ const MainButtonContent = ({
   sizeConfig,
   isInGracePeriod = false,
   gracePeriodRemaining = 0,
+  working = false,
 }: {
   buttonState: ButtonState;
   formattedRemainingTime: string;
   sizeConfig: SizeConfig;
   isInGracePeriod?: boolean;
   gracePeriodRemaining?: number;
+  working?: boolean;
 }) => {
+  if (working) {
+    return <>
+      <span aria-hidden="true" className="absolute inset-1.5 animate-spin rounded-full border-[3px] border-white/30 border-t-white motion-reduce:animate-none" />
+      <MicrophoneIcon className={sizeConfig.iconSize} />
+    </>;
+  }
+
   if (buttonState === 'recording' || buttonState === 'paused') {
     // During grace period, show countdown with urgent styling
     // Use white text with shadow for visibility on the red button background
@@ -332,6 +344,7 @@ export const FocusRecorderButton = ({
   title,
   size = 'normal',
   inviting = false,
+  inWork = 0,
   onRetry,
   transcriptionError,
   transcriptionLimitReached = false,
@@ -731,6 +744,8 @@ export const FocusRecorderButton = ({
   const isButtonDisabled = (disabled && !isRecording) || isProcessing || isInitializing || isFinalizing;
 
   const sizeConfig = SIZE_CONFIG[size];
+  // The moment a take is handed over belongs to the same blue as the work on it: no grey or green blinks between.
+  const working = inviting && (buttonState === 'processing' || (buttonState === 'idle' && inWork > 0));
   const mainButtonLabel = t(MAIN_BUTTON_LABEL_KEYS[buttonState]);
   const shouldShowRecovery = Boolean(transcriptionError && storedAudioUrl && storedAudioBlob && !isRecording);
   const recoveryPanelClassName = size === 'small'
@@ -768,10 +783,11 @@ export const FocusRecorderButton = ({
         onMouseDown={handleControlMouseDown}
         onClick={handleMainButtonClick}
         disabled={isButtonDisabled}
-        className={`relative ${sizeConfig.buttonSize} rounded-full transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${inviting && buttonState === 'idle' ? INVITING_STYLE : MAIN_BUTTON_STATE_STYLES[buttonState]
+        className={`relative ${sizeConfig.buttonSize} rounded-full transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 ${working ? '' : 'disabled:opacity-50'} disabled:cursor-not-allowed ${working ? WORKING_STYLE : inviting && buttonState === 'idle' ? INVITING_STYLE : MAIN_BUTTON_STATE_STYLES[buttonState]
           }`}
         aria-label={mainButtonLabel}
-        title={title ?? mainButtonLabel}
+        // In a window about speaking the hint would only lie over the microphone it names.
+        title={title ?? (inviting ? undefined : mainButtonLabel)}
       >
         {/* Circular progress indicator */}
         <ProgressIndicator buttonState={buttonState} progressPercentage={progressPercentage} />
@@ -784,6 +800,7 @@ export const FocusRecorderButton = ({
             sizeConfig={sizeConfig}
             isInGracePeriod={isInGracePeriod}
             gracePeriodRemaining={gracePeriodRemaining}
+            working={working}
           />
         </div>
       </button>

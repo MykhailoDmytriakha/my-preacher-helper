@@ -652,6 +652,8 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     versions, actions: versionActions, requests: unfinishedResults, waiting: waitingPointIds,
     checkRequest: recoverPointResult, dismissRequest: dismissFailure, refit: syncPairHeightsByPointId,
   };
+  /** The round whose plan he went back to, by point, until the next one. */
+  const [chosenRounds, setChosenRounds] = useState<Record<string, string | undefined>>({});
   const [unsentEdits, setUnsentEdits] = useState<Record<string, string>>({});
   const unsentTaken = useCallback((pointId: string) => {
     setUnsentEdits(({ [pointId]: _taken, ...others }) => others);
@@ -674,12 +676,15 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     ready: planEdits.ready,
     send: async (pointId, shown, said, taken) => {
       let kept = false;
-      const answered = await generateSermonPointContent(pointId, newRound(planEdits.edits, pointId, shown, said), () => { kept = true; taken(); });
+      setChosenRounds((previous) => ({ ...previous, [pointId]: undefined }));
+      const answered = await generateSermonPointContent(pointId, newRound(planEdits.edits, pointId, shown, said, chosenRounds[pointId]), () => { kept = true; taken(); });
       // Not taken, the words never left the field.
       if (!answered && kept) setUnsentEdits((previous) => ({ ...previous, [pointId]: said }));
       return answered;
     },
+    chosen: chosenRounds,
     goTo: (pointId, place) => {
+      setChosenRounds((previous) => ({ ...previous, [pointId]: place.which === 'after' ? place.id : undefined }));
       const offered = place.which === 'after' && answerOffers.some(({ id }) => id === place.id);
       if (!offered) planEdits.revive(pointId, place);
       versionActions.goToSource(pointId, offered ? place.id : editPlaceKey(place));

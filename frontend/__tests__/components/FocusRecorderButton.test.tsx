@@ -955,3 +955,24 @@ describe('FocusRecorderButton', () => {
     });
   });
 });
+
+describe('a circle that shows the work on what was said', () => {
+  const circle = () => screen.getByRole('button', { name: 'audio.newRecording' });
+
+  it('turns blue and spins while the words are on their way, and is free for the next recording', async () => {
+    const view = render(<FocusRecorderButton onRecordingComplete={jest.fn()} inviting inWork={1} />);
+    expect(circle()).toHaveClass('bg-blue-600');
+    expect(circle().querySelector('.animate-spin')).toBeInTheDocument();
+    expect(circle()).toBeEnabled();
+    view.rerender(<FocusRecorderButton onRecordingComplete={jest.fn()} inviting inWork={0} />);
+    expect(circle()).toHaveClass('bg-green-700');
+    expect(circle().querySelector('.animate-spin')).not.toBeInTheDocument();
+  });
+
+  it('has no hint over the microphone there, and keeps it on the small ones', () => {
+    const view = render(<FocusRecorderButton onRecordingComplete={jest.fn()} inviting />);
+    expect(circle()).not.toHaveAttribute('title');
+    view.rerender(<FocusRecorderButton onRecordingComplete={jest.fn()} />);
+    expect(circle()).toHaveAttribute('title', 'audio.newRecording');
+  });
+});

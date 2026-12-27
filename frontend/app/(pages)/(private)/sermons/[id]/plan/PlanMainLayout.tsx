@@ -147,6 +147,8 @@ export type PlanPointEdits = {
   /** The rounds are read: a new one knows what was said before it. */
   ready: boolean;
   goTo: (pointId: string, place: PlanEditPlace) => void;
+  /** The round whose plan he went back to, by point. */
+  chosen: Readonly<Record<string, string | undefined>>;
   /** Words of requests that did not work out, by point. */
   unsent: Readonly<Record<string, string>>;
   unsentTaken: (pointId: string) => void;
@@ -462,7 +464,6 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
     <div
       ref={ref}
       {...PLAN_SAVE_CARD}
-      key={outlinePoint.id}
       className={`h-full bg-white dark:bg-gray-800 border rounded-lg py-4 ${INNER_FRAME_SIDE[4]} shadow-sm`}
     >
       <h3 ref={card} className={`font-semibold text-lg mb-2 ${sectionToneClasses.text} flex justify-between items-center gap-2 ${hoverActions.row}`}>
@@ -560,7 +561,7 @@ function PointEdits({ point, sectionKey, edits }: { point: SermonPoint; sectionK
   const versions = texts.versions[point.id];
   const shown = Object.fromEntries(nodes.map(({ id }) => [id, versions?.shown.cells[id] ?? generatedContent[id] ?? ""]));
   const own = editsOfPoint(edits.all, point.id);
-  const { at, exact } = roundOnScreen(edits.all, point.id, shown);
+  const { at, exact } = roundOnScreen(edits.all, point.id, shown, edits.chosen[point.id]);
   // What the round has changed stands in colour until he has seen enough of it.
   const [plain, setPlain] = useState<string | null>(null);
   const before = exact && at ? at.base ?? own.find(({ id }) => id === at.parent)?.cells : undefined;
@@ -571,6 +572,9 @@ function PointEdits({ point, sectionKey, edits }: { point: SermonPoint; sectionK
   const save = () => onSaveSermonPoint(point.id, Object.fromEntries((modified.length ? modified : nodes).map(({ id }) => [id, generatedContent[id] ?? ""])), sectionKey);
   const colors = SERMON_SECTION_COLORS[sectionKey === "main" ? "mainPart" : sectionKey];
   const thoughts = getThoughtsForSermonPoint(point.id);
+  /** With the tools of the plan where there is room, on a phone over the text: there too it can be read plain. */
+  const toggleChanges = (place: string) => before && <button type="button" aria-pressed={changes} onClick={() => setPlain(changes && at ? at.id : null)}
+          className={`${place} h-8 shrink-0 rounded-md px-2 text-[13px] font-semibold ring-1 ring-gray-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:ring-gray-600 ${changes ? "bg-gray-200 text-gray-900 dark:bg-gray-600 dark:text-white" : "text-gray-700 dark:text-gray-200"}`}>{t("plan.edits.changes")}</button>;
   const { unsentTaken } = edits;
   const takeUnsent = useCallback(() => unsentTaken(point.id), [point.id, unsentTaken]);
   return (
@@ -581,15 +585,16 @@ function PointEdits({ point, sectionKey, edits }: { point: SermonPoint; sectionK
       thoughts={<PointThoughts outlinePoint={point} thoughts={thoughts} sectionColors={colors} />} thoughtCount={thoughts.length}
       planScrollKey={changes ? at?.id : undefined}
       planTools={<>
-        {before && <button type="button" aria-pressed={changes} onClick={() => setPlain(changes && at ? at.id : null)}
-          className={`hidden h-8 shrink-0 rounded-md px-2 text-[13px] font-semibold ring-1 ring-gray-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:ring-gray-600 sm:inline-block ${changes ? "bg-gray-200 text-gray-900 dark:bg-gray-600 dark:text-white" : "text-gray-700 dark:text-gray-200"}`}>{t("plan.edits.changes")}</button>}
+        {toggleChanges("hidden sm:inline-block")}
         {versions && <PlanVersionTurn pointId={point.id} versions={versions} actions={texts.actions} comparable={false} />}
         <Button className="inline-flex h-8 w-8 items-center justify-center !p-0" variant={choosing || modified.length ? "section" : "default"} sectionColor={choosing || modified.length ? colors : undefined}
           disabled={busy || Boolean(versions?.settling) || (!choosing && !modified.length)} title={t(versions && choosing ? versionSaveLabel(versions) : "plan.save")}
           onClick={() => void (versions ? texts.actions.decide(point.id, save, { showsWhatGoes: false }) : save())}><Save className="h-4 w-4" /></Button>
       </>}
       plan={<div className="space-y-3 text-base">
-        {changes && <p className="text-[13.5px] leading-5 text-gray-600 dark:text-gray-300"><PlanComparisonLegend goes={t("plan.edits.goes")} comes={t("plan.edits.comes")} /></p>}
+        {before && <div className={`flex items-center justify-between gap-3 text-[13.5px] leading-5 text-gray-600 dark:text-gray-300 ${changes ? "" : "sm:hidden"}`}>
+          {changes ? <PlanComparisonLegend goes={t("plan.edits.goes")} comes={t("plan.edits.comes")} /> : <span />}{toggleChanges("sm:hidden")}
+        </div>}
         {nodes.map((node) => <div key={node.id} className={node.kind === "subPoint" ? `${LEVEL_INDENT} border-l-2 ${SECTION_TONE_CLASSES[sectionKey].border}` : ""}>
           {node.kind === "subPoint" && <h4 className={`mb-1 font-semibold ${SECTION_TONE_CLASSES[sectionKey].text}`}>{node.heading}</h4>}
           {changes && before
