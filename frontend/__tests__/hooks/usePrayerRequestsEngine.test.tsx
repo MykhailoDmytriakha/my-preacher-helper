@@ -295,6 +295,25 @@ describe('prayers on the engine', () => {
       { kind: 'prayer-status', status: { fields: ['status', 'answeredAt'], time: null } });
   });
 
+  // BUG-20261226-two-tabs-same-prayer-recording
+  it('adds one recording once, and every other word that was said', async () => {
+    const { result } = render();
+    const add = (text: string, recordingId?: string) => act(async () => {
+      await (recordingId ? result.current.addUpdate('p1', text, { recordingId }) : result.current.addUpdate('p1', text));
+    });
+    await add('we prayed for Anna', 'take-1');
+    await add('we prayed for Anna', 'take-1');
+    expect(current.updates).toEqual([expect.objectContaining({ id: 'take-1', text: 'we prayed for Anna' })]);
+    // The same words of another recording, or typed by hand on another device, are an update of their own.
+    await add('we prayed for Anna', 'take-2');
+    await add('we prayed for Anna');
+    // Words changed by hand in the second tab are never dropped, even when the first text holds them.
+    await add('prayed for Anna', 'take-1');
+    const updates = current.updates as { id: string; text: string }[];
+    expect(updates.map(update => update.text)).toEqual(['we prayed for Anna', 'we prayed for Anna', 'we prayed for Anna', 'prayed for Anna']);
+    expect(new Set(updates.map(update => update.id)).size).toBe(4);
+  });
+
   it('adds an update, answers the prayer and creates a new one through engine actions', async () => {
     const { result } = render();
     await act(async () => { await result.current.addUpdate('p1', 'Doctor visit went well'); });

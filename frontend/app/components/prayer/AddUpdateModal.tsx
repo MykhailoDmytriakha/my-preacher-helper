@@ -19,7 +19,8 @@ import { useTranslation } from '@locales/useTranslation';
 interface Props {
   prayerId?: string;
   onClose: () => void;
-  onSubmit: (text: string) => WriteOperation;
+  /** `recordingId`: the one recording these words came from. Another tab may have saved the same one. */
+  onSubmit: (text: string, options?: { recordingId: string }) => WriteOperation;
 }
 
 export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
@@ -30,15 +31,19 @@ export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
   const draft = useWindowDraft({ place: 'prayer-update', record: prayerId || 'unknown', value: { text }, opening: { text: '' } });
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const recordings = useRef(new Set<string>());
   const [error, setError] = useState<FailureWords | null>(null);
 
   const dictation = useTextDictation({
     recordingContext: prayerId ? { context: 'prayer', contextId: prayerId } : undefined,
     onStart: () => setError(null),
-    onText: dictatedText => setText(previous => {
-      const prefix = previous.replace(/\s+$/, '');
-      return `${prefix}${prefix ? '\n\n' : ''}${dictatedText}`;
-    }),
+    onText: (dictatedText, sourceId) => {
+      if (sourceId) recordings.current.add(sourceId);
+      setText(previous => {
+        const prefix = previous.replace(/\s+$/, '');
+        return `${prefix}${prefix ? '\n\n' : ''}${dictatedText}`;
+      });
+    },
     onEmpty: () => setError({ key: 'prayer.update.dictationEmpty' }),
     fallbackErrorKey: 'prayer.update.dictationError',
   });
@@ -56,7 +61,8 @@ export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
     setSaving(true);
     try {
       // The hook reports capture failure; the engine owns the captured update afterwards.
-      const submission = onSubmit(text.trim());
+      const [recordingId] = recordings.current;
+      const submission = recordings.current.size === 1 ? onSubmit(text.trim(), { recordingId }) : onSubmit(text.trim());
       await awaitWriteOperation(submission, () => undefined);
       if ('persistence' in submission) void submission.persistence.then(() => dictation.accept()).catch(() => undefined);
       else void Promise.resolve(dictation.accept()).catch(() => undefined);
@@ -98,7 +104,11 @@ export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
         {dictation.recordingContext && <RecordingDraftBanner context="prayer" contextId={dictation.recordingContext.contextId}
           onResend={(_blob, draft) => dictation.recover(draft)} excludeDraftIds={dictation.shownDraftIds}
           isProcessing={isBusy} resendDisabled={dictation.transcriptionBlocked} />}
-        <TextareaAutosize value={text} onChange={event => setText(event.target.value)}
+        <TextareaAutosize value={text} onChange={event => {
+            setText(event.target.value);
+            // A field emptied by hand starts anew: what comes next is no copy of what was here.
+            if (!event.target.value.trim()) recordings.current.clear();
+          }}
           disabled={saving} placeholder={t('prayer.update.placeholder')} aria-label={t('prayer.update.placeholder')}
           className={FORM_INPUT_CLASS} minRows={3} autoFocus />
         {error && <p className="text-sm text-red-500" role="alert">{sayFailure(error, t)}</p>}

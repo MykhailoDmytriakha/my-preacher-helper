@@ -161,7 +161,7 @@ describe('AddUpdateModal', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Save Update' }).closest('form') as HTMLFormElement);
 
     await waitFor(() => {
-      expect(onSubmit).toHaveBeenCalledWith('Manual note\n\nVoice update from prayer meeting');
+      expect(onSubmit).toHaveBeenCalledWith('Manual note\n\nVoice update from prayer meeting', { recordingId: expect.any(String) });
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });

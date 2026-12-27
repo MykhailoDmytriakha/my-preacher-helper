@@ -37,6 +37,9 @@ const prayerTextValue = (text: string | undefined): FieldValue => text === undef
   ? { exists: false } : { exists: true, value: text };
 const matchesPrayerText = (field: FieldValue, text: unknown) => field.exists ? field.value === text : text === undefined;
 
+const savedUpdate = (updates: readonly unknown[], id: string) =>
+  updates.find((update): update is { id: string; text: string } => (update as { id?: unknown } | null)?.id === id);
+
 function authoredPrayerFields(updates: Partial<PrayerRequest>, baseline?: Record<string, unknown> | null): Partial<PrayerRequest> {
   if (!baseline) return updates;
   const patch = { ...updates };
@@ -358,12 +361,19 @@ export function usePrayerRequestsEngine(userId: string | null | undefined, activ
     },
     discardDialog,
     deletePrayer: (id: string): Promise<void> => once(`prayer:delete:${id}`, () => actions.remove(resource(id))),
-    addUpdate: (id: string, text: string): Promise<void> => {
-      const entry = { id: newClientId(), text, createdAt: now() };
+    /**
+     * An update spoken carries the number of its recording. Two tabs can hold the text of one recording: the one that saves
+     * second adds nothing when the first has saved the very same text of it. Any other text is an update of its own: one too
+     * many can be removed, a word dropped in silence cannot be found.
+     */
+    addUpdate: (id: string, text: string, options?: { recordingId: string }): Promise<void> => {
+      const entry = { id: options?.recordingId ?? newClientId(), text, createdAt: now() };
       return reportLate(actions.commit(resource(id), current => {
         if (!current) throw new Error('The prayer was deleted');
         const updates = Array.isArray(current.updates) ? current.updates : [];
-        return { ...current, updates: [...updates, entry], updatedAt: now() };
+        const same = savedUpdate(updates, entry.id);
+        if (same?.text === text) return current;
+        return { ...current, updates: [...updates, same ? { ...entry, id: newClientId() } : entry], updatedAt: now() };
       }));
     },
   };

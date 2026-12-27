@@ -29,7 +29,7 @@ function deferred() {
 }
 function UpdateEditor({ close }: { close: () => void }) {
   const prayers = usePrayerRequestsEngine('u', 'p1', true);
-  return <AddUpdateModal onClose={close} onSubmit={text => prayers.addUpdate('p1', text)} />;
+  return <AddUpdateModal onClose={close} onSubmit={(text, options) => prayers.addUpdate('p1', text, options)} />;
 }
 function enterUpdate() {
   fireEvent.change(screen.getByPlaceholderText('prayer.update.placeholder'), { target: { value: 'Every update word stays' } });

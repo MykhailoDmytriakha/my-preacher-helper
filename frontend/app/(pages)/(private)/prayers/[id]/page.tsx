@@ -244,10 +244,10 @@ export default function PrayerDetailPage() {
     }
   };
 
-  const handleAddUpdate = (text: string) => {
+  const handleAddUpdate = (text: string, options?: { recordingId: string }) => {
     if (goneWhileOpen) return refuseGone();
     // The modal closes only after the engine has durably captured the update.
-    return addUpdate(prayer.id, text);
+    return options ? addUpdate(prayer.id, text, options) : addUpdate(prayer.id, text);
   };
 
   const openAnswer = () => setAnswerOpening({ prayer, status: observeStatus(prayer), text: observeText(prayer, 'answerText') });

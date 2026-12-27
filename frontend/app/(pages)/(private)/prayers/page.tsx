@@ -354,10 +354,10 @@ export default function PrayerPage() {
     );
   };
 
-  const handleAddUpdate = (text: string) => {
+  const handleAddUpdate = (text: string, options?: { recordingId: string }) => {
     if (!addingUpdateForId) return refusedWrite('not-found', 'The prayer for this update is gone', t(WRITE_REFUSED_KEY));
     // This is queue-owned at launch; accept silently and let the modal close.
-    return addUpdate(addingUpdateForId, text);
+    return options ? addUpdate(addingUpdateForId, text, options) : addUpdate(addingUpdateForId, text);
   };
 
   const hasFilterChanges =
