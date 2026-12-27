@@ -17,16 +17,39 @@ describe('ClockStrip', () => {
   it('is what WebKit can take a colour from: fixed, full width, taller than 10 px, opaque — and draws nothing', () => {
     const { container } = render(<ClockStrip />);
     const strip = container.firstElementChild!;
-    expect(strip).toHaveClass('fixed', 'inset-x-0', 'top-0', 'h-3', '[mask-image:linear-gradient(transparent,transparent)]');
+    expect(strip).toHaveClass('fixed', 'top-0', 'h-3', '[mask-image:linear-gradient(transparent,transparent)]');
+    expect(strip).toHaveStyle({ left: '0px', right: '0px' });
     expect(strip).toHaveClass(...TOP_BAR_SURFACE.split(' '));
     // Any of these would hide the strip from WebKit as well as from the eye.
     expect(strip.className).not.toMatch(/backdrop-|invisible|opacity-|clip-path/);
   });
 
-  it('stands above the bars, takes no press, says nothing, and only in the installed app', () => {
+  it('takes no press, says nothing, and only in the installed app', () => {
     const { container } = render(<ClockStrip />);
-    expect(container.firstElementChild).toHaveClass('z-[61]', 'pointer-events-none', 'hidden', '[@media(display-mode:standalone)]:block');
+    expect(container.firstElementChild).toHaveClass('pointer-events-none', 'hidden', '[@media(display-mode:standalone)]:block');
     expect(container.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  // Loaded with the Bible open beside the page, a strip of half the window is not what WebKit takes the colour from: it took the
+  // app's bar, «Preach» took that bar away, and the page smeared through the strip (the owner's iPad, 2026-12-27).
+  it('spans the whole window with the Bible beside the page', () => {
+    document.documentElement.setAttribute('data-page-under', '64rem');
+    try {
+      const { container } = render(<><ClockStrip /><div className="fixed inset-x-0" data-testid="other" /></>);
+      const css = source('globals.css').replace(/\/\*[\s\S]*?\*\//g, '');
+      const rules = [...css.matchAll(/(\[data-page-under\][^{}]*)\{[^{}]*(?:margin|padding|width|left|right)[^{}]*\}/g)].map(([, selector]) => selector.trim());
+      const moving = (element: Element) => rules.filter((selector) => element.matches(selector));
+      expect(moving(container.lastElementChild!)).not.toEqual([]);
+      expect(moving(container.firstElementChild!)).toEqual([]);
+    } finally {
+      document.documentElement.removeAttribute('data-page-under');
+    }
+  });
+
+  // Loaded right on a full-screen page (a meeting being led), WebKit would take the colour from that page and lose it on the way out.
+  it('lies over everything the app draws', () => {
+    const { container } = render(<ClockStrip />);
+    expect(container.firstElementChild).toHaveClass('z-[2147483647]');
   });
 
   it('lives in the root layout, where no screen takes it away', () => {
