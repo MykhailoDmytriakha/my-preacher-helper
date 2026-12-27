@@ -67,6 +67,29 @@ describe('the page’s own width', () => {
     document.body.innerHTML = '';
   });
 
+  it('tells them without touching their own style, where the browser can (BUG-20261227-divider-restyles-the-page)', () => {
+    windowOf(1440);
+    document.body.innerHTML = '<p class="fixed"></p>';
+    const user = document.querySelector('p') as HTMLElement;
+    const still = { effect: { setKeyframes: jest.fn() }, pause: jest.fn(), cancel: jest.fn() };
+    user.animate = jest.fn(() => still as unknown as Animation);
+    const css = globalThis.CSS;
+    Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { registerProperty: () => undefined } });
+    setPageInsets({ left: 0, right: 600 });
+    setPageInsets({ left: 0, right: 700 }, { held: true });
+    setPageInsets({ left: 0, right: 710 }, { held: true });
+    const numbers = { '--page-start-held': '0px', '--page-end-held': '710px' };
+    expect(user.animate).toHaveBeenCalledTimes(1);
+    expect(still.pause).toHaveBeenCalled();
+    expect(still.effect.setKeyframes).toHaveBeenLastCalledWith([numbers, numbers]);
+    // A content blocker's `[style*="…"] *` makes any change of this attribute a change of everything below it.
+    expect(user.getAttribute('style')).toBeNull();
+    setPageInsets({ left: 0, right: 710 });
+    expect(still.cancel).toHaveBeenCalledTimes(1);
+    Object.defineProperty(globalThis, 'CSS', { configurable: true, value: css });
+    document.body.innerHTML = '';
+  });
+
   it('brought out by a drag, or dragged away, leaves nothing told', () => {
     windowOf(1440);
     document.body.innerHTML = '<p class="fixed"></p>';

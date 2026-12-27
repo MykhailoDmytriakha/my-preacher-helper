@@ -19,10 +19,10 @@ let insets = NOTHING_BESIDE;
 /** Who lays itself out by the insets (`globals.css`, «THE BIBLE BESIDE A PAGE»). */
 const USES_INSETS = '#app-shell > [data-page-gesture], [data-whole-window], .fixed';
 /**
- * Those told the insets themselves while the divider is held; a window that opens meanwhile is told with the next step. The
- * names say no `left`: `[style*="left"]` in `globals.css` is how a thing placed by hand is known.
+ * Those told the insets themselves while the divider is held, and how; a window that opens meanwhile is told with the next
+ * step. The names say no `left`: `[style*="left"]` in `globals.css` is how a thing placed by hand is known.
  */
-const told = new Set<HTMLElement>();
+const told = new Map<HTMLElement, Animation | null>();
 const listeners = new Set<() => void>();
 
 const rem = () => parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
@@ -33,16 +33,31 @@ export function stepsAbove(width: number): string[] {
   return PAGE_WIDTH_STEPS.filter((step) => inPixels(step.replace(/[a-z]+$/, ''), step.replace(/^[\d.]+/, '')) > width);
 }
 
+/**
+ * A number told by an animation that stands still, not in the element's own `style`. Where a rule asks about that attribute and
+ * reaches below it (`[style*="…"] *` — content blockers put such into every page), a change of it on the element that holds
+ * the page styles the whole page anew: in the owner's Chrome any such change cost 97 ms, the animation 2 (2026-12-27).
+ */
 function tellUsers({ left, right }: PageInsets): void {
+  const numbers = { '--page-start-held': `${left}px`, '--page-end-held': `${right}px` };
+  const animates = typeof CSS !== 'undefined' && 'registerProperty' in CSS;
   document.querySelectorAll<HTMLElement>(USES_INSETS).forEach((user) => {
-    user.style.setProperty('--page-start-held', `${left}px`);
-    user.style.setProperty('--page-end-held', `${right}px`);
-    told.add(user);
+    const still = told.get(user);
+    if (still) (still.effect as KeyframeEffect).setKeyframes([numbers, numbers]);
+    else if (animates && typeof user.animate === 'function') {
+      const animation = user.animate([numbers, numbers], { duration: 1, fill: 'both' });
+      animation.pause();
+      told.set(user, animation);
+    } else {
+      Object.entries(numbers).forEach(([name, value]) => user.style.setProperty(name, value));
+      told.set(user, null);
+    }
   });
 }
 
 function letUsersGo(): void {
-  told.forEach((user) => {
+  told.forEach((animation, user) => {
+    animation?.cancel();
     user.style.removeProperty('--page-start-held');
     user.style.removeProperty('--page-end-held');
   });
