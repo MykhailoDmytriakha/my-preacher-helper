@@ -11,7 +11,6 @@ import { getAudioGracePeriod, getAudioRecordingDuration } from "@/utils/audioRec
 import { useTranslation } from '@locales/useTranslation';
 
 import { AudioRecoveryPanel } from "./audio-recorder/AudioRecorderControls";
-import { AUDIO_RECORDER_CLEAR_EVENT } from "./audio-recorder/constants";
 import { useRecordingSession } from "./audio-recorder/useRecordingSession";
 
 // Error translation key constant to avoid duplicate strings
@@ -34,6 +33,8 @@ interface FocusRecorderButtonProps {
   transcriptionError?: FailureWords | null;
   /** The month's allowance is spent: the same step cannot succeed on a second press. */
   transcriptionLimitReached?: boolean;
+  /** The take `transcriptionError` speaks of; absent — the last one recorded here. */
+  failedAudio?: Blob | null;
   onClearError?: () => void;
   onDiscardRecording?: () => void | Promise<void>;
   onRecordingStateChange?: (active: boolean) => void;
@@ -332,6 +333,7 @@ export const FocusRecorderButton = ({
   maxRetries = 3,
   transcriptionError,
   transcriptionLimitReached = false,
+  failedAudio,
   onClearError,
   onDiscardRecording,
   onRecordingStateChange,
@@ -342,7 +344,8 @@ export const FocusRecorderButton = ({
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isInitializing, setIsInitializing] = useState(false);
-  const [storedAudioBlob, setStoredAudioBlob] = useState<Blob | null>(null);
+  const [lastRecording, setStoredAudioBlob] = useState<Blob | null>(null);
+  const storedAudioBlob = failedAudio ?? lastRecording;
   const [storedAudioUrl, setStoredAudioUrl] = useState<string | null>(null);
 
   // Grace period state
@@ -355,8 +358,10 @@ export const FocusRecorderButton = ({
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number | null>(null);
-  const chunks = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  /** The attempt «Stop» was pressed on: its audio is handed over even if the screen is left before the browser finishes it. */
+  const stoppedSession = useRef<number | null>(null);
+  const activeSession = useRef<number | null>(null);
   const { t } = useTranslation();
 
   const clearStoredAudio = useCallback(() => {
@@ -389,7 +394,6 @@ export const FocusRecorderButton = ({
     }
     analyserRef.current = null;
     mediaRecorder.current = null;
-    chunks.current = [];
     finish();
   }, [finish]);
 
@@ -408,24 +412,6 @@ export const FocusRecorderButton = ({
       }
     };
   }, [storedAudioBlob]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const handleClear = () => {
-      clearStoredAudio();
-    };
-    const dispatchClearEvent = () => {
-      window.dispatchEvent(new Event(AUDIO_RECORDER_CLEAR_EVENT));
-    };
-
-    window.addEventListener(AUDIO_RECORDER_CLEAR_EVENT, handleClear);
-    (window as unknown as Record<string, unknown>).clearAudioRecorderStorage = dispatchClearEvent;
-
-    return () => {
-      window.removeEventListener(AUDIO_RECORDER_CLEAR_EVENT, handleClear);
-    };
-  }, [clearStoredAudio]);
 
   // Error handler
   const handleError = useCallback((error: Error, messageKey: string) => {
@@ -453,6 +439,8 @@ export const FocusRecorderButton = ({
     console.log('FocusRecorderButton: Starting recording...');
     const session = begin();
     if (session === null) return;
+    activeSession.current = session;
+    const taken: Blob[] = [];
     setIsInitializing(true);
 
     try {
@@ -496,18 +484,21 @@ export const FocusRecorderButton = ({
 
       const recorder = mediaRecorder.current;
       recorder.ondataavailable = (e) => {
-        if (owns(session) && e.data.size > 0) {
-          chunks.current.push(e.data);
+        if ((owns(session) || stoppedSession.current === session) && e.data.size > 0) {
+          taken.push(e.data);
         }
       };
 
-      recorder.onstop = async () => {
-        if (!owns(session)) return;
+      recorder.onstop = () => {
+        const blob = taken.length > 0 ? new Blob(taken, { type: recorder.mimeType || bestFormat }) : null;
+        if (!owns(session)) {
+          if (blob && stoppedSession.current === session) onRecordingComplete(blob);
+          return;
+        }
         try {
-          if (chunks.current.length > 0) {
-            const blob = new Blob(chunks.current, { type: recorder.mimeType || bestFormat });
-            await logAudioInfo(blob, 'FocusRecorderButton Output');
-            if (!owns(session)) return;
+          if (blob) {
+            // Never before the hand-off: a person who leaves right after «Stop» would lose the take to a log line.
+            void logAudioInfo(blob, 'FocusRecorderButton Output').catch(() => undefined);
             setStoredAudioBlob(blob);
             onRecordingComplete(blob);
           }
@@ -537,6 +528,7 @@ export const FocusRecorderButton = ({
     if (!isRecording || !mediaRecorder.current) return;
 
     try {
+      stoppedSession.current = activeSession.current;
       mediaRecorder.current.stop();
       setIsRecording(false);
       setIsPaused(false); // Reset pause state when stopping
@@ -562,11 +554,6 @@ export const FocusRecorderButton = ({
     console.log('FocusRecorderButton: Canceling recording...');
 
     try {
-      // CRITICAL FIX: Clear chunks BEFORE stopping to prevent race condition
-      // The issue: mediaRecorder.stop() is async and fires ondataavailable AFTER cleanup
-      // This causes old chunks to remain in array, mixing with new recording → corrupted blob
-      chunks.current = [];
-
       // Prevent both onstop and ondataavailable from processing canceled data
       mediaRecorder.current.onstop = null;
       mediaRecorder.current.ondataavailable = null;
@@ -729,7 +716,7 @@ export const FocusRecorderButton = ({
 
   const sizeConfig = SIZE_CONFIG[size];
   const mainButtonLabel = t(MAIN_BUTTON_LABEL_KEYS[buttonState]);
-  const shouldShowRecovery = Boolean(transcriptionError && storedAudioUrl && storedAudioBlob);
+  const shouldShowRecovery = Boolean(transcriptionError && storedAudioUrl && storedAudioBlob && !isRecording);
   const recoveryPanelClassName = size === 'small'
     ? 'absolute right-0 top-full z-50 mt-2 w-[320px] max-w-[calc(100vw-2rem)]'
     : 'absolute left-1/2 top-full z-50 mt-3 w-[340px] max-w-[calc(100vw-2rem)] -translate-x-1/2';

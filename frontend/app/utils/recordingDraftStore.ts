@@ -2,6 +2,7 @@ import { entries, get } from 'idb-keyval';
 
 import { newClientId } from '@/utils/clientId';
 import { reconnectingStore } from '@/utils/deviceStorage';
+import { askToKeepStorage } from '@/utils/keepStorage';
 import { heldLockNames, tryHoldUntilReleased, waitForTabLockRelease } from '@/utils/openInTab';
 import { recordingMatchesDestination } from '@/utils/recordingDraftScope';
 import { updateStoredValue } from '@/utils/storageUpdate';
@@ -115,6 +116,7 @@ export async function saveRecordingDraft(
       ...(input.queued ? { queued: true as const } : {}),
     };
   }, current);
+  askToKeepStorage(); // Until it is recognized, the voice exists only here.
   publish();
   return id;
 }

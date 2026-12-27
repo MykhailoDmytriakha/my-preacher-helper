@@ -2406,7 +2406,12 @@
       "title": "Audio Recorder",
       "description": "Record audio for this section"
     },
-    "limitReached": "The recording is saved on this device. The monthly allowance is spent, so it cannot be transcribed until the limit renews."
+    "limitReached": "The recording is saved on this device. The monthly allowance is spent, so it cannot be transcribed until the limit renews.",
+    "line": {
+      "waiting": "Recording is next in line",
+      "offline": "The recording is saved and will go through when the connection is back",
+      "inWork": "Recordings being processed: {{number}}"
+    }
   },
   "errors": {
     "audioProcessing": "Error processing audio",
@@ -2458,8 +2463,6 @@
   "manualThought": {
     "addManual": "Add Manual Thought",
     "placeholder": "Enter your thought...",
-    "addedSuccess": "Thought added successfully",
-    "addedToSection": "Recording added to “{{section}}”",
     "offlineDisabled": "Manual thought creation is not available offline"
   },
   "thought": {
@@ -3648,8 +3651,6 @@
     },
     "voice": {
       "title": "Voice capture",
-      "waiting": "Recording is next in line",
-      "offline": "The recording is saved and will go through when the connection is back",
       "error": "Could not transcribe this scratch note.",
       "applyInProgress": "Your recording is saved. Finish applying the structure, then retry transcription."
     },

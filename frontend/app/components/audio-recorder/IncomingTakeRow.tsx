@@ -5,14 +5,14 @@ import React from 'react';
 
 import { useTranslation } from '@locales/useTranslation';
 
-import type { QueuedTake } from '@/hooks/useDictationQueue';
+import type { QueuedTake } from '@/hooks/useRecordingLine';
 
 const WORDS: Record<QueuedTake['state'], string> = {
-  working: 'audio.processingRecording', waiting: 'scratch.voice.waiting', offline: 'scratch.voice.offline',
+  working: 'audio.processingRecording', waiting: 'audio.line.waiting', offline: 'audio.line.offline',
 };
 
-/** A dictated note on its way: it stands where the note itself will appear. */
-export default function IncomingTakeRow({ take }: { take: QueuedTake }) {
+/** A dictated note or thought on its way: it stands where what was dictated will appear. */
+export default function IncomingTakeRow({ take }: { take: Pick<QueuedTake, 'id' | 'state'> }) {
   const { t } = useTranslation();
   return (
     <div role="status" data-testid={`incoming-take-${take.id}`} data-state={take.state}

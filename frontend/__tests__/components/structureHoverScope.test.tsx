@@ -42,8 +42,6 @@ it.each([false, true])('hovering a plan point reveals nothing that belongs to on
       containerId="main"
       t={t}
       isFocusMode={isFocusMode}
-      setAudioError={jest.fn()}
-      onClearAudioError={jest.fn()}
       onTogglePointLock={jest.fn()}
       renderItem={(item) => (
         <SortableItem key={item.id} item={item} containerId="main" onEdit={jest.fn()} onMoveToAmbiguous={jest.fn()} onToggleLock={jest.fn()} />

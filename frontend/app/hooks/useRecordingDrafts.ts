@@ -14,7 +14,7 @@ import {
 const EMPTY_SOURCE_IDS: readonly string[] = [];
 
 /** Each loaded list belongs to one account/destination; delayed reads cannot cross that boundary. */
-export function useRecordingDrafts(context: RecordingDraftContext, contextId?: string, sourceOwnerId?: string, linkedSourceIds: readonly string[] = EMPTY_SOURCE_IDS) {
+export function useRecordingDrafts(context?: RecordingDraftContext, contextId?: string, sourceOwnerId?: string, linkedSourceIds: readonly string[] = EMPTY_SOURCE_IDS) {
   const { user, loading: authLoading } = useAuth();
   const ownerId = authLoading ? null : user?.uid ?? null;
   const linkedKey = JSON.stringify(linkedSourceIds);
@@ -44,7 +44,7 @@ export function useRecordingDrafts(context: RecordingDraftContext, contextId?: s
       return [];
     }
     try {
-      if (contextId && sourceOwnerId === ownerId) {
+      if (context && contextId && sourceOwnerId === ownerId) {
         await adoptLegacyRecordingDrafts({ ownerId, sourceOwnerId, context, contextId });
       }
       const drafts = await listUnfinishedRecordingDrafts({ ownerId, context, contextId, linkedSourceIds: linkedIds });
@@ -72,7 +72,7 @@ export function useRecordingDrafts(context: RecordingDraftContext, contextId?: s
   }, [refresh]);
 
   const saveDraft = useCallback(async (input: { blob: Blob; mimeType: string; id?: string }) => {
-    if (!ownerId || !contextId) throw new Error('Recording owner and destination are required');
+    if (!ownerId || !context || !contextId) throw new Error('Recording owner and destination are required');
     const id = await saveRecordingDraft({ ...input, ownerId, context, contextId });
     await refresh();
     return id;

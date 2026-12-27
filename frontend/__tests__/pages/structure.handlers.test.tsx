@@ -43,7 +43,7 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter',
     writer: mockEngineWriter, document: {
     data: mockEngineDocumentData, loading: false, error: null, readOnly: mockReadOnly,
     status: mockOutlineRefusal ? { phase: 'refused', refusalCode: mockOutlineRefusal, canAcceptRemote: true } : null,
-    retry: jest.fn(), keepLocal: jest.fn(), acceptRemote: jest.fn(),
+    retry: jest.fn(async () => undefined), keepLocal: jest.fn(), acceptRemote: jest.fn(),
   } }),
 }));
 // Every write the page makes goes through the engine writer; these are its recording functions.
@@ -224,6 +224,11 @@ jest.mock('@/components/ui/ConfirmModal', () => ({
     ) : null,
 }));
 
+let mockVoiceOptions: Record<string, any> = {};
+jest.mock('@/hooks/useThoughtRecordings', () => ({
+  useThoughtRecordings: (options: Record<string, any>) => { mockVoiceOptions = options; return undefined; },
+}));
+
 jest.mock('@/components/Column', () => {
   const MockColumn = (props: any) => {
     mockColumnProps[props.id] = props;
@@ -236,12 +241,6 @@ jest.mock('@/components/Column', () => {
       deletedPointHandler = props.onOutlinePointDeleted;
       if (suppressAutomaticColumnHandlers) return;
       props.onSwitchPage?.(props.id);
-      props.onAudioThoughtCreated?.({
-        id: 'audio-1',
-        text: 'Audio thought',
-        tags: ['Introduction'],
-        date: new Date().toISOString(),
-      }, props.id);
       props.onOutlineUpdate?.({
         introduction: [createMockSermonPoint({ id: 'op-1', text: 'Point 1' })],
         main: [],
@@ -327,7 +326,7 @@ describe('StructurePage handlers', () => {
     localStorage.clear();
   });
 
-  it('executes key handlers for navigation, audio, outline, delete, and drag-end flows', async () => {
+  it('executes key handlers for navigation, outline, delete, and drag-end flows', async () => {
     let sermonState = createMockSermon({
       id: 'sermon-1',
       thoughts: [
@@ -390,12 +389,20 @@ describe('StructurePage handlers', () => {
       expect(deleteThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'amb-1', text: '**Ambiguous**' }));
       expect(setThoughtLocks).toHaveBeenCalled();
       expect(updateSermonOutline).toHaveBeenCalled();
-      expect(updateStructure).toHaveBeenCalled();
       expect(getExportContent).toHaveBeenCalled();
     });
     // A thought let go at another place goes to the hook; once it is accepted, the AI review hears of it.
     expect(mockThoughtPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', kind: 'thought' }), { container: 'there', previous: null, next: null }, true);
     await waitFor(() => expect(mockPlacementCaptured).toHaveBeenCalledWith('t1', expect.any(Object)));
+  });
+
+  it('reads the document again for a dictated thought and writes nothing itself: the server has put it in its place', async () => {
+    suppressAutomaticColumnHandlers = true;
+    render(<StructurePage />);
+    await waitFor(() => expect(mockVoiceOptions.sermonId).toBe('sermon-1'));
+    updateStructure.mockClear();
+    await act(async () => { await mockVoiceOptions.onThought({ id: 'audio-1' }, 'main'); });
+    expect(updateStructure).not.toHaveBeenCalled();
   });
 
   it.each(['drop', 'button'])('tells the AI review nothing of a skipped %s', async input => {

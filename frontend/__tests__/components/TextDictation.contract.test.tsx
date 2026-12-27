@@ -18,16 +18,16 @@ jest.mock('@/utils/transcriptionRetryClient', () => ({
   ...jest.requireActual('@/utils/transcriptionRetryClient'), transcribeAudioWithRetry: jest.fn(),
 }));
 jest.mock('@/components/FocusRecorderButton', () => ({
-  FocusRecorderButton: ({ onRecordingComplete, onRetry, onClearError, onError, isProcessing, transcriptionError, retryCount }: {
+  FocusRecorderButton: ({ onRecordingComplete, onRetry, onClearError, onError, transcriptionError}: {
     onRecordingComplete: (blob: Blob) => void; onRetry: () => void; onClearError: () => void;
     onError: (words: FailureWords) => void;
-    isProcessing: boolean; transcriptionError: FailureWords | null; retryCount: number;
+    transcriptionError: FailureWords | null;
   }) => <div>
     <button type="button" onClick={() => onRecordingComplete(new Blob(['original audio']))}>Record</button>
     <button type="button" onClick={onRetry}>Retry</button>
     <button type="button" onClick={onClearError}>Discard audio</button>
     <button type="button" onClick={() => onError({ key: 'errors.microphoneUnavailable' })}>Recorder error</button>
-    <output data-testid="voice-state">{JSON.stringify({ isProcessing, transcriptionError, retryCount })}</output>
+    <output data-testid="voice-state">{JSON.stringify({ transcriptionError})}</output>
   </div>,
 }));
 
@@ -37,7 +37,7 @@ function renderVariant(kind: typeof variants[number]) {
   if (kind === 'edit') return render(<EditThoughtModal initialText="" initialTags={[]} allowedTags={[]} onSave={jest.fn()} onClose={jest.fn()} />);
   return render(<AddUpdateModal onClose={jest.fn()} onSubmit={jest.fn()} />);
 }
-function voiceState() { return JSON.parse(screen.getByTestId('voice-state').textContent!); }
+function voiceState() { return { isProcessing: screen.queryByTestId('dictation-in-work') !== null, ...JSON.parse(screen.getByTestId('voice-state').textContent!) }; }
 beforeEach(() => { transcribe.mockReset(); jest.mocked(toast.error).mockClear(); });
 
 it('keeps prayer recorder errors inline without invoking transcription', () => {
@@ -62,12 +62,12 @@ describe.each(variants)('%s dictation contract', kind => {
     let resolve!: (value: { polishedText: string; originalText: string }) => void;
     transcribe.mockReturnValueOnce(new Promise(done => { resolve = done; }));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(voiceState()).toEqual({ isProcessing: true, transcriptionError: null, retryCount: 1 });
+    expect(voiceState()).toEqual({ isProcessing: true, transcriptionError: null });
     fireEvent.change(editor, { target: { value: 'Edited while waiting \n ' } });
     await act(async () => { resolve({ polishedText: '  Recognized text  ', originalText: 'Raw' }); });
     expect(transcribe).toHaveBeenLastCalledWith(originalBlob, { endpoint: '/api/thoughts/transcribe' });
     expect(editor).toHaveValue(`${kind === 'prayer' ? 'Edited while waiting' : 'Edited while waiting \n '}\n\nRecognized text`);
-    expect(voiceState()).toEqual({ isProcessing: false, transcriptionError: null, retryCount: 0 });
+    expect(voiceState()).toEqual({ isProcessing: false, transcriptionError: null });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(transcribe).toHaveBeenCalledTimes(2);
   });

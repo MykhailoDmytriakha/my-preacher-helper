@@ -7,8 +7,9 @@ import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { editorIdentity } from '@/data-engine/editorIdentity';
 import { DataEngineProvider } from '@/data-engine/react.client';
 import { TestProviders } from '@test-utils/test-providers';
+import { toast } from 'sonner';
+
 import { createAudioThought } from '@services/thought.service';
-import { isRecordingDraftInWork } from '@/utils/recordingDraftStore';
 import '@testing-library/jest-dom';
 
 import { documentEngineHarness, settleEngine } from '../../test-utils/documentEngineHarness';
@@ -23,7 +24,17 @@ import type { DocumentData, EngineMetadata } from '@/data-engine/types';
  */
 
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
-jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
+const mockRecordings = new Map<string, unknown>();
+let mockStorageRefusal: Error | null = null;
+jest.mock('idb-keyval', () => ({
+  createStore: jest.fn(() => ({})),
+  get: jest.fn(async (id: string) => mockRecordings.get(id)),
+  entries: jest.fn(async () => Array.from(mockRecordings.entries())),
+  update: jest.fn(async (id: string, change: (old: unknown) => unknown) => {
+    if (mockStorageRefusal) throw mockStorageRefusal;
+    mockRecordings.set(id, change(mockRecordings.get(id)));
+  }),
+}));
 jest.mock('firebase/firestore', () => ({
   doc: jest.fn(() => ({})),
   onSnapshot: jest.fn(() => jest.fn()),
@@ -49,25 +60,10 @@ jest.mock('next/navigation', () => ({
   }),
 }));
 
-const mockSaveRecordingDraft = jest.fn();
-const mockDeleteRecordingDraft = jest.fn();
-jest.mock('@/utils/recordingDraftStore', () => ({
-  ...jest.requireActual('@/utils/recordingDraftStore'),
-  saveRecordingDraft: (...args: unknown[]) => mockSaveRecordingDraft(...args),
-  deleteRecordingDraft: (...args: unknown[]) => mockDeleteRecordingDraft(...args),
-}));
-
 jest.mock('@components/AudioRecorder', () => ({
-  AudioRecorder: ({ onRecordingComplete, onRetry, onClearError, onDiscardRecording, splitLeft, transcriptionError }: any) => (
+  AudioRecorder: ({ onRecordingComplete, splitLeft }: any) => (
     <div data-testid={splitLeft ? "classic-audio-recorder" : "scratch-audio-recorder"}>
-      {transcriptionError && <p data-testid="transcription-error">{jest.requireActual('@/utils/actionFailureMessage').sayFailure(transcriptionError, (key: string) => key)}</p>}
       <button onClick={() => onRecordingComplete?.(new Blob(['test']))}>Mock Record</button>
-      <button onClick={() => onRetry?.()}>Mock Retry</button>
-      <button onClick={() => onClearError?.()}>Mock Clear</button>
-      {/* The real recorder clears the error itself before every retry. */}
-      <button onClick={() => { onClearError?.(); onRetry?.(); }}>Mock Clear Then Retry</button>
-      {/* "Delete recording": the recorder clears, then says the deletion was deliberate. */}
-      <button onClick={() => { onClearError?.(); onDiscardRecording?.(); }}>Mock Delete Recording</button>
     </div>
   ),
 }));
@@ -285,8 +281,9 @@ describe('Sermon Detail Page', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(createAudioThought).mockReset();
-    mockSaveRecordingDraft.mockReset().mockResolvedValue(undefined);
-    mockDeleteRecordingDraft.mockReset().mockResolvedValue(undefined);
+    mockRecordings.clear();
+    mockStorageRefusal = null;
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: {} });
     routeId = 'sermon-123';
     mockLocalStorage.getItem.mockReturnValue(null);
     mockLocalStorage.length = 0;
@@ -605,158 +602,69 @@ describe('Sermon Detail Page', () => {
     });
   });
 
+  // The line itself is checked in `hooks/useThoughtRecordings.test.ts`; here — that the page is wired to it.
   describe('Audio Recorder', () => {
-    it('retries transcription after initial failure', async () => {
-      const createAudioThoughtMock = createAudioThought as jest.Mock;
-      createAudioThoughtMock
-        .mockRejectedValueOnce(new Error('Transcription failed'))
-        .mockResolvedValueOnce({ id: 'thought-1', text: 'Hello', tags: [] });
+    let frozen = 0;
+    const answers: { resolve: (thought: unknown) => void; reject: (error: unknown) => void }[] = [];
+    const kept = () => Array.from(mockRecordings.values()).filter(row => Boolean(row && typeof row === 'object' && 'blob' in row));
+    // The raw scratch pane stays mounted in the 3-pane track, so scope to the classic recorder.
+    const record = async () => {
+      const recorder = await screen.findByTestId('classic-audio-recorder');
+      await act(async () => { fireEvent.click(within(recorder).getByText('Mock Record')); });
+    };
+    beforeEach(() => {
+      answers.length = 0;
+      frozen = Date.now();
+      let clock = frozen;
+      jest.spyOn(Date, 'now').mockImplementation(() => clock += 1_000); // Every recording has its own moment.
+      jest.mocked(createAudioThought).mockImplementation(() => new Promise((resolve, reject) => {
+        answers.push({ resolve: resolve as (thought: unknown) => void, reject });
+      }));
+    });
+    afterEach(() => { jest.spyOn(Date, 'now').mockImplementation(() => frozen); });
+
+    it('takes the second recording while the first is recognized, and reads the document again for each thought', async () => {
       renderPage();
+      await record();
+      await waitFor(() => expect(createAudioThought).toHaveBeenCalledTimes(1));
+      await record();
+      await waitFor(() => expect(screen.getAllByTestId(/^incoming-take-/).map(row => row.dataset.state)).toEqual(['waiting', 'working']));
+      expect(kept()).toHaveLength(2);
 
-      // The raw scratch pane stays mounted in the 3-pane track, so scope to the classic recorder.
-      const classicRecorder = await screen.findByTestId('classic-audio-recorder');
-      fireEvent.click(within(classicRecorder).getByText('Mock Record'));
-      await waitFor(() => expect(createAudioThoughtMock).toHaveBeenCalledTimes(1));
-      expect(await within(classicRecorder).findByTestId('transcription-error')).toBeInTheDocument();
-
-      // The server stores a transcribed thought itself; once the retry succeeds the page reads the document again.
       const reads = jest.mocked(harness.transport.read).mock.calls.length;
-      fireEvent.click(within(classicRecorder).getByText('Mock Retry'));
-      await waitFor(() => expect(createAudioThoughtMock).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(within(classicRecorder).queryByTestId('transcription-error')).not.toBeInTheDocument());
+      await act(async () => { answers[0].resolve({ id: 'thought-1', text: 'One', tags: [] }); });
       await waitFor(() => expect(jest.mocked(harness.transport.read).mock.calls.length).toBeGreaterThan(reads));
-
-      fireEvent.click(within(classicRecorder).getByText('Mock Clear'));
-    });
-
-    it('says no answer came in time for a recording instead of printing HTTP 504', async () => {
-      (createAudioThought as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('Transcription failed (attempt 1/4): HTTP 504'), { status: 504 }));
-      renderPage();
-      const classicRecorder = await screen.findByTestId('classic-audio-recorder');
-      fireEvent.click(within(classicRecorder).getByText('Mock Record'));
-      expect(await within(classicRecorder).findByTestId('transcription-error')).toHaveTextContent('errors.aiOutOfTimeAudio');
-      expect(within(classicRecorder).queryByText(/HTTP 504/)).toBeNull();
-    });
-
-    /**
-     * The answer to a dictation can come back after the person has moved on. The request keeps
-     * running, the page does not — and the recording used to live only in the page.
-     */
-    it('parks the completed source before the provider request begins', async () => {
-      let parked!: () => void;
-      mockSaveRecordingDraft.mockReset().mockImplementationOnce(() => new Promise<void>(resolve => { parked = resolve; }));
-      (createAudioThought as jest.Mock).mockImplementationOnce(() => new Promise(() => undefined));
-      const view = renderPage();
-      const recorder = await screen.findByTestId('classic-audio-recorder');
-      fireEvent.click(within(recorder).getByText('Mock Record'));
-      await waitFor(() => expect(mockSaveRecordingDraft).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'u1', context: 'sermon', contextId: 'sermon-123' })));
-      expect(createAudioThought).not.toHaveBeenCalled();
-      await act(async () => { parked(); });
-      await waitFor(() => expect(createAudioThought).toHaveBeenCalledTimes(1));
-      view.unmount();
-    });
-
-    // BUG-20261117-recording-card-during-transcription: the «unfinished recording» card listed the take
-    // beside «Processing…», as if transcription had failed. The take is in work until the attempt ends.
-    it('keeps the take in work while the provider transcribes it and lets it go once the attempt failed', async () => {
-      mockSaveRecordingDraft.mockReset().mockResolvedValue(undefined);
-      let fail!: (error: Error) => void;
-      (createAudioThought as jest.Mock).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
-      const view = renderPage();
-      const recorder = await screen.findByTestId('classic-audio-recorder');
-      fireEvent.click(within(recorder).getByText('Mock Record'));
-      await waitFor(() => expect(createAudioThought).toHaveBeenCalledTimes(1));
-      const parkedId = mockSaveRecordingDraft.mock.calls[0][0].id;
-      expect(isRecordingDraftInWork(parkedId)).toBe(true);
-      await act(async () => { fail(new Error('Transcription failed')); });
-      expect(await within(recorder).findByTestId('transcription-error')).toBeInTheDocument();
-      expect(isRecordingDraftInWork(parkedId)).toBe(false);
-      view.unmount();
-    });
-
-    it('keeps provider work stopped if the completed source cannot be parked', async () => {
-      mockSaveRecordingDraft.mockReset().mockRejectedValueOnce(new Error('Storage full'));
-      (createAudioThought as jest.Mock).mockImplementationOnce(() => new Promise(() => undefined));
-      const view = renderPage();
-      const recorder = await screen.findByTestId('classic-audio-recorder');
-      fireEvent.click(within(recorder).getByText('Mock Record'));
-      expect(await within(recorder).findByTestId('transcription-error')).toHaveTextContent('audio.draft.saveFailed');
-      expect(createAudioThought).not.toHaveBeenCalled();
-      expect(mockDeleteRecordingDraft).not.toHaveBeenCalled();
-      view.unmount();
-    });
-
-    it('parks a failed recording even when the answer arrives after the page is gone', async () => {
-      mockSaveRecordingDraft.mockReset().mockResolvedValue('draft-1');
-      let fail!: (error: Error) => void;
-      (createAudioThought as jest.Mock).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
-      const view = renderPage();
-      const classicRecorder = await screen.findByTestId('classic-audio-recorder');
-      fireEvent.click(within(classicRecorder).getByText('Mock Record'));
-      await waitFor(() => expect(createAudioThought).toHaveBeenCalled());
-
-      view.unmount();
-      await act(async () => { fail(new Error('Transcription failed')); });
-
-      await waitFor(() => expect(mockSaveRecordingDraft).toHaveBeenCalledWith(expect.objectContaining({ context: 'sermon', contextId: 'sermon-123' })));
-    });
-
-    it('lets the parked copy go only once the retry has made it a thought', async () => {
-      mockSaveRecordingDraft.mockReset().mockResolvedValue(undefined);
-      mockDeleteRecordingDraft.mockReset().mockResolvedValue(undefined);
-      let succeed!: (value: unknown) => void;
-      (createAudioThought as jest.Mock)
-        .mockRejectedValueOnce(new Error('Transcription failed'))
-        .mockImplementationOnce(() => new Promise(resolve => { succeed = resolve; }));
-      renderPage();
-      const classicRecorder = await screen.findByTestId('classic-audio-recorder');
-      fireEvent.click(within(classicRecorder).getByText('Mock Record'));
-      await waitFor(() => expect(mockSaveRecordingDraft).toHaveBeenCalledTimes(1));
-      const parkedId = mockSaveRecordingDraft.mock.calls[0][0].id;
-      await within(classicRecorder).findByTestId('transcription-error');
-
-      // The recorder clears the error first; the parked copy must outlive that until the answer.
-      fireEvent.click(within(classicRecorder).getByText('Mock Clear Then Retry'));
       await waitFor(() => expect(createAudioThought).toHaveBeenCalledTimes(2));
-      expect(mockDeleteRecordingDraft).not.toHaveBeenCalled();
-
-      await act(async () => { succeed({ id: 'thought-1', text: 'Hello', tags: [] }); });
-      await waitFor(() => expect(mockDeleteRecordingDraft).toHaveBeenCalledWith(parkedId, 'u1'));
+      await act(async () => { answers[1].resolve({ id: 'thought-2', text: 'Two', tags: [] }); });
+      await waitFor(() => expect(kept()).toEqual([]));
+      expect(screen.queryAllByTestId(/^incoming-take-/)).toEqual([]);
     });
 
-    it('lets the parked copy go when the person deletes the recording', async () => {
-      mockSaveRecordingDraft.mockReset().mockResolvedValue(undefined);
-      mockDeleteRecordingDraft.mockReset().mockResolvedValue(undefined);
-      (createAudioThought as jest.Mock).mockRejectedValueOnce(new Error('Transcription failed'));
+    it('offers a failed recording as an unfinished one and sends it again from there', async () => {
+      const said = jest.spyOn(toast, 'error').mockReturnValue('');
       renderPage();
-      const classicRecorder = await screen.findByTestId('classic-audio-recorder');
-      fireEvent.click(within(classicRecorder).getByText('Mock Record'));
-      await waitFor(() => expect(mockSaveRecordingDraft).toHaveBeenCalledTimes(1));
-      const parkedId = mockSaveRecordingDraft.mock.calls[0][0].id;
+      await record();
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await act(async () => { answers[0].reject(Object.assign(new Error('Transcription failed (attempt 1/4): HTTP 504'), { status: 504 })); });
+      await waitFor(() => expect(said).toHaveBeenCalledWith('errors.aiOutOfTimeAudio'));
+      expect(await screen.findByText('audio.draft.title')).toBeInTheDocument();
+      expect(kept()).toHaveLength(1);
 
-      fireEvent.click(within(classicRecorder).getByText('Mock Delete Recording'));
-      await waitFor(() => expect(mockDeleteRecordingDraft).toHaveBeenCalledWith(parkedId, 'u1'));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'audio.draft.resend' })); });
+      await waitFor(() => expect(answers).toHaveLength(2));
+      expect(screen.queryByText('audio.draft.title')).toBeNull();
+      await act(async () => { answers[1].resolve({ id: 'thought-1', text: 'One', tags: [] }); });
+      await waitFor(() => expect(kept()).toEqual([]));
     });
 
-    it('keeps a failed recording parked when a new one is started', async () => {
-      mockSaveRecordingDraft.mockReset().mockResolvedValue(undefined);
-      mockDeleteRecordingDraft.mockReset().mockResolvedValue(undefined);
-      (createAudioThought as jest.Mock)
-        .mockRejectedValueOnce(new Error('Transcription failed'))
-        .mockResolvedValueOnce({ id: 'thought-2', text: 'Second', tags: [] });
+    it('keeps on screen a recording the device refused to store', async () => {
       renderPage();
-      const classicRecorder = await screen.findByTestId('classic-audio-recorder');
-      fireEvent.click(within(classicRecorder).getByText('Mock Record'));
-      await waitFor(() => expect(mockSaveRecordingDraft).toHaveBeenCalledTimes(1));
-      const parkedId = mockSaveRecordingDraft.mock.calls[0][0].id;
-      await within(classicRecorder).findByTestId('transcription-error');
-
-      // Starting a new recording clears the error, then records again.
-      fireEvent.click(within(classicRecorder).getByText('Mock Clear'));
-      fireEvent.click(within(classicRecorder).getByText('Mock Record'));
-      await waitFor(() => expect(createAudioThought).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(mockDeleteRecordingDraft).toHaveBeenCalled());
-      expect(mockDeleteRecordingDraft).not.toHaveBeenCalledWith(parkedId, 'u1');
+      await screen.findByTestId('classic-audio-recorder');
+      Object.assign(URL, { createObjectURL: jest.fn(() => 'blob:take'), revokeObjectURL: jest.fn() });
+      mockStorageRefusal = new Error('Storage full');
+      await record();
+      expect(await screen.findByText('audio.draft.unsavedTitle')).toBeInTheDocument();
+      expect(createAudioThought).not.toHaveBeenCalled();
     });
   });
 

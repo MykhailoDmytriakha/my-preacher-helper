@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 
+import DictationInWork from '@/components/audio-recorder/DictationInWork';
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import { FocusRecorderButton } from '@/components/FocusRecorderButton';
 import { sayFailure } from '@/utils/actionFailureMessage';
@@ -28,13 +29,13 @@ export function ThoughtTextHeader({ dictation, saving, readOnly = false, showDic
       aria-disabled={disabled} title={quotaLabel}>
       <span className="whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">{t('editThought.appendDictation')}</span>
       <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
-        <FocusRecorderButton key={dictation.recordingKey} size="small" onRecordingComplete={dictation.complete} isProcessing={dictation.isProcessing} onRecordingStateChange={dictation.setIsRecording}
-          disabled={saving || disabled} title={quotaLabel} transcriptionError={dictation.error} onRetry={dictation.retry}
-          retryCount={dictation.retryCount} maxRetries={dictation.maxRetries} onClearError={dictation.clear} onDiscardRecording={dictation.discard}
-          onError={words => { toast.error(sayFailure(words, t)); dictation.stopProcessing(); }} />
+        <FocusRecorderButton key={dictation.recordingKey} size="small" onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio} onRecordingStateChange={dictation.setIsRecording}
+          disabled={saving || disabled} title={quotaLabel} transcriptionError={dictation.error} onRetry={dictation.retry} onClearError={dictation.clear} onDiscardRecording={dictation.discard}
+          onError={words => toast.error(sayFailure(words, t))} />
       </div>
     </div>}
   </div>
+  <DictationInWork takes={dictation.inWork} className="justify-end" />
   {dictation.recordingContext && <RecordingDraftBanner
     context={dictation.recordingContext.context} contextId={dictation.recordingContext.contextId}
     onResend={(_blob, draft) => dictation.recover(draft)}

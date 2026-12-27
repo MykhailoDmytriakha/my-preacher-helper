@@ -6,6 +6,7 @@ import TextareaAutosize from "react-textarea-autosize";
 import { toast } from "sonner";
 
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
+import UnsavedTakePanel from '@/components/audio-recorder/UnsavedTakePanel';
 import { AudioRecorder } from "@/components/AudioRecorder";
 import PointNote from '@/components/PointNote';
 import AudioRecorderPortalBridge from "@/components/sermon/AudioRecorderPortalBridge";
@@ -21,7 +22,6 @@ import { outlineNoteSketches } from '@/utils/scratchPlacement';
 import { useTranslation } from "@locales/useTranslation";
 
 import ScratchSortingBoard from './scratch/ScratchSortingBoard';
-import UnsavedTakePanel from './scratch/UnsavedTakePanel';
 
 import type { ScratchNote, SermonOutline } from "@/models/models";
 import type { SectionKey } from '@/utils/outlineDnd';
@@ -62,7 +62,6 @@ interface ScratchPanelProps {
 }
 
 /** The recorder here only records; what follows a take is the queue's. */
-const noAction = () => undefined;
 const SCRATCH_TOAST_OPTIONS = { position: "bottom-right" as const };
 /** Enough of the note to recognise which one is about to go, without a wall of text. */
 const CONFIRM_PREVIEW_LIMIT = 100;
@@ -358,11 +357,6 @@ export default function ScratchPanel({
         RecorderComponent={AudioRecorder}
         portalTarget={capturePortal}
         onRecordingComplete={voice.enqueue}
-        isProcessing={false}
-        onRetry={noAction}
-        retryCount={0}
-        transcriptionError={null}
-        onClearError={noAction}
         hideKeyboardShortcuts
         isReadOnly={isCaptureLocked}
         isRecorderDisabled={isCaptureLocked || transcriptionBlocked}

@@ -6,6 +6,7 @@ import { ChevronDoubleLeftIcon, ChevronDoubleRightIcon, MicrophoneIcon, PencilIc
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import IncomingTakeRow from '@/components/audio-recorder/IncomingTakeRow';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useDndKitAccessibility } from '@/hooks/useDragAnnouncements';
@@ -22,10 +23,9 @@ import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { getSectionLabel } from '@lib/sections';
 import { useTranslation } from '@locales/useTranslation';
 
-import IncomingTakeRow from './IncomingTakeRow';
 import ScratchSketchCard, { noteDropId, type ScratchMoveTarget } from './ScratchSketchCard';
 
-import type { QueuedTake } from '@/hooks/useDictationQueue';
+import type { QueuedTake } from '@/hooks/useRecordingLine';
 import type { ScratchNote, SermonOutline } from '@/models/models';
 import type { OutlineNoteTarget } from '@/utils/sermonNoteText';
 

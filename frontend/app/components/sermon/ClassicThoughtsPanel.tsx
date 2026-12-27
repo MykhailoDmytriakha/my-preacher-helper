@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Rows3 } from "lucide-react";
 import React, { useMemo } from "react";
 
+import IncomingTakeRow from "@/components/audio-recorder/IncomingTakeRow";
 import BrainstormModule from "@/components/sermon/BrainstormModule";
 import SourceNoteSection from "@/components/sermon/SourceNoteSection";
 import ThoughtFilterControls from "@/components/sermon/ThoughtFilterControls";
@@ -16,6 +17,7 @@ import { useTranslation } from "@locales/useTranslation";
 import { getContrastColor } from "@utils/color";
 import { normalizeStructureTag } from "@utils/tagUtils";
 
+import type { QueuedTake } from '@/hooks/useRecordingLine';
 import type { BrainstormSuggestion, ScratchNote, Sermon, SermonOutline, Thought, ThoughtsBySection } from "@/models/models";
 import type { SortOrder, StructureFilter, ViewFilter } from "@hooks/useThoughtFiltering";
 import type { Dispatch, Ref, RefObject, SetStateAction } from "react";
@@ -23,6 +25,8 @@ import type { Dispatch, Ref, RefObject, SetStateAction } from "react";
 interface ClassicThoughtsPanelProps {
   withBrainstorm?: boolean;
   portalRef?: Ref<HTMLDivElement>;
+  /** Recordings on their way to becoming thoughts, newest first: right under the microphone they came from. */
+  incomingTakes?: readonly Pick<QueuedTake, 'id' | 'state'>[];
   isClassicMode: boolean;
   activeCount: number;
   totalThoughts: number;
@@ -154,6 +158,7 @@ const ActiveFilters = ({
 export default function ClassicThoughtsPanel({
   withBrainstorm = true,
   portalRef,
+  incomingTakes,
   isClassicMode,
   activeCount,
   totalThoughts,
@@ -202,6 +207,9 @@ export default function ClassicThoughtsPanel({
   return (
     <motion.div layout={false} className="space-y-4 sm:space-y-6">
       <div ref={portalRef} className="w-full empty:hidden [&>div]:h-full" />
+      {incomingTakes && incomingTakes.length > 0 && (
+        <div className="space-y-2">{incomingTakes.map(take => <IncomingTakeRow key={take.id} take={take} />)}</div>
+      )}
 
       {/* ABOVE the thoughts on purpose. Thoughts grow without bound, the note does not; put the
           growing block first and the fixed one leaves the screen exactly when there is most to

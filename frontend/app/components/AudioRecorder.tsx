@@ -31,8 +31,6 @@ export const AudioRecorder = ({
   title,
   className = "",
   onRetry,
-  retryCount = 0,
-  maxRetries = 3,
   transcriptionError,
   transcriptionLimitReached = false,
   onClearError,
@@ -99,7 +97,8 @@ export const AudioRecorder = ({
     [maxDuration, recordingTime]
   );
 
-  const isButtonDisabled = disabled || isProcessing || isInitializing || recordingState === "processing";
+  // A reason not to start (the allowance ran out meanwhile) never takes «Stop» away from a recording that is on.
+  const isButtonDisabled = (disabled && !isRecording) || isProcessing || isInitializing || recordingState === "processing";
   const { discardSource, isDiscarding } = useRecordingDiscard({
     source: storedAudioUrl, discard: onDiscardRecording, clear: discardStoredAudio, onError,
     blocked: isProcessing || disabled || recordingState !== 'idle',
@@ -174,8 +173,6 @@ export const AudioRecorder = ({
         audioUrl={storedAudioUrl}
         errorMessage={transcriptionErrorMessage}
         appliedVariant={appliedVariant}
-        retryCount={retryCount}
-        maxRetries={maxRetries}
         isProcessing={isProcessing || isDiscarding || disabled || recordingState !== "idle"}
         onRetry={retryTranscription}
         onRecordAgain={recordAgain}

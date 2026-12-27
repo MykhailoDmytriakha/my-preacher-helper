@@ -138,12 +138,6 @@ export const createAudioThought = async (
       throw Object.assign(withStatus(new Error(failureMessage), response.status), kind ? { kind } : {});
     }
 
-    // Success - clear stored audio if available
-    if (typeof window !== 'undefined') {
-      const maybeWindow = window as Window & { clearAudioRecorderStorage?: () => void };
-      maybeWindow.clearAudioRecorderStorage?.();
-    }
-
     // Return the accepted thought, including a prior result for the same recording.
     const thought = await response.json();
     console.log("transcribeAudio: Transcription succeeded. Thought:", thought);

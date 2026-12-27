@@ -12,6 +12,7 @@ import { assertServerWritable, serverEditResponse, writeOwnedDocument } from '@/
 import { Sermon, Thought } from '@/models/models';
 import { StoreUnavailableError, storeUnavailableResponse, withStore } from '@/services/storeAvailability.server';
 import { isUsageCapReachedError } from '@/services/usageLimits';
+import { placeOfRecording } from '@/utils/recordedThoughtPlace';
 import { addSermonThought } from '@/utils/sermonThoughtEdits';
 import { validateAudioDuration } from '@/utils/server/audioServerUtils';
 import { sanitizeAvailableThoughtTags, stripStructureTags } from '@/utils/thoughtTagSanitizer';
@@ -63,12 +64,24 @@ function buildManualThought(thought: Record<string, unknown>): Thought {
   return thoughtWithId;
 }
 
+/**
+ * The point or the sub-point can be carried elsewhere while the voice is recognized: the thought goes where it stands now.
+ * One this copy does not know (added on the device a moment ago, its own write still on the way) keeps the asked place.
+ */
+function followCarriedPoint(sermon: Sermon, thought: Thought, section?: StructureSectionId) {
+  if (!section || !thought.outlinePointId) return { thought, section };
+  const place = placeOfRecording({ sectionId: section, pointId: thought.outlinePointId, subPointId: thought.subPointId ?? undefined }, sermon.outline);
+  const known = place.pointId && place.section && (!thought.subPointId || place.subPointId);
+  return known ? { thought: { ...thought, outlinePointId: place.pointId }, section: place.section! as StructureSectionId } : { thought, section };
+}
+
 async function appendThoughtToSermon(uid: string, sermonId: string, thought: Thought, union: (value: Thought) => unknown,
   section?: StructureSectionId, recordingReplay = false) {
   const transform = (current: DocumentData): DocumentData => {
     const sermon = { ...current, thoughts: current.thoughts ?? [] } as unknown as Sermon;
     if (recordingReplay && sermon.thoughts.some(item => item.id === thought.id)) return current;
-    return { ...addSermonThought(sermon, thought, section) as unknown as DocumentData, updatedAt: new Date().toISOString() };
+    const placed = recordingReplay ? followCarriedPoint(sermon, thought, section) : { thought, section };
+    return { ...addSermonThought(sermon, placed.thought, placed.section) as unknown as DocumentData, updatedAt: new Date().toISOString() };
   };
   return writeOwnedDocument({
     owner: uid,

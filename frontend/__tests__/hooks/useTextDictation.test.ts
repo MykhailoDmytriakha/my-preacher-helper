@@ -30,9 +30,6 @@ it('publishes original text when polish is absent, refreshes usage after publish
   act(() => result.current.complete(blob));
   expect(result.current.isProcessing).toBe(true);
   expect(callbacks.onStart).toHaveBeenCalledTimes(1);
-  expect(result.current.maxRetries).toBe(3);
-  act(() => result.current.stopProcessing());
-  expect(result.current.isProcessing).toBe(false);
   await act(async () => { complete({ polishedText: '', originalText: '  Original speech  ' }); });
   expect(callbacks.onText).toHaveBeenCalledWith('Original speech', expect.any(String));
   expect(callbacks.onText.mock.invocationCallOrder[0]).toBeLessThan(mockRefresh.mock.invocationCallOrder[0]);
@@ -58,10 +55,8 @@ it.each([
   act(() => result.current.retry());
   await waitFor(() => expect(result.current.isProcessing).toBe(false));
   expect(transcribe).toHaveBeenLastCalledWith(blob, { endpoint: '/api/thoughts/transcribe' });
-  expect(result.current.retryCount).toBe(1);
   act(() => result.current.clear());
   expect(result.current.error).toBeNull();
-  expect(result.current.retryCount).toBe(0);
   act(() => result.current.retry());
   expect(transcribe).toHaveBeenCalledTimes(2);
 });

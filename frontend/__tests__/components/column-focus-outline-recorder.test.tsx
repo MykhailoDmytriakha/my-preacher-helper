@@ -1,4 +1,4 @@
-import { within, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { within, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' }, loading: false }) }));
@@ -38,14 +38,8 @@ jest.mock('@/components/FocusRecorderButton', () => ({
   ),
 }));
 
-jest.mock('@/services/thought.service', () => ({
-  createAudioThought: jest.fn(),
-}));
-
 import Column from '@/components/Column';
-import { createAudioThought } from '@/services/thought.service';
-
-const mockCreateAudioThought = createAudioThought as jest.MockedFunction<typeof createAudioThought>;
+import { thoughtRecordings } from '@test-utils/thoughtRecordings';
 
 describe('Focus mode: mic icon per outline point', () => {
   beforeEach(() => {
@@ -64,6 +58,7 @@ describe('Focus mode: mic icon per outline point', () => {
         title="Main"
         items={[{ id: 'i1', content: 'x', outlinePointId: 'op-1' }]}
         sermonId="s-1"
+        voice={thoughtRecordings()}
         isFocusMode={true}
         outlinePoints={outlinePoints}
         thoughtsPerSermonPoint={{}}
@@ -76,17 +71,8 @@ describe('Focus mode: mic icon per outline point', () => {
     expect(micButtons).toHaveLength(outlinePoints.length);
   });
 
-  it('renders the round recorder in each sub-point lane and records into that sub-point', async () => {
-    mockCreateAudioThought.mockResolvedValueOnce({
-      id: 'thought-1',
-      text: 'Subpoint thought',
-      tags: ['main'],
-      date: '2026-05-01T00:00:00.000Z',
-      outlinePointId: 'op-1',
-      subPointId: 'sp-1',
-    } as any);
-
-    const onAudioThoughtCreated = jest.fn();
+  it('renders the round recorder in each sub-point lane and records into that sub-point', () => {
+    const voice = thoughtRecordings();
 
     render(
       <Column
@@ -95,7 +81,7 @@ describe('Focus mode: mic icon per outline point', () => {
         items={[]}
         sermonId="s-1"
         isFocusMode={true}
-        onAudioThoughtCreated={onAudioThoughtCreated}
+        voice={voice}
         outlinePoints={[
           {
             id: 'op-1',
@@ -109,20 +95,6 @@ describe('Focus mode: mic icon per outline point', () => {
 
     fireEvent.click(within(screen.getByTestId('sub-point-drop-sp-1')).getByTestId('round-recorder-stub'));
 
-    await waitFor(() => {
-      expect(mockCreateAudioThought).toHaveBeenCalledWith(
-        expect.any(Blob),
-        's-1',
-        0,
-        3,
-        'op-1',
-        'sp-1', expect.objectContaining({ id: expect.any(String), sectionId: 'main' })
-      );
-    });
-
-    expect(onAudioThoughtCreated).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'thought-1', subPointId: 'sp-1' }),
-      'main'
-    );
+    expect(voice.enqueue).toHaveBeenCalledWith(expect.any(Blob), { sectionId: 'main', pointId: 'op-1', subPointId: 'sp-1' });
   });
 });

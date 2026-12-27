@@ -5,21 +5,13 @@ import { Pencil } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import type { FailureWords } from "@/utils/actionFailureMessage";
 import type { ReactNode } from "react";
 
 
 interface RecorderLikeProps {
   onRecordingComplete: (audioBlob: Blob) => void;
-  isProcessing?: boolean;
   disabled?: boolean;
   title?: string;
-  onRetry?: () => void;
-  retryCount?: number;
-  maxRetries?: number;
-  transcriptionError?: FailureWords | null;
-  onClearError?: () => void;
-  onDiscardRecording?: () => void | Promise<void>;
   hideKeyboardShortcuts?: boolean;
   splitLeft?: ReactNode;
   splitRight?: ReactNode;
@@ -34,14 +26,8 @@ interface RecorderLikeProps {
 interface AudioRecorderPortalBridgeProps {
   RecorderComponent: React.ComponentType<RecorderLikeProps>;
   portalTarget: HTMLDivElement | null;
+  /** The take is the host's from here on: the microphone is free at once and knows nothing of its fate. */
   onRecordingComplete: (audioBlob: Blob) => void;
-  isProcessing: boolean;
-  onRetry: () => void;
-  retryCount: number;
-  maxRetries?: number;
-  transcriptionError: FailureWords | null;
-  onClearError: () => void;
-  onDiscardRecording?: () => void | Promise<void>;
   hideKeyboardShortcuts: boolean;
   isReadOnly: boolean;
   isRecorderDisabled?: boolean;
@@ -146,13 +132,6 @@ export default function AudioRecorderPortalBridge({
   RecorderComponent,
   portalTarget,
   onRecordingComplete,
-  isProcessing,
-  onRetry,
-  retryCount,
-  maxRetries = 3,
-  transcriptionError,
-  onClearError,
-  onDiscardRecording,
   hideKeyboardShortcuts,
   isReadOnly,
   isRecorderDisabled,
@@ -194,15 +173,8 @@ export default function AudioRecorderPortalBridge({
   const recorderNode = (
     <RecorderComponent
       onRecordingComplete={onRecordingComplete}
-      isProcessing={isProcessing}
       disabled={recorderDisabled}
       title={recorderTitle}
-      onRetry={onRetry}
-      retryCount={retryCount}
-      maxRetries={maxRetries}
-      transcriptionError={transcriptionError}
-      onClearError={onClearError}
-      onDiscardRecording={onDiscardRecording}
       hideKeyboardShortcuts={hideKeyboardShortcuts}
       splitLeft={manualButtonPlacement === "left" ? splitLeft : undefined}
       splitRight={manualButtonPlacement === "right" ? splitLeft : undefined}

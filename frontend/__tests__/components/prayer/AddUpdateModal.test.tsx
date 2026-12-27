@@ -260,8 +260,7 @@ describe('AddUpdateModal', () => {
     const onClose = jest.fn();
     render(<AddUpdateModal onClose={onClose} onSubmit={jest.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Record voice' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Record voice' })).toBeEnabled());
-    await act(async () => { await Promise.resolve(); });
+    await waitFor(() => expect(screen.queryByTestId('dictation-in-work')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).not.toHaveBeenCalled();
     const question = await screen.findByRole('dialog', { name: 'common.discardChanges.title' });

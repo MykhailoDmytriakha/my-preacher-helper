@@ -216,7 +216,7 @@ describe('Thought Service', () => {
       );
     });
 
-    it('should clear stored audio on success', async () => {
+    it('reads the accepted thought from the answer', async () => {
       // Kept apart: apiClient wraps a response's body reads (a body cut off mid-answer counts as
       // not arrived), so the property on the response is no longer this mock.
       const readJson = jest.fn().mockResolvedValue(mockThought);
@@ -226,15 +226,8 @@ describe('Thought Service', () => {
       };
       mockFetch.mockResolvedValue(mockResponse);
 
-      // Mock window.clearAudioRecorderStorage
-      const mockClearStorage = jest.fn();
-      (global as any).window = {
-        clearAudioRecorderStorage: mockClearStorage,
-      };
-
       await createAudioThought(mockBlob, mockSermonId);
 
-      // For now, just test that the function completes successfully
       expect(readJson).toHaveBeenCalled();
     });
   });

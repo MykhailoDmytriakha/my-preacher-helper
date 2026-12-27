@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import "@locales/i18n";
 
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
+import UnsavedTakePanel from '@/components/audio-recorder/UnsavedTakePanel';
 import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
 import { EnginePreachDateChips } from '@/components/calendar/EnginePreachDateChips';
 import AudioRecorderPortalBridge from '@/components/sermon/AudioRecorderPortalBridge';
@@ -44,20 +45,16 @@ import { useSeries } from "@/hooks/useSeries";
 import { sermonIsMissing } from "@/hooks/useSermonRead";
 import { useShellPathname } from '@/hooks/useShellPathname';
 import { useTags } from "@/hooks/useTags";
+import { useThoughtRecordings } from '@/hooks/useThoughtRecordings';
 import { useWayInOnce } from "@/hooks/useWayInOnce";
 import { useAuth } from "@/providers/AuthProvider";
-import { logFailureOnce, type FailureWords } from '@/utils/actionFailureMessage';
-import { ranOutOfTime } from "@/utils/aiTimeFailure";
-import { newClientId } from "@/utils/clientId";
+import { sayFailure } from '@/utils/actionFailureMessage';
 import { sermonLanguage } from "@/utils/documentLanguage";
-import { claimRecordingDraftWork, deleteRecordingDraft, saveRecordingDraft } from '@/utils/recordingDraftStore';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
-import { transcriptionFailureWords } from '@/utils/transcriptionRetryClient';
 import { getSermonModeUrl } from '@/utils/urlUtils';
 import { useThoughtFiltering } from '@hooks/useThoughtFiltering';
 import { STRUCTURE_TAGS } from '@lib/constants';
 import { useTranslation } from "@locales/useTranslation";
-import { createAudioThought } from "@services/thought.service";
 import { UI_COLORS } from "@utils/themeColors";
 import {
   canonicalizeStructure,
@@ -289,10 +286,7 @@ function SermonPageContent({ id }: { id: string }) {
     [allTags]
   );
 
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [retryCount, setRetryCount] = useState(0);
   // Kept as words: the recorder says them in the language on screen.
-  const [transcriptionError, setTranscriptionError] = useState<FailureWords | null>(null);
   const [editingModalData, setEditingModalData] = useState<EditingModalData | null>(null);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [manuallyExpanded, setManuallyExpanded] = useState<Set<PrepStepId>>(new Set());
@@ -379,84 +373,21 @@ function SermonPageContent({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prepStepParam, activeStepId]);
 
-  /**
-   * The server stores a transcribed thought itself, so a result paid for survives the person
-   * leaving mid-transcription. On an engine document it lands with its place in the structure
-   * in the same command (api/thoughts/route.ts); the open page only reads the document again.
-   */
-  const placeAudioThought = async () => {
-    await core.retry().catch(() => undefined);
-  };
-
-  /** A completed take is parked before provider work and stays tied to its original account and sermon. */
-  type HeldSermonRecording = { blob: Blob; sermonId: string; ownerId: string; draftId: string };
-  const recordingOwner = useMemo(() => ({ ownerId: user?.uid, sermonId: sermon?.id, held: null as HeldSermonRecording | null }), [user?.uid, sermon?.id]);
-  const currentRecordingOwner = useRef(recordingOwner); currentRecordingOwner.current = recordingOwner;
-  const recordingPageMounted = useRef(false);
-  useEffect(() => { recordingPageMounted.current = true; return () => { recordingPageMounted.current = false; }; }, []);
-  useEffect(() => { setIsProcessing(false); setTranscriptionError(null); setRetryCount(0); }, [recordingOwner]);
-  const recordingIsCurrent = () => recordingPageMounted.current && currentRecordingOwner.current === recordingOwner;
-  const releaseRecording = async (held: HeldSermonRecording) => {
-    await deleteRecordingDraft(held.draftId, held.ownerId);
-    if (recordingOwner.held === held) recordingOwner.held = null;
-  };
-  const transcribeHeld = async (held: HeldSermonRecording, attempt: number): Promise<boolean> => {
-    // In work until this attempt ends: the «unfinished recording» card does not offer it meanwhile.
-    const releaseWork = await claimRecordingDraftWork(held.draftId);
-    if (!releaseWork) return false;
-    recordingOwner.held = held;
-    let preserving = true;
-    try {
-      await saveRecordingDraft({ id: held.draftId, ownerId: held.ownerId, blob: held.blob,
-        mimeType: held.blob.type || 'audio/webm', context: 'sermon', contextId: held.sermonId });
-      preserving = false;
-      if (!recordingIsCurrent()) return false;
-      await createAudioThought(held.blob, held.sermonId, attempt, 3, undefined, undefined, { id: held.draftId });
-      await releaseRecording(held).catch(() => undefined);
-      if (recordingIsCurrent()) {
-        await placeAudioThought();
-        toast.success(t('manualThought.addedSuccess'));
-      }
-      return true;
-    } catch (error) {
-      logFailureOnce(error, 'transcribeHeld: Recording error:');
-      if (recordingIsCurrent()) setTranscriptionError(preserving ? { key: 'audio.draft.saveFailed' }
-        : ranOutOfTime(error) ? { key: 'errors.aiOutOfTimeAudio' } : transcriptionFailureWords(error, 'errors.audioProcessing'));
-      return false;
-    } finally {
-      await releaseWork();
-    }
-  };
-  const handleNewRecording = async (audioBlob: Blob) => {
-    if (!sermon || !user?.uid) return;
-    const held = { blob: audioBlob, sermonId: sermon.id, ownerId: user.uid, draftId: newClientId() };
-    setIsProcessing(true); setTranscriptionError(null); setRetryCount(0);
-    try { await transcribeHeld(held, 0); }
-    finally { if (recordingIsCurrent()) setIsProcessing(false); }
-  };
-  const handleRetryTranscription = async () => {
-    const held = recordingOwner.held;
-    if (!held || isProcessing) return;
-    setIsProcessing(true);
-    const attempt = retryCount + 1; setRetryCount(attempt); setTranscriptionError(null);
-    try { if (await transcribeHeld(held, attempt)) { if (recordingIsCurrent()) setRetryCount(0); } }
-    finally { if (recordingIsCurrent()) setIsProcessing(false); }
-  };
-  const handleClearError = () => { setTranscriptionError(null); setRetryCount(0); };
-  const handleDiscardRecording = async () => { if (recordingOwner.held) await releaseRecording(recordingOwner.held); };
-  const resendParkedRecording = async (_audioBlob: Blob, draft: import('@/utils/recordingDraftStore').RecordingDraft): Promise<boolean> => {
-    if (!sermon || draft.ownerId !== user?.uid || draft.context !== 'sermon' || draft.contextId !== sermon.id) return false;
-    const held = { blob: draft.blob, sermonId: sermon.id, ownerId: draft.ownerId!, draftId: draft.id };
-    setIsProcessing(true); setTranscriptionError(null);
-    try { return await transcribeHeld(held, 0); }
-    finally { if (recordingIsCurrent()) setIsProcessing(false); }
-  };
+  // The server stores a dictated thought itself, with its place in the structure; the open page only reads the document again.
+  const readThoughtsAgain = () => core.retry().catch(() => undefined);
+  const voice = useThoughtRecordings({
+    sermonId: sermon?.id, outline: sermon?.outline, paused: isReadOnly,
+    onThought: readThoughtsAgain,
+    onElsewhere: () => { void readThoughtsAgain(); },
+    onFailed: words => toast.error(sayFailure(words, t)),
+  });
 
   // Reusable renderers moved after all hooks
-  const renderClassicContent = (options?: { withBrainstorm?: boolean, portalRef?: React.Ref<HTMLDivElement> }) => (
+  const renderClassicContent = (mode: 'classic' | 'prep', options?: { withBrainstorm?: boolean, portalRef?: React.Ref<HTMLDivElement> }) => (
     <ClassicThoughtsPanel
       withBrainstorm={options?.withBrainstorm}
       portalRef={options?.portalRef}
+      incomingTakes={uiMode === mode ? voice.takes : undefined}
       isClassicMode={uiMode === 'classic'}
       activeCount={activeCount}
       totalThoughts={sermon?.thoughts?.length ?? 0}
@@ -738,24 +669,20 @@ function SermonPageContent({ id }: { id: string }) {
           context="sermon"
           contextId={sermon.id}
           sourceOwnerId={sermon.userId}
-          onResend={resendParkedRecording}
-          isProcessing={isProcessing}
+          filterDraft={voice.isUnfinished}
+          onResend={(_blob, draft) => voice.requeue(draft)}
+          resendDisabled={voice.transcriptionBlocked || isReadOnly}
           className="mb-2"
         />
       )}
+      {uiMode !== 'raw' && voice.unsaved.map(take => <UnsavedTakePanel key={take.id} blob={take.blob}
+        onRetry={() => voice.saveAgain(take.id)} onDiscard={() => { void voice.discardUnsaved(take.id); }} />)}
       {uiMode !== 'raw' && (
         <AudioRecorderPortalBridge
-          key={JSON.stringify([user?.uid, sermon?.id])}
+          key={voice.recordingKey}
           RecorderComponent={AudioRecorder}
           portalTarget={uiMode === 'prep' ? prepPortal : classicPortal}
-          onRecordingComplete={handleNewRecording}
-          isProcessing={isProcessing}
-          onRetry={handleRetryTranscription}
-          retryCount={retryCount}
-          maxRetries={3}
-          transcriptionError={transcriptionError}
-          onClearError={handleClearError}
-          onDiscardRecording={handleDiscardRecording}
+          onRecordingComplete={blob => voice.enqueue(blob)}
           hideKeyboardShortcuts={uiMode === 'prep'}
           isReadOnly={isReadOnly}
           isRecorderDisabled={dictationBlocked}
@@ -784,7 +711,7 @@ function SermonPageContent({ id }: { id: string }) {
                 {renderPrepContent()}
               </div>
               <div className="order-1 lg:order-2 space-y-6">
-                {renderClassicContent({ withBrainstorm: false, portalRef: setPrepPortal })}
+                {renderClassicContent('prep', { withBrainstorm: false, portalRef: setPrepPortal })}
               </div>
             </div>
           </div>
@@ -792,7 +719,7 @@ function SermonPageContent({ id }: { id: string }) {
           <div className={paneClass('classic')} aria-hidden={uiMode !== 'classic' || undefined} inert={uiMode !== 'classic'}>
             <div className={`grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-8`}>
               <div className="order-2 lg:order-1 lg:col-span-2">
-                {renderClassicContent({ portalRef: setClassicPortal })}
+                {renderClassicContent('classic', { portalRef: setClassicPortal })}
               </div>
               <div className="order-1 lg:order-2 space-y-6">
                 <div className="hidden lg:block">

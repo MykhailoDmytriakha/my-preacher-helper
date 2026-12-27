@@ -52,7 +52,7 @@ jest.mock('@components/ui/RichMarkdownEditor', () => ({
 }));
 
 jest.mock('@components/FocusRecorderButton', () => ({
-  FocusRecorderButton: ({ onError, onRecordingComplete, disabled, isProcessing, onRecordingStateChange }: any) => (
+  FocusRecorderButton: ({ onError, onRecordingComplete, disabled, onRecordingStateChange }: any) => (
     <div>
       <button type="button" onClick={() => onRecordingStateChange?.(true)}>Begin capture</button>
       <button type="button" onClick={() => onRecordingStateChange?.(false)}>Finish capture</button>
@@ -67,7 +67,6 @@ jest.mock('@components/FocusRecorderButton', () => ({
       >
         Recorder Error
       </button>
-      <span data-testid="focus-recorder-processing">{String(isProcessing)}</span>
     </div>
   ),
 }));
@@ -495,7 +494,7 @@ describe('EditThoughtModal Component', () => {
     fireEvent.click(screen.getByTestId('focus-recorder-error'));
 
     expect(toast.error).toHaveBeenCalledWith('errors.microphoneUnavailable');
-    expect(screen.getByTestId('focus-recorder-processing')).toHaveTextContent('false');
+    expect(screen.queryByTestId('dictation-in-work')).not.toBeInTheDocument();
   });
 
   describe('deleteGuard dismissal behavior', () => {
@@ -560,7 +559,7 @@ describe('EditThoughtModal Component', () => {
       const editor = screen.getByTestId('mock-rich-editor');
       fireEvent.change(editor, { target: { value: 'Words before transcription' } });
       fireEvent.click(screen.getByTestId('focus-recorder-record'));
-      await waitFor(() => expect(screen.getByTestId('focus-recorder-processing')).toHaveTextContent('true'));
+      await waitFor(() => expect(screen.getByTestId('dictation-in-work')).toBeInTheDocument());
 
       exit(screen.getByRole('dialog', { name: 'Edit Thought' }));
       expect(onClose).not.toHaveBeenCalled();
@@ -579,7 +578,7 @@ describe('EditThoughtModal Component', () => {
       const editor = screen.getByTestId('mock-rich-editor');
       fireEvent.change(editor, { target: { value: 'Words before transcription' } });
       fireEvent.click(screen.getByTestId('focus-recorder-record'));
-      await waitFor(() => expect(screen.getByTestId('focus-recorder-processing')).toHaveTextContent('true'));
+      await waitFor(() => expect(screen.getByTestId('dictation-in-work')).toBeInTheDocument());
 
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(onSave).not.toHaveBeenCalled();
@@ -614,7 +613,7 @@ describe('EditThoughtModal Component', () => {
     const onClose = jest.fn();
     render(<EditThoughtModal {...mockProps} onClose={onClose} />);
     fireEvent.click(screen.getByTestId('focus-recorder-record'));
-    await waitFor(() => expect(screen.getByTestId('focus-recorder-processing')).toHaveTextContent('false'));
+    await waitFor(() => expect(screen.queryByTestId('dictation-in-work')).not.toBeInTheDocument());
     await waitFor(() => expect(mockTranscribeAudioWithRetry).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).not.toHaveBeenCalled();

@@ -3,6 +3,7 @@
 
 import { PlusIcon, PencilIcon, CheckIcon, XMarkIcon, TrashIcon, Bars3Icon, ArrowUturnLeftIcon, ArrowsUpDownIcon, SparklesIcon, ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from 'sonner';
 
 import "@locales/i18n";
 
@@ -10,16 +11,18 @@ import {
   OUTLINE_ACCEPTS, OUTLINE_KINDS, OUTLINE_RIGHT_BAND, POINT_KIND, isOutlineKind, pointListId, subPointListId,
 } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
 import { THOUGHT_KIND, thoughtLaneId, useThoughtLane } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
+import IncomingTakeRow from '@/components/audio-recorder/IncomingTakeRow';
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
+import UnsavedTakePanel from '@/components/audio-recorder/UnsavedTakePanel';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { MicrophoneIcon, SwitchViewIcon } from "@/components/Icons";
 import hoverActions from "@/components/ui/HoverActions.module.css";
 import { useAiUsage } from "@/hooks/useAiUsage";
 import { usePanelPosition } from '@/hooks/usePanelPosition';
-import { useRecordingOwner } from '@/hooks/useRecordingOwner';
-import { getSectionLabel } from "@/lib/sections";
+import { outlineRecordingContextId } from '@/hooks/useThoughtRecordings';
 import { Item, SermonPoint } from "@/models/models";
 import { MoverGap, MoverGripItem, moverContainerProps, useMoverCarried, useMoverGap, useMoverList } from "@/mover/react";
+import { sayFailure, type FailureWords } from "@/utils/actionFailureMessage";
 import { debugLog } from "@/utils/debugMode";
 import { WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
 import { outlineOrEmpty } from '@/utils/scratchPlacement';
@@ -29,7 +32,6 @@ import { UI_COLORS } from "@/utils/themeColors";
 import { useTranslation } from "@locales/useTranslation";
 
 import { AudioRecorder } from "./AudioRecorder";
-import { recordAudioThought, outlineRecordingContextId } from "./column/audio";
 import { buildColumnItemIndex } from "./column/columnItemModel";
 import {
   DEFAULT_ALL_POINTS_BLOCKED_TEXT,
@@ -62,7 +64,6 @@ import SortableItem from "./SortableItem";
 
 import type { ColumnProps, ThoughtItemRenderer } from "./column/types";
 import type { SermonOutline } from '@/models/models';
-import type { FailureWords } from "@/utils/actionFailureMessage";
 import type { SectionKey } from "@/utils/outlineDnd";
 import type { BoardSection } from "@/utils/thoughtPlace";
 
@@ -108,7 +109,7 @@ export default function Column({
   onKeepAll,
   onRevertAll,
   onMoveToAmbiguous,
-  onAudioThoughtCreated,
+  voice,
   onTogglePointLock,
   onToggleThoughtLock,
   onToggleReviewed,
@@ -128,7 +129,6 @@ export default function Column({
   handOutline,
 }: ColumnComponentProps) {
   const { t } = useTranslation();
-  const recordingOwner = useRecordingOwner(JSON.stringify([sermonId, id]));
   const { aiBlocked, blocked, blockedLabelKey, refresh: refreshAiUsage } = useAiUsage();
   // Dictation spends transcription AND ai (`/api/thoughts` admits both), so asking only about
   // transcription left the microphone bright on an account whose AI allowance was spent.
@@ -202,42 +202,23 @@ export default function Column({
   const allPointsBlocked = localSermonPoints.length > 0 && localSermonPoints.every(point => isPointLocked(point.id));
 
   // --- State for Audio Recording ---
-  const [isRecordingAudio, setIsRecordingAudio] = useState<boolean>(false);
   const [showAudioPopover, setShowAudioPopover] = useState<boolean>(false);
-  // Kept as words: the recorder says them in the language on screen.
-  const [sectionAudioError, setSectionAudioError] = useState<FailureWords | null>(null);
-  const [normalAudioError, setNormalAudioError] = useState<FailureWords | null>(null);
-  const [pointAudioErrors, setPointAudioErrors] = useState<Record<string, FailureWords>>({});
-  // One flag for the whole column: the monthly allowance is an account-wide fact, not a
-  // property of the recording that happened to meet it.
-  const [audioLimitReached, setAudioLimitReached] = useState(false);
   const normalModePopoverRef = useRef<HTMLDivElement | null>(null);
   const normalAudioPanelRef = useRef<HTMLDivElement | null>(null);
   usePanelPosition(normalAudioPanelRef, showAudioPopover);
-  const normalAudioErrorRef = useRef<FailureWords | null>(null);
-
-  const setNormalAudioErrorSafely = useCallback((error: FailureWords | null) => {
-    normalAudioErrorRef.current = error;
-    setNormalAudioError(error);
-  }, []);
-
-  const setPointAudioError = useCallback((pointId: string, error: FailureWords | null) => {
-    setPointAudioErrors((previous) => {
-      if (!error) {
-        const next = { ...previous };
-        delete next[pointId];
-        return next;
-      }
-
-      return { ...previous, [pointId]: error };
-    });
-  }, []);
+  // A take is on the device from here on; the recorder is told nothing of its way to a thought.
+  const recordIntoSection = (audioBlob: Blob) => voice?.enqueue(audioBlob, { sectionId: id });
+  const sayRecorderFailure = (words: FailureWords) => toast.error(sayFailure(words, t));
+  // A point's takes stand in its block, wherever it was carried since; the section shows the rest of its own.
+  const takesOfPoint = (pointId: string) => voice?.takes.filter(take => take.thoughtPlace.pointId === pointId) ?? [];
+  const sectionTakes = voice?.takes.filter(take => !take.thoughtPlace.pointId && take.place.context === 'outline'
+    && (take.thoughtPlace.section ?? take.place.destination?.sectionId) === id) ?? [];
 
   // Close normal-mode recorder popover on outside click
   useEffect(() => {
     if (!showAudioPopover) return;
     const handleOutside = (e: MouseEvent | TouchEvent) => {
-      if (normalAudioErrorRef.current || normalAudioPanelRef.current?.querySelector('[data-active-recorder]')) return;
+      if (normalAudioPanelRef.current?.querySelector('[data-active-recorder]')) return;
       if (!normalModePopoverRef.current) return;
       const target = e.target as Node | null;
       if (target && !normalModePopoverRef.current.contains(target)) {
@@ -352,15 +333,13 @@ export default function Column({
       headerColor={headerColor}
       t={t}
       sermonId={sermonId}
-      onAudioThoughtCreated={onAudioThoughtCreated}
+      voice={voice}
+      incomingTakes={takesOfPoint(point.id)}
       isFocusMode={isFocusMode}
       aiBlocked={aiBlocked}
       transcriptionBlocked={transcriptionBlocked}
       transcriptionUnavailableLabel={transcriptionUnavailableLabel}
       onAddThought={onAddThought}
-      audioError={pointAudioErrors[point.id] ?? null}
-      setAudioError={(error) => setPointAudioError(point.id, error)}
-      onClearAudioError={() => setPointAudioError(point.id, null)}
       onAiSortPoint={onAiSortPoint}
       isSorting={isLoading}
       isSortReviewPending={isDiffModeActive}
@@ -451,44 +430,16 @@ export default function Column({
       )}
 
       {/* Audio Recorder for Focus Mode */}
-      {isFocusMode && sermonId && (
+      {isFocusMode && voice && (
         <div className="mt-3">
           <AudioRecorder
-            key={recordingOwner.key}
-            onDiscardRecording={() => recordingOwner.discard('section')}
+            key={voice.recordingKey}
             variant="mini"
             hideKeyboardShortcuts={true}
             disabled={allPointsBlocked || transcriptionBlocked}
             title={transcriptionBlocked ? transcriptionUnavailableLabel : undefined}
-            transcriptionError={sectionAudioError}
-            transcriptionLimitReached={audioLimitReached}
-            onClearError={() => setSectionAudioError(null)}
-            onRecordingComplete={(audioBlob) => {
-              if (transcriptionBlocked) return;
-              const sectionLabel = isPointAudioSection(id) ? getSectionLabel(t, id) : undefined;
-              void recordAudioThought({
-                audioBlob,
-                sectionId: id,
-                sermonId,
-                ownerId: recordingOwner.ownerId,
-                isCurrent: recordingOwner.isCurrent,
-                onDraftCaptured: draftId => recordingOwner.remember('section', draftId),
-                setIsRecordingAudio,
-                setAudioError: setSectionAudioError,
-                setLimitReached: setAudioLimitReached,
-                onAudioThoughtCreated,
-                t,
-                successMessage: sectionLabel
-                  ? t('manualThought.addedToSection', { section: sectionLabel })
-                  : undefined,
-                errorContext: "Error recording audio thought:",
-              });
-            }}
-            isProcessing={isRecordingAudio}
-            onError={(error) => {
-              setSectionAudioError(error);
-              setIsRecordingAudio(false);
-            }}
+            onRecordingComplete={recordIntoSection}
+            onError={sayRecorderFailure}
           />
         </div>
       )}
@@ -724,24 +675,21 @@ export default function Column({
     </div>
   );
 
-  const renderRecordingRecovery = () => sermonId ? (
-    <RecordingDraftBanner context="outline" contextId={outlineRecordingContextId(sermonId, id)}
-      isProcessing={isRecordingAudio} resendDisabled={transcriptionBlocked || allPointsBlocked}
-      onResend={async (blob, source) => {
-        const destination = source.destination;
-        if (!destination || destination.sectionId !== id) throw new Error('The original recording section is not available');
-        if (destination.pointId) {
-          const point = localSermonPoints.find(item => item.id === destination.pointId);
-          if (!point || isPointLocked(point.id) || (destination.subPointId && !point.subPoints?.some(item => item.id === destination.subPointId))) {
-            throw new Error('The original recording point is not available');
-          }
-        }
-        return Boolean(await recordAudioThought({ audioBlob: blob, source, sermonId, sectionId: id,
-          ownerId: recordingOwner.ownerId, isCurrent: recordingOwner.isCurrent,
-          pointId: destination.pointId, subPointId: destination.subPointId,
-          setIsRecordingAudio, setAudioError: setSectionAudioError, setLimitReached: setAudioLimitReached,
-          onAudioThoughtCreated, t, errorContext: 'Restoring structure recording:' }));
-      }} />
+  const renderRecordings = () => voice && sermonId ? (
+    <>
+      {sectionTakes.length > 0 && (
+        <div className="mb-3 space-y-2">{sectionTakes.map(take => <IncomingTakeRow key={take.id} take={take} />)}</div>
+      )}
+      {voice.unsaved.filter(take => take.place.destination?.sectionId === id).map(take => <UnsavedTakePanel key={take.id} blob={take.blob}
+        onRetry={() => voice.saveAgain(take.id)} onDiscard={() => { void voice.discardUnsaved(take.id); }} />)}
+      <RecordingDraftBanner context="outline" contextId={outlineRecordingContextId(sermonId, id)} filterDraft={voice.isUnfinished}
+        resendDisabled={transcriptionBlocked || allPointsBlocked}
+        onResend={async (_blob, source) => {
+          const pointId = source.destination?.pointId;
+          if (pointId && isPointLocked(pointId)) throw new Error('The point of this recording is locked');
+          return voice.requeue(source);
+        }} />
+    </>
   ) : null;
 
   const renderFocusContent = () => (
@@ -750,7 +698,7 @@ export default function Column({
         className={`flex-grow w-full min-w-0 md:min-w-[500px] lg:min-w-[700px] xl:min-w-[900px] min-h-[600px] overflow-y-auto px-1 sm:px-6 pb-6 pt-20 md:p-6 ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-lg border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${sectionLaneHeld ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""} relative`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
-        {renderRecordingRecovery()}
+        {renderRecordings()}
         {/* Sidebar toggle button for small screens */}
         <button
           onClick={() => setIsSidebarVisible(!isSidebarVisible)}
@@ -840,7 +788,7 @@ export default function Column({
         </h2>
         <div className="flex shrink-0 items-center gap-2">
           {/* Mic button (normal mode) */}
-	          {sermonId && onAudioThoughtCreated && isPointAudioSection(id) && (
+	          {voice && isPointAudioSection(id) && (
 	            <div className="relative" ref={normalModePopoverRef}>
               <button
                 onClick={() => {
@@ -858,40 +806,18 @@ export default function Column({
               {showAudioPopover && (
                 <div ref={normalAudioPanelRef} className="absolute right-0 mt-2 z-50 w-[320px]">
                   <div className="w-full p-3 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700">
-	                    <AudioRecorder
-	                      key={recordingOwner.key}
-	                      onDiscardRecording={() => recordingOwner.discard('section')}
-	                      variant="mini"
-	                      hideKeyboardShortcuts={true}
-	                      autoStart={true}
-                        disabled={allPointsBlocked || transcriptionBlocked}
-                        title={transcriptionBlocked ? transcriptionUnavailableLabel : undefined}
-                        transcriptionError={normalAudioError}
-                        transcriptionLimitReached={audioLimitReached}
-                        onClearError={() => setNormalAudioErrorSafely(null)}
-	                      onRecordingComplete={(audioBlob) => {
-                          if (transcriptionBlocked) return;
-	                        void recordAudioThought({
-	                          audioBlob,
-	                          sectionId: id,
-	                          sermonId,
-                ownerId: recordingOwner.ownerId,
-                isCurrent: recordingOwner.isCurrent,
-                onDraftCaptured: draftId => recordingOwner.remember('section', draftId),
-	                          setIsRecordingAudio,
-	                          setAudioError: setNormalAudioErrorSafely,
-	                          setLimitReached: setAudioLimitReached,
-	                          onAudioThoughtCreated,
-	                          t,
-	                          onSuccess: () => setShowAudioPopover(false),
-	                          errorContext: 'Error recording audio thought (normal mode):',
-	                        });
-	                      }}
-	                      isProcessing={isRecordingAudio}
-                      onError={(error) => {
-                        setNormalAudioErrorSafely(error);
-                        setIsRecordingAudio(false);
+                    <AudioRecorder
+                      key={voice.recordingKey}
+                      variant="mini"
+                      hideKeyboardShortcuts={true}
+                      autoStart={true}
+                      disabled={allPointsBlocked || transcriptionBlocked}
+                      title={transcriptionBlocked ? transcriptionUnavailableLabel : undefined}
+                      onRecordingComplete={(audioBlob) => {
+                        recordIntoSection(audioBlob);
+                        setShowAudioPopover(false); // The next press on the microphone starts the next recording.
                       }}
+                      onError={sayRecorderFailure}
                     />
                   </div>
                 </div>
@@ -1052,7 +978,7 @@ export default function Column({
         className={`min-h-[300px] ${structureBodyPaddingClass} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-b-md border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${sectionLaneHeld ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""}`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
-        {renderRecordingRecovery()}
+        {renderRecordings()}
         {looseSketches}
         {/* Show outline points with grouped thoughts */}
         {localSermonPoints && localSermonPoints.length > 0 ? (

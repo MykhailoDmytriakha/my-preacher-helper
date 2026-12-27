@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { thoughtRecordings } from '@test-utils/thoughtRecordings';
 import React from 'react';
 import Column from '../../app/components/Column';
 import '@testing-library/jest-dom';
@@ -118,7 +119,7 @@ describe('Column Disabling Logic', () => {
                 items={unlockedPointItems as any}
                 outlinePoints={[mockUnreviewedPoint]}
                 isFocusMode={true}
-                onAudioThoughtCreated={jest.fn()}
+                voice={thoughtRecordings()}
                 sermonId={mockSermonId}
             />
         );
@@ -141,7 +142,7 @@ describe('Column Disabling Logic', () => {
                 items={unlockedPointItems as any}
                 outlinePoints={[mockUnreviewedPoint]}
                 isFocusMode={true}
-                onAudioThoughtCreated={jest.fn()}
+                voice={thoughtRecordings()}
                 sermonId={mockSermonId}
             />
         );
@@ -161,7 +162,7 @@ describe('Column Disabling Logic', () => {
                 items={unlockedPointItems as any}
                 outlinePoints={[mockUnreviewedPoint]}
                 isFocusMode={true}
-                onAudioThoughtCreated={jest.fn()}
+                voice={thoughtRecordings()}
                 sermonId={mockSermonId}
             />
         );
@@ -181,6 +182,7 @@ describe('Column Disabling Logic', () => {
                     outlinePoints={[mockPoint]}
                     isFocusMode={true}
                     onAddThought={onAddThought}
+                    voice={thoughtRecordings()}
                     sermonId={mockSermonId}
                 />
             );
@@ -204,6 +206,7 @@ describe('Column Disabling Logic', () => {
                     outlinePoints={[mockUnreviewedPoint]}
                     isFocusMode={true}
                     onAddThought={jest.fn()}
+                    voice={thoughtRecordings()}
                     sermonId={mockSermonId}
                 />
             );
@@ -224,7 +227,7 @@ describe('Column Disabling Logic', () => {
                     title="MainPart"
                     items={lockedPointItems as any}
                     outlinePoints={[mockPoint]}
-                    onAudioThoughtCreated={jest.fn()}
+                    voice={thoughtRecordings()}
                     onAddThought={jest.fn()}
                     sermonId={mockSermonId}
                 />
@@ -247,7 +250,7 @@ describe('Column Disabling Logic', () => {
                     items={lockedPointItems as any}
                     outlinePoints={[mockPoint]}
                     isFocusMode={true}
-                    onAudioThoughtCreated={jest.fn()}
+                    voice={thoughtRecordings()}
                     sermonId={mockSermonId}
                 />
             );
@@ -263,7 +266,7 @@ describe('Column Disabling Logic', () => {
                     title="MainPart"
                     items={[]}
                     outlinePoints={[]}
-                    onAudioThoughtCreated={jest.fn()}
+                    voice={thoughtRecordings()}
                     onAddThought={jest.fn()}
                     sermonId={mockSermonId}
                 />

@@ -3,6 +3,7 @@
 import React, { useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 
+import DictationInWork from '@/components/audio-recorder/DictationInWork';
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import FormDialog, { FormActions } from '@/components/ui/FormDialog';
 import { FORM_INPUT_CLASS } from '@/components/ui/FormField';
@@ -87,13 +88,13 @@ export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
         <div className="flex items-center justify-end gap-2">
           <span className="text-xs text-gray-500 dark:text-gray-400">{t('prayer.update.dictate')}</span>
           <div className="relative flex h-12 w-12 shrink-0 items-center justify-center" title={transcriptionUnavailableLabel}>
-            <FocusRecorderButton key={dictation.recordingKey} size="small" onRecordingComplete={dictation.complete} isProcessing={dictation.isProcessing} onRecordingStateChange={dictation.setIsRecording}
+            <FocusRecorderButton key={dictation.recordingKey} size="small" onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio} onRecordingStateChange={dictation.setIsRecording}
               disabled={saving || dictation.transcriptionBlocked} title={transcriptionUnavailableLabel}
-              transcriptionError={dictation.error} onRetry={dictation.retry} retryCount={dictation.retryCount}
-              maxRetries={dictation.maxRetries} onClearError={dictation.clear} onDiscardRecording={dictation.discard}
-              onError={words => { setError(words); dictation.stopProcessing(); }} />
+              transcriptionError={dictation.error} onRetry={dictation.retry} onClearError={dictation.clear} onDiscardRecording={dictation.discard}
+              onError={setError} />
           </div>
         </div>
+        <DictationInWork takes={dictation.inWork} className="justify-end" />
         {dictation.recordingContext && <RecordingDraftBanner context="prayer" contextId={dictation.recordingContext.contextId}
           onResend={(_blob, draft) => dictation.recover(draft)} excludeDraftIds={dictation.appliedDraftIds}
           isProcessing={isBusy} resendDisabled={dictation.transcriptionBlocked} />}

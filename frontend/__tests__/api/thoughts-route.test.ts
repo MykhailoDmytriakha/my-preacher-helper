@@ -316,4 +316,20 @@ describe('Thoughts API POST', () => {
     expect(saved.structure.ambiguous).toEqual([]);
   });
 
+  it.each([
+    ['follows a sub-point carried under another point while the voice was recognized',
+      { main: [{ id: 'p', text: 'P' }], conclusion: [{ id: 'q', text: 'Q', subPoints: [{ id: 's', text: 'S', position: 1 }] }] }, 'q', 'conclusion'],
+    ['keeps the asked place when this copy does not know the point yet', { main: [], conclusion: [] }, 'p', 'main'],
+  ])('%s', async (_name, sections, pointId, section) => {
+    generateThoughtStructuredMock.mockResolvedValue({ meaningSuccessfullyPreserved: true, originalText: mockTranscription, formattedText: 'Words', tags: [] });
+    mockEditOwnedDocument.mockImplementation(async (_owner: string, _resource: unknown, transform: (doc: Record<string, unknown>) => Record<string, unknown>) =>
+      transform({ userId: 'user-1', thoughts: [], outline: { introduction: [], ...sections }, structure: { introduction: [], main: [], conclusion: [], ambiguous: [] } }));
+    const data = new FormData();
+    for (const [name, value] of Object.entries({ sermonId: mockSermonId, recordingId: 'take-carried', sectionId: 'main', outlinePointId: 'p', subPointId: 's' })) data.append(name, value);
+    data.append('audio', mockAudioBlob);
+    expect((await POST(createMockRequest(data))).status).toBe(200);
+    const saved = await mockEditOwnedDocument.mock.results[0].value;
+    expect(saved.thoughts).toEqual([expect.objectContaining({ id: 'audio:take-carried', outlinePointId: pointId, subPointId: 's' })]);
+    expect(saved.structure[section]).toEqual(['audio:take-carried']);
+  });
 });

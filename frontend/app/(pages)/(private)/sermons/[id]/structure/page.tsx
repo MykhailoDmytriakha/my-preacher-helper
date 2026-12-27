@@ -28,8 +28,10 @@ import { useAiUsage } from "@/hooks/useAiUsage";
 import { useConfirm } from '@/hooks/useConfirm';
 import { useRouteId } from "@/hooks/useRouteId";
 import { useSermonStructureData, type StructureEngineSource } from "@/hooks/useSermonStructureData";
+import { useThoughtRecordings } from '@/hooks/useThoughtRecordings';
 import { Item, Sermon, SermonPoint, Thought, SermonOutline } from "@/models/models";
 import { MoverBoard, type MoverCarried, type MoverPlace } from '@/mover/react';
+import { sayFailure } from '@/utils/actionFailureMessage';
 import "@locales/i18n";
 import { newClientId } from "@/utils/clientId";
 import { sermonLanguage } from '@/utils/documentLanguage';
@@ -46,12 +48,10 @@ import { captureOutlineSketchLanding, resolveOutlineSketchLanding, scratchMoveKe
 import { outlineOrEmpty, outlineWithoutPoint, placeScratchNotesWithReminders, resolveOutlineSketchMove, type OutlineSketchGap } from '@/utils/scratchPlacement';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { normalizeVisualSectionKey } from '@/utils/sermonVisualOrder';
-import { normalizeStructureTag } from "@/utils/tagUtils";
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { getSectionLabel } from "@lib/sections";
 import { useTranslation } from '@locales/useTranslation';
 import { getSermonPlanData, planEditorRoute } from "@utils/sermonPlanAccess";
-import { insertThoughtIdInStructure, resolveSectionFromOutline } from "@utils/thoughtOrdering";
 
 import { useScratchDataDocument } from '../hooks/useScratchDataDocument';
 
@@ -71,7 +71,6 @@ import { SKETCH_KIND, carriedSketchId, sketchGapFromMover } from "./sketchMover"
 import { ThoughtLockHistory, ThoughtPlacementHistory, useThoughtPlacementComparison } from "./ThoughtLockHistory";
 import { useEngineStructureWriter, type ShownThoughtIdentity } from "./useEngineStructureWriter";
 import { boardLayoutClass, layoutToggleClass, layoutToggleDividerClass, showLayoutToggle, structureBoardEdgeClass, structurePageMarginClass } from "./utils/sectionLayout";
-import { findOutlinePoint } from "./utils/structure";
 
 
 const KINDS_REQUIRING_GAP = [...OUTLINE_KINDS, SKETCH_KIND];
@@ -204,7 +203,7 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
   }, [awaitingChoice]);
   const engine = useMemo<StructureEngineSource>(() => ({
     sermon, loading: document.loading, error: document.error, durable: document.state?.durable, isHolding: () => holdingRef.current,
-    retry: () => { void document.retry().catch(() => undefined); },
+    retry: () => document.retry().catch(() => undefined),
   }), [sermon, document]);
   // A copy for reading keeps this page and its toolbar; only the board is drawn without controls.
   // It is its own tree, standing exactly where the separate reader stood, so every switch mounts
@@ -447,106 +446,14 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     if (!holdingBoard) runNextUndo(() => !engine.sermon || sermon === engine.sermon || equalValues(sermon, engine.sermon));
   }, [holdingBoard, runNextUndo, sermon, engine.sermon]);
 
-  // Handle a newly created audio thought: append to data model and UI, and persist structure
-  const handleAudioThoughtCreated = useCallback(async (thought: Thought, sectionId: 'introduction' | 'main' | 'conclusion') => {
-    if (!sermon) return;
-
-    try {
-      const outlineSection = resolveSectionFromOutline(sermon, thought.outlinePointId ?? null);
-      const finalSection = outlineSection && outlineSection !== 'ambiguous' ? outlineSection : sectionId;
-
-      // Compute custom tags (exclude structural tag), preserving original order
-      const customTags = (thought.tags || []).filter((tag) => normalizeStructureTag(tag) === null);
-
-      // Build UI item - find outline point if available
-      const outlinePoint = findOutlinePoint(thought.outlinePointId ?? undefined, sermon);
-
-      const newItem: Item = {
-        id: thought.id,
-        content: thought.text,
-        requiredTags: [],
-        customTagNames: customTags.map((name) => ({
-          name,
-          color: allowedTags.find((t) => t.name === name)?.color || '#4c51bf',
-        })),
-        outlinePointId: thought.outlinePointId,
-        subPointId: thought.subPointId ?? null,
-        outlinePoint,
-        isLocked: Boolean(thought.isLocked),
-      };
-
-      // 1) Update containers UI (append to end of the target section)
-      setContainers((prev) => {
-        const next = { ...prev };
-        const items = prev[finalSection] || [];
-        const insertAtOutlineGroupEnd = (list: Item[], item: Item): Item[] => {
-          if (!item.outlinePointId) return [...list, item];
-          let lastIndex = -1;
-          list.forEach((existing, index) => {
-            if (existing.outlinePointId === item.outlinePointId) {
-              lastIndex = index;
-            }
-          });
-          if (lastIndex === -1) return [...list, item];
-          const nextList = [...list];
-          nextList.splice(lastIndex + 1, 0, item);
-          return nextList;
-        };
-        next[finalSection] = insertAtOutlineGroupEnd(items, newItem);
-        return next;
-      });
-
-      // 2) Persist updated structure (append id to the section)
-      const insertAtOutlineGroupEnd = (list: Item[], item: Item): Item[] => {
-        if (!item.outlinePointId) return [...list, item];
-        let lastIndex = -1;
-        list.forEach((existing, index) => {
-          if (existing.outlinePointId === item.outlinePointId) {
-            lastIndex = index;
-          }
-        });
-        if (lastIndex === -1) return [...list, item];
-        const nextList = [...list];
-        nextList.splice(lastIndex + 1, 0, item);
-        return nextList;
-      };
-      const updatedContainers = {
-        ...containersRef.current,
-        [finalSection]: insertAtOutlineGroupEnd(containersRef.current[finalSection] || [], newItem),
-      } as Record<string, Item[]>;
-
-      containersRef.current = updatedContainers;
-
-      const thoughtsById = new Map(
-        [...(sermon.thoughts || []), thought].map((t) => [t.id, t])
-      );
-      const newStructure = insertThoughtIdInStructure({
-        structure: {
-          introduction: (updatedContainers.introduction || []).map((it) => it.id),
-          main: (updatedContainers.main || []).map((it) => it.id),
-          conclusion: (updatedContainers.conclusion || []).map((it) => it.id),
-          ambiguous: (updatedContainers.ambiguous || []).map((it) => it.id),
-        },
-        section: finalSection,
-        thoughtId: thought.id,
-        outlinePointId: thought.outlinePointId,
-        thoughtsById,
-        thoughts: [...(sermon.thoughts || []), thought],
-        outline: sermon.outline,
-      });
-
-      // 3) Update sermon state (thoughts + structure)
-      setSermon((prev) => prev ? { ...prev, thoughts: [...prev.thoughts, thought], structure: newStructure, thoughtsBySection: newStructure } : prev);
-
-      // Third argument: the arrangement as this screen holds it stored, so a move
-      // made on another device is not reverted by this save.
-      await structureWriter.updateStructure(sermon.id, newStructure, sermon.structure, { thoughtIds: [thought.id] });
-      handlePlacementCaptured(thought.id, containersRef.current);
-    } catch (e) {
-      console.error('Error handling audio thought creation:', e);
-      toast.error(t(TRANSLATION_KEYS.ERRORS.SAVING_ERROR));
-    }
-  }, [allowedTags, structureWriter, handlePlacementCaptured, containersRef, sermon, t, setContainers, setSermon]);
+  // One line for the whole board: a take goes on when its section is hidden, or the person is already in another one.
+  const voice = useThoughtRecordings({
+    sermonId, outline: sermon?.outline, paused: readOnly || awaitingChoice || !sermon,
+    // The server stores the thought in its place; the board follows the document, waiting while a card or a microphone holds it.
+    onThought: engine.retry,
+    onElsewhere: () => { void engine.retry(); },
+    onFailed: words => toast.error(sayFailure(words, t)),
+  });
 
   const getExportContentForFocusedColumn = async (format: 'plain' | 'markdown', options?: { includeTags?: boolean; type?: 'thoughts' | 'plan' }) => {
     if (!focusedColumn || !sermon) {
@@ -1135,7 +1042,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 getExportContent={getExportContentForFocusedColumn}
                 sermonId={sermonId || undefined}
                 onAddThought={handleAddThoughtToSection}
-                onAudioThoughtCreated={handleAudioThoughtCreated}
+                voice={voice}
                 onOutlineUpdate={handleOutlineUpdate}
                 thoughtsPerSermonPoint={thoughtsPerSermonPoint}
                 isDiffModeActive={isDiffModeActive}
@@ -1184,7 +1091,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 getExportContent={getExportContentForFocusedColumn}
                 sermonId={sermonId || undefined}
                 onAddThought={handleAddThoughtToSection}
-                onAudioThoughtCreated={handleAudioThoughtCreated}
+                voice={voice}
                 onOutlineUpdate={handleOutlineUpdate}
                 thoughtsPerSermonPoint={thoughtsPerSermonPoint}
                 isDiffModeActive={isDiffModeActive}
@@ -1231,7 +1138,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 getExportContent={getExportContentForFocusedColumn}
                 sermonId={sermonId || undefined}
                 onAddThought={handleAddThoughtToSection}
-                onAudioThoughtCreated={handleAudioThoughtCreated}
+                voice={voice}
                 onOutlineUpdate={handleOutlineUpdate}
                 thoughtsPerSermonPoint={thoughtsPerSermonPoint}
                 isDiffModeActive={isDiffModeActive}

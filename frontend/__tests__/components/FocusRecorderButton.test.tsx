@@ -892,4 +892,40 @@ describe('FocusRecorderButton', () => {
       expect(spinner).toBeInTheDocument();
     });
   });
+
+  describe('A take is handed over whatever the host does meanwhile', () => {
+    const stream = () => ({ getTracks: () => [{ stop: mockStop }] });
+    const startAndStop = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'audio.newRecording' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'audio.stopRecording' }));
+    };
+
+    it('gives the audio even when the screen is left before the browser has finished it', async () => {
+      mockGetUserMedia.mockResolvedValue(stream());
+      const onRecordingComplete = jest.fn();
+      const { unmount } = render(<FocusRecorderButton onRecordingComplete={onRecordingComplete} />);
+      await startAndStop();
+      unmount();
+      await waitFor(() => expect(onRecordingComplete).toHaveBeenCalledWith(expect.any(Blob)));
+    });
+
+    it('offers the failed take, not the last one recorded, and not over a recording that is on', async () => {
+      mockGetUserMedia.mockResolvedValue(stream());
+      const failed = new Blob(['failed first take'], { type: 'audio/webm' });
+      const createObjectURL = jest.spyOn(URL, 'createObjectURL');
+      const props = { onRecordingComplete: jest.fn(), onRetry: jest.fn() };
+      const { rerender } = render(<FocusRecorderButton {...props} />);
+      await startAndStop();
+      await waitFor(() => expect(props.onRecordingComplete).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'audio.newRecording' })).toBeEnabled());
+      fireEvent.click(screen.getByRole('button', { name: 'audio.newRecording' }));
+      await screen.findByRole('button', { name: 'audio.stopRecording' });
+
+      rerender(<FocusRecorderButton {...props} transcriptionError={{ key: 'errors.audioProcessing' }} failedAudio={failed} />);
+      expect(screen.queryByText('errors.audioProcessing')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'audio.stopRecording' }));
+      expect(await screen.findByText('errors.audioProcessing')).toBeInTheDocument();
+      expect(createObjectURL).toHaveBeenLastCalledWith(failed);
+    });
+  });
 });

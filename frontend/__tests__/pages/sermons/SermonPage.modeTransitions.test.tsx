@@ -28,12 +28,14 @@ import { preparationBinding } from '@test-utils/preparationBinding';
 
 import type { Preparation } from '@/models/models';
 
-jest.mock('@/utils/recordingDraftStore', () => ({
-  ...jest.requireActual('@/utils/recordingDraftStore'),
-  saveRecordingDraft: jest.fn(async (input: { id: string }) => input.id),
-  deleteRecordingDraft: jest.fn(async () => undefined),
-  listRecordingDrafts: jest.fn(async () => []),
-  subscribeRecordingDrafts: () => () => undefined,
+const mockRecordings = new Map<string, unknown>();
+jest.mock('idb-keyval', () => ({
+  createStore: jest.fn(() => ({})),
+  get: jest.fn(async (id: string) => mockRecordings.get(id)),
+  entries: jest.fn(async () => Array.from(mockRecordings.entries())),
+  update: jest.fn(async (id: string, change: (old: unknown) => unknown) => {
+    mockRecordings.set(id, change(mockRecordings.get(id)));
+  }),
 }));
 
 jest.mock('@/services/thought.service', () => ({
@@ -635,7 +637,7 @@ mockCore.data = null; mockCore.loading = false;
   });
 
   it('stores a voice thought on an engine document without a legacy structure write, then reads the document again', async () => {
-
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: {} });
     searchParamsMock = new URLSearchParams();
     const { createAudioThought } = jest.requireMock('@/services/thought.service') as { createAudioThought: jest.Mock };
     const view = render(<TestProviders><SermonPage /></TestProviders>);

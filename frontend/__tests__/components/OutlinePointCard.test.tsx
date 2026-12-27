@@ -1,14 +1,15 @@
 import { LockClosedIcon, LockOpenIcon } from '@heroicons/react/24/outline';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { createInstance } from 'i18next';
 import React from 'react';
+import { toast } from 'sonner';
 
 import { thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { OutlinePointCard } from '@/components/column/OutlinePointCard';
 import { ScriptureLinks } from '@/components/bible/ScriptureLinks';
 import { SortableItemActions } from '@/components/SortableItem';
-import { createAudioThought } from '@/services/thought.service';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
+import { thoughtRecordings } from '@test-utils/thoughtRecordings';
 import en from '@locales/en/translation.json';
 import ru from '@locales/ru/translation.json';
 import uk from '@locales/uk/translation.json';
@@ -29,7 +30,7 @@ jest.mock('@/utils/recordingDraftStore', () => ({
 }));
 
 
-jest.mock('@/services/thought.service', () => ({ createAudioThought: jest.fn() }));
+jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
 jest.mock('@/components/column/SubPointList', () => ({
   SubPointList: ({ renderHeader, hideList }: { renderHeader?: (button: React.ReactNode) => React.ReactNode; hideList?: boolean }) =>
     <>{renderHeader?.(null)}{!hideList && <div data-testid="subpoint-editor" />}</>,
@@ -59,7 +60,7 @@ const recorderButton = (name: string, owner: 'point' | 'sub') => screen.getAllBy
 const t = (key: string, options?: Record<string, unknown>) => String(options?.defaultValue ?? key);
 const point = { id: 'point', text: 'Point', note: 'Point note', isReviewed: false, subPoints: [{ id: 'sub', text: 'Sub', position: 1, note: 'Sub note' }] };
 const item = (id: string, isLocked = false): Item => ({ id, content: id, customTagNames: [], outlinePointId: 'point', isLocked });
-const base = { point, pointItems: [], containerId: 'main', t, isOnline: true, setAudioError: jest.fn(), onClearAudioError: jest.fn(), renderItem: (entry: Item) => <p key={entry.id}>{entry.content}</p> };
+const base = { point, pointItems: [], containerId: 'main', t, isOnline: true, renderItem: (entry: Item) => <p key={entry.id}>{entry.content}</p> };
 beforeEach(() => jest.clearAllMocks());
 
 it('opens a scripture reference in the point title without entering point edit mode', () => {
@@ -163,29 +164,20 @@ it('preserves focus actions, all-thought lock semantics, note ownership and AI g
   expect(onTogglePointLock).toHaveBeenLastCalledWith('point', false);
 });
 
-it('keeps point and subpoint recording targets, processing and error feedback separate', async () => {
-  const onAudioThoughtCreated = jest.fn();
-  let resolveAudio!: (value: Awaited<ReturnType<typeof createAudioThought>>) => void;
-  jest.mocked(createAudioThought).mockImplementationOnce(() => new Promise(resolve => { resolveAudio = resolve; }) as ReturnType<typeof createAudioThought>);
-  render(<OutlinePointCard {...base} sermonId="sermon" onAudioThoughtCreated={onAudioThoughtCreated} audioError={{ said: 'Point failure' }} />);
+it('gives every take to the line with its own target, leaves the microphones free and shows what is on its way', () => {
+  const voice = thoughtRecordings();
+  const { rerender } = render(<OutlinePointCard {...base} voice={voice} />);
   fireEvent.click(recorderButton('Rec record', 'point'));
-  await waitFor(() => expect(createAudioThought).toHaveBeenCalledWith(expect.any(Blob), 'sermon', 0, 3, 'point', undefined, { id: expect.any(String), sectionId: 'main' }));
-  expect(recorderButton('Rec record', 'point')).toHaveAttribute('aria-busy', 'true');
-  await act(async () => resolveAudio({ id: 'created' } as Awaited<ReturnType<typeof createAudioThought>>));
-  expect(onAudioThoughtCreated).toHaveBeenCalledWith({ id: 'created' }, 'main');
-  expect(recorderButton('Rec record', 'point')).toHaveAttribute('aria-busy', 'false');
-  fireEvent.click(recorderButton('Rec clear: Point failure', 'point'));
-  expect(base.onClearAudioError).toHaveBeenCalled();
-  fireEvent.click(recorderButton('Rec error', 'point'));
-  expect(base.setAudioError).toHaveBeenLastCalledWith({ said: 'Device error' });
-  jest.mocked(createAudioThought).mockResolvedValueOnce({ id: 'sub-created' } as Awaited<ReturnType<typeof createAudioThought>>);
+  fireEvent.click(recorderButton('Rec record', 'point'));
   fireEvent.click(recorderButton('Rec record', 'sub'));
-  await waitFor(() => expect(createAudioThought).toHaveBeenLastCalledWith(expect.any(Blob), 'sermon', 0, 3, 'point', 'sub', { id: expect.any(String), sectionId: 'main' }));
-  await waitFor(() => expect(recorderButton('Rec record', 'sub')).toHaveAttribute('aria-busy', 'false'));
+  expect(jest.mocked(voice.enqueue).mock.calls.map(([, target]) => target)).toEqual([
+    { sectionId: 'main', pointId: 'point' }, { sectionId: 'main', pointId: 'point' }, { sectionId: 'main', pointId: 'point', subPointId: 'sub' }]);
+  rerender(<OutlinePointCard {...base} voice={voice} incomingTakes={[{ id: 'two', state: 'waiting' }, { id: 'one', state: 'working' }]} />);
+  expect(screen.getByTestId('incoming-take-one')).toHaveAttribute('data-state', 'working');
+  expect(screen.getByTestId('incoming-take-two')).toHaveAttribute('data-state', 'waiting');
+  expect(recorderButton('Rec record', 'point')).toBeEnabled();
   fireEvent.click(recorderButton('Rec error', 'sub'));
-  expect(recorderButton('Rec clear: Device error', 'sub')).toBeVisible();
-  fireEvent.click(recorderButton('Rec clear: Device error', 'sub'));
-  expect(screen.queryAllByRole('button', { name: 'Rec clear: Device error' }).filter((button) => button.closest('[data-testid^="sub-point-drop-"]'))).toHaveLength(0);
+  expect(toast.error).toHaveBeenCalledWith('Device error');
 });
 
 // The header locks every thought of the point; a thought card locks one. Same action, same sign:
@@ -367,7 +359,7 @@ describe('the grip that carries the point', () => {
   });
 
   it('is not offered while the microphone of the point is on', () => {
-    render(<OutlinePointCard {...base} sermonId="sermon" gripProps={gripProps()} />);
+    render(<OutlinePointCard {...base} voice={thoughtRecordings()} gripProps={gripProps()} />);
     fireEvent.click(recorderButton('Rec microphone on', 'point'));
     expect(grip()).toBeNull();
     fireEvent.click(recorderButton('Rec microphone off', 'point'));
@@ -375,7 +367,7 @@ describe('the grip that carries the point', () => {
   });
 
   it('is not offered while the microphone of one of its sub-points is on: carried to another section, the block is drawn anew', () => {
-    render(<OutlinePointCard {...base} sermonId="sermon" gripProps={gripProps()} />);
+    render(<OutlinePointCard {...base} voice={thoughtRecordings()} gripProps={gripProps()} />);
     // The sub-point's recorder has to say when its microphone is on, as the point's does.
     const subMicrophone = screen.queryAllByRole('button', { name: 'Rec microphone on' })
       .find(button => button.closest('[data-testid^="sub-point-drop-"]'));
@@ -384,14 +376,8 @@ describe('the grip that carries the point', () => {
     expect(grip()).toBeNull();
   });
 
-  it.each(['point', 'sub'] as const)('is not offered while a take of the %s is being sent, and comes back once it is in', async owner => {
-    let resolveAudio!: (value: Awaited<ReturnType<typeof createAudioThought>>) => void;
-    jest.mocked(createAudioThought).mockImplementationOnce(() => new Promise(resolve => { resolveAudio = resolve; }) as ReturnType<typeof createAudioThought>);
-    render(<OutlinePointCard {...base} sermonId="sermon" onAudioThoughtCreated={jest.fn()} gripProps={gripProps()} />);
-    fireEvent.click(recorderButton('Rec record', owner));
-    await waitFor(() => expect(createAudioThought).toHaveBeenCalled());
-    expect(grip()).toBeNull();
-    await act(async () => resolveAudio({ id: 'created' } as Awaited<ReturnType<typeof createAudioThought>>));
+  it('is offered while a take is on its way: the take is on the device and follows its point', () => {
+    render(<OutlinePointCard {...base} voice={thoughtRecordings()} incomingTakes={[{ id: 'one', state: 'working' }]} gripProps={gripProps()} />);
     expect(grip()).not.toBeNull();
   });
 });
@@ -406,21 +392,11 @@ describe('«Переместить…» of a sub-point in the lanes while the bl
     ['the point\'s', (name: string) => recorderButton(name, 'point')],
     ['a sub-point\'s', inSubLane],
   ])('is not offered while %s microphone is on, and comes back once it is off', (_owner, microphone) => {
-    render(<OutlinePointCard {...base} {...lanes} sermonId="sermon" />);
+    render(<OutlinePointCard {...base} {...lanes} voice={thoughtRecordings()} />);
     expect(subMove()).not.toBeNull();
     fireEvent.click(microphone('Rec microphone on'));
     expect(subMove()).toBeNull();
     fireEvent.click(microphone('Rec microphone off'));
-    expect(subMove()).not.toBeNull();
-  });
-
-  it('is not offered while a take is being sent, and comes back once it is in', async () => {
-    let resolveAudio!: (value: Awaited<ReturnType<typeof createAudioThought>>) => void;
-    jest.mocked(createAudioThought).mockImplementationOnce(() => new Promise(resolve => { resolveAudio = resolve; }) as ReturnType<typeof createAudioThought>);
-    render(<OutlinePointCard {...base} {...lanes} sermonId="sermon" onAudioThoughtCreated={jest.fn()} />);
-    fireEvent.click(recorderButton('Rec record', 'point'));
-    await waitFor(() => expect(subMove()).toBeNull());
-    await act(async () => resolveAudio({ id: 'created' } as Awaited<ReturnType<typeof createAudioThought>>));
     expect(subMove()).not.toBeNull();
   });
 });
@@ -433,7 +409,7 @@ describe('what the block tells the column about its recordings', () => {
 
   it('says the point records while its microphone is on, and no longer once it is off', () => {
     const onRecordingChange = jest.fn();
-    render(<OutlinePointCard {...base} sermonId="sermon" onRecordingChange={onRecordingChange} />);
+    render(<OutlinePointCard {...base} voice={thoughtRecordings()} onRecordingChange={onRecordingChange} />);
     expect(said(onRecordingChange)).toEqual(['point', false]);
     fireEvent.click(recorderButton('Rec microphone on', 'point'));
     expect(said(onRecordingChange)).toEqual(['point', true]);
@@ -443,7 +419,7 @@ describe('what the block tells the column about its recordings', () => {
 
   it('says the point records while the microphone of one of its sub-points is on', () => {
     const onRecordingChange = jest.fn();
-    render(<OutlinePointCard {...base} sermonId="sermon" onRecordingChange={onRecordingChange} />);
+    render(<OutlinePointCard {...base} voice={thoughtRecordings()} onRecordingChange={onRecordingChange} />);
     fireEvent.click(subMicrophone('Rec microphone on'));
     expect(said(onRecordingChange)).toEqual(['point', true]);
     fireEvent.click(subMicrophone('Rec microphone off'));
@@ -452,7 +428,7 @@ describe('what the block tells the column about its recordings', () => {
 
   it('says the point records until every open microphone of the block is off', () => {
     const onRecordingChange = jest.fn();
-    render(<OutlinePointCard {...base} sermonId="sermon" onRecordingChange={onRecordingChange} />);
+    render(<OutlinePointCard {...base} voice={thoughtRecordings()} onRecordingChange={onRecordingChange} />);
     fireEvent.click(recorderButton('Rec microphone on', 'point'));
     fireEvent.click(subMicrophone('Rec microphone on'));
     fireEvent.click(recorderButton('Rec microphone off', 'point'));
@@ -461,20 +437,9 @@ describe('what the block tells the column about its recordings', () => {
     expect(said(onRecordingChange)).toEqual(['point', false]);
   });
 
-  it.each(['point', 'sub'] as const)('says the point records while a take of the %s is being sent, and no longer once it is in', async owner => {
-    const onRecordingChange = jest.fn();
-    let resolveAudio!: (value: Awaited<ReturnType<typeof createAudioThought>>) => void;
-    jest.mocked(createAudioThought).mockImplementationOnce(() => new Promise(resolve => { resolveAudio = resolve; }) as ReturnType<typeof createAudioThought>);
-    render(<OutlinePointCard {...base} sermonId="sermon" onAudioThoughtCreated={jest.fn()} onRecordingChange={onRecordingChange} />);
-    fireEvent.click(recorderButton('Rec record', owner));
-    await waitFor(() => expect(said(onRecordingChange)).toEqual(['point', true]));
-    await act(async () => resolveAudio({ id: 'created' } as Awaited<ReturnType<typeof createAudioThought>>));
-    expect(said(onRecordingChange)).toEqual(['point', false]);
-  });
-
   it('says the point records nothing any more when its block goes away', () => {
     const onRecordingChange = jest.fn();
-    const { unmount } = render(<OutlinePointCard {...base} sermonId="sermon" onRecordingChange={onRecordingChange} />);
+    const { unmount } = render(<OutlinePointCard {...base} voice={thoughtRecordings()} onRecordingChange={onRecordingChange} />);
     fireEvent.click(recorderButton('Rec microphone on', 'point'));
     expect(said(onRecordingChange)).toEqual(['point', true]);
     unmount();

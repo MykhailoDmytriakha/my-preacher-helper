@@ -136,7 +136,7 @@ export interface StructureEngineSource {
   isHolding: () => boolean;
   durable?: boolean;
   /** Asks the document again — the error screen's retry. */
-  retry: () => void;
+  retry: () => Promise<void>;
 }
 
 function buildBoard(sermon: Sermon, allTags: TagCatalogue) {

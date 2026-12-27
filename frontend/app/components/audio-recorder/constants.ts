@@ -7,8 +7,6 @@ export const AUDIO_TRANSLATION_KEYS = {
   RETRY_TRANSCRIPTION: "audio.retryTranscription",
 } as const;
 
-export const AUDIO_RECORDER_CLEAR_EVENT = "audio-recorder-storage-clear";
-
 export const ERROR_KEYS = {
   AUDIO_PROCESSING: "errors.audioProcessing",
   MICROPHONE_UNAVAILABLE: "errors.microphoneUnavailable",

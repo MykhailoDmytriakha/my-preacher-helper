@@ -1,6 +1,7 @@
 'use client';
 
 import { getConnectivityStatus, subscribeToConnectivity } from '@/utils/connectivity';
+import { askToKeepStorage } from '@/utils/keepStorage';
 
 import type { JournalEntry } from './types';
 
@@ -11,19 +12,6 @@ interface PendingSource {
 
 /** The server has answered these: the device no longer holds the only copy of the edit. */
 const ANSWERED = new Set<JournalEntry['state']>(['acknowledged']);
-
-/**
- * Chrome and Safari decide by themselves, without a word to the person. Firefox asks them, in the middle of their work and
- * about something they did not do, so there the request is not made.
- */
-const asksThePerson = () => /\bFirefox\//.test(navigator.userAgent);
-
-async function askToKeepStorage(): Promise<void> {
-  const storage = navigator.storage as StorageManager | undefined;
-  if (typeof storage?.persist !== 'function' || asksThePerson()) return;
-  if (await storage.persisted?.()) return;
-  await storage.persist();
-}
 
 /**
  * Work that waits for a connection leaves this device only from the open app, and until then the browser's storage holds its
@@ -37,7 +25,7 @@ export function keepUndeliveredWork(engine: PendingSource): () => void {
     // The connection first: reading the queue copies it, and this runs on every edit.
     if (getConnectivityStatus() || !engine.getPending().some(entry => !ANSWERED.has(entry.state))) return;
     stop();
-    void askToKeepStorage().catch(() => undefined);
+    askToKeepStorage();
   };
   stops.push(engine.subscribePending(check), subscribeToConnectivity(check));
   return stop;

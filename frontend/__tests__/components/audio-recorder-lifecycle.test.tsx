@@ -246,7 +246,7 @@ describe("useAudioRecorderLifecycle", () => {
     });
 
     act(() => {
-      (window as unknown as { clearAudioRecorderStorage: () => void }).clearAudioRecorderStorage();
+      result.current.discardStoredAudio();
     });
     expect(result.current.hasStoredAudio).toBe(false);
     expect(result.current.transcriptionErrorMessage).toBeNull();

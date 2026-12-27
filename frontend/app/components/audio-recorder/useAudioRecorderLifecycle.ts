@@ -12,7 +12,7 @@ import {
 } from "@/utils/audioFormatUtils";
 import { getAudioGracePeriod } from "@/utils/audioRecorderConfig";
 
-import { AUDIO_RECORDER_CLEAR_EVENT, ERROR_KEYS } from "./constants";
+import { ERROR_KEYS } from "./constants";
 import { useRecordingSession } from "./useRecordingSession";
 
 import type {
@@ -463,12 +463,6 @@ export function useAudioRecorderLifecycle({
     discardStoredAudio();
   }, [discardStoredAudio]);
 
-  const clearStoredAudio = useCallback(() => {
-    setStoredAudioBlob(null);
-    setTranscriptionErrorState(null);
-    onClearError?.();
-  }, [onClearError]);
-
   useEffect(() => {
     if (!storedAudioBlob || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
       setStoredAudioUrl(null);
@@ -484,24 +478,6 @@ export function useAudioRecorderLifecycle({
       }
     };
   }, [storedAudioBlob]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const clearAllRecorders = () => {
-        clearStoredAudio();
-      };
-      const dispatchClearEvent = () => {
-        window.dispatchEvent(new Event(AUDIO_RECORDER_CLEAR_EVENT));
-      };
-
-      window.addEventListener(AUDIO_RECORDER_CLEAR_EVENT, clearAllRecorders);
-      (window as unknown as Record<string, unknown>).clearAudioRecorderStorage = dispatchClearEvent;
-
-      return () => {
-        window.removeEventListener(AUDIO_RECORDER_CLEAR_EVENT, clearAllRecorders);
-      };
-    }
-  }, [clearStoredAudio]);
 
   useEffect(() => {
     setTranscriptionErrorState(transcriptionError ?? null);
@@ -595,6 +571,8 @@ export function useAudioRecorderLifecycle({
     };
   }, [cancelRecording, hideKeyboardShortcuts, isRecording, startRecording, stopRecording]);
 
+  // By reference: a host drawn anew in this very moment (a thought arriving on the board) must not cancel the start.
+  const startNow = useRef(startRecording); startNow.current = startRecording;
   useEffect(() => {
     if (!autoStart) {
       // Turned off again: the next turn on starts a new recording. A host that keeps one recorder for a whole screen
@@ -606,15 +584,15 @@ export function useAudioRecorderLifecycle({
       return;
     }
 
-    hasAutoStartedRef.current = true;
     const id = setTimeout(() => {
-      void startRecording();
+      hasAutoStartedRef.current = true;
+      void startNow.current();
     }, 0);
 
     return () => {
       clearTimeout(id);
     };
-  }, [autoStart, startRecording]);
+  }, [autoStart]);
 
   const recordingState = useMemo<RecordingState>(() => {
     if (isProcessing || (isSessionActive && !isRecording && !isInitializing)) return "processing";

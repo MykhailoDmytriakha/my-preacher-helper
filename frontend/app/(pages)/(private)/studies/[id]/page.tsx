@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useState, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
 
+import DictationInWork from '@/components/audio-recorder/DictationInWork';
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import { withAnalysisAddress } from '@/components/bible/analysis/analysisAddress';
 import { ScriptureLinks } from '@/components/bible/ScriptureLinks';
@@ -419,7 +420,6 @@ function useNoteAIAssistant({
     }, [acceptedDictationSourceIds, liveDictation, linkedRecordingSourceIds, voice]);
     const isVoiceProcessing = voice.isProcessing;
     const voiceError = voice.error;
-    const voiceRetryCount = voice.retryCount;
     const handleVoiceRecordingComplete = voice.complete;
     const handleRetryVoice = voice.retry;
     const handleClearVoiceError = voice.clear;
@@ -427,7 +427,7 @@ function useNoteAIAssistant({
 
     return {
         isTargetRunning, isSourceAnalyzing, isVoiceProcessing, aiBlocked, dictationBlocked, dictationBlockedKey, handleAIAnalyze, handleVoiceRecordingComplete,
-        voiceError, voiceRetryCount, voiceMaxRetries: voice.maxRetries, handleRetryVoice, handleClearVoiceError,
+        voiceError, handleRetryVoice, handleClearVoiceError,
         voiceController: voice,
         resendVoiceBlob,
         pendingAnalysisResult, pendingAnalysisKey, dismissAnalysisResult, handleApplyAnalysis
@@ -1220,7 +1220,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
     // AI assistant hook
     const {
         isTargetRunning, isSourceAnalyzing, isVoiceProcessing, aiBlocked, dictationBlocked, dictationBlockedKey, handleAIAnalyze, handleVoiceRecordingComplete,
-        voiceError, voiceRetryCount, voiceMaxRetries, handleRetryVoice, handleClearVoiceError,
+        voiceError, handleRetryVoice, handleClearVoiceError,
         resendVoiceBlob, voiceController,
         pendingAnalysisResult, pendingAnalysisKey, dismissAnalysisResult, handleApplyAnalysis
     } = useNoteAIAssistant({
@@ -1530,7 +1530,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                 headerRef={setHeaderRef} stickyTop={scrollLayout.headerTop}
                 roomy={roomyHeader} collapsed={headerCollapsed} sectionLabel={sectionLabel}
                 onOpenSheet={propertiesInSheet ? openSheet : undefined}
-                editHeld={draftHeld}
+                editHeld={draftHeld || voiceController.isRecording}
                 sermonsMenu={sermonsMenu}
                 lensPlate={!isEditing && tagLens && !outsideLens ? (
                     // «Browse all notes»: every note, with no filter of the list left in the address either.
@@ -1669,7 +1669,9 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
 
                     {/* Recording lives WITH the text it fills — bottom-right of the editor. */}
                     {isEditing && (
-                        <div className="absolute bottom-3 right-3 z-20">
+                        <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
+                            <DictationInWork takes={voiceController.inWork}
+                                className="rounded-full border border-gray-200 bg-white px-3 py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800" />
                             <div className="shadow-lg rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
                                 <FocusRecorderButton
                                     key={voiceController.recordingKey}
@@ -1681,14 +1683,12 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                                             && noteEditorRef.current?.contains(focused) === true;
                                     }}
                                     onDiscardRecording={voiceController.discard}
-                                    isProcessing={isVoiceProcessing}
+                                    failedAudio={voiceController.failedAudio}
                                     disabled={dictationBlocked}
                                     title={dictationBlockedKey ? t(dictationBlockedKey) : undefined}
                                     onError={(words) => toast.error(sayFailure(words, t))}
                                     transcriptionError={voiceError}
                                     onRetry={handleRetryVoice}
-                                    retryCount={voiceRetryCount}
-                                    maxRetries={voiceMaxRetries}
                                     onClearError={handleClearVoiceError}
                                     size="small"
                                 />

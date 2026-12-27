@@ -1,5 +1,6 @@
 import type { PlanData } from "../../../utils/wordExport";
-import type { Item, SermonOutline, SermonPoint, Thought } from "@/models/models";
+import type { ThoughtRecordings } from '@/hooks/useThoughtRecordings';
+import type { Item, SermonOutline, SermonPoint } from "@/models/models";
 import type React from "react";
 
 
@@ -10,7 +11,6 @@ export type ColumnSectionId = "introduction" | "main" | "conclusion";
 export type SectionType = "introduction" | "mainPart" | "conclusion";
 export type HighlightType = "assigned" | "moved";
 export type HighlightedItems = Record<string, { type: HighlightType }>;
-export type OnAudioThoughtCreated = (thought: Thought, sectionId: ColumnSectionId) => void;
 
 export type PlaceholderColors = {
   border: string;
@@ -63,7 +63,8 @@ export interface ColumnProps {
   onKeepAll?: (columnId: string) => void;
   onRevertAll?: (columnId: string) => void;
   onMoveToAmbiguous?: (itemId: string, fromContainerId: string) => void;
-  onAudioThoughtCreated?: OnAudioThoughtCreated;
+  /** The sermon's line of dictated thoughts; absent, the board has no microphones. */
+  voice?: ThoughtRecordings;
   onTogglePointLock?: (outlinePointId: string, isLocked: boolean) => Promise<void> | void;
   onToggleThoughtLock?: (thoughtId: string, isLocked: boolean) => Promise<void> | void;
   onToggleReviewed?: (outlinePointId: string, isReviewed: boolean) => Promise<void> | void;

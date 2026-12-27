@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { thoughtRecordings } from '@test-utils/thoughtRecordings';
 import React from 'react';
 
 import '@testing-library/jest-dom';
@@ -149,7 +150,7 @@ describe('the points of a section in the ordinary view', () => {
 
   it('keeps a point whose block records where it is: no grip and no «Переместить…» until the microphone is off', () => {
     const onMovePoint = jest.fn();
-    board({ sermonId: 'sermon-1', onMovePoint });
+    board({ sermonId: 'sermon-1', voice: thoughtRecordings(), onMovePoint });
     const moveOf = (id: string) => within(card(id)).queryByRole('button', { name: 'structure.movePoint' });
     fireEvent.click(within(card('p1')).getByRole('button', { name: 'microphone on' }));
     expect(grips()).toEqual(['point-grip-p2', 'point-grip-p3']);
@@ -239,7 +240,7 @@ describe('the points of a section in the ordinary view', () => {
 
     it.each(['locked', 'recording', 'collapsed'])('offers a wide seam but no narrow gap by a %s point', state => {
       const { onPlace } = board({
-        sermonId: 'sermon-1',
+        sermonId: 'sermon-1', voice: thoughtRecordings(),
         items: state === 'locked' ? [thought('locked', { outlinePointId: 'p2', isLocked: true })] : [],
         ...(state === 'collapsed' && { outlinePoints: [
           points[0], { ...points[1], subPoints: [{ id: 'hidden', text: 'Hidden', position: 1000 }] }, points[2],
@@ -268,7 +269,7 @@ describe('the points of a section in the ordinary view', () => {
     });
 
     it('withdraws the narrow gap if its point starts recording during the carry', () => {
-      const { onPlace } = board({ sermonId: 'sermon-1' });
+      const { onPlace } = board({ sermonId: 'sermon-1', voice: thoughtRecordings() });
       lay();
       const target = laneOf('p2');
       place(target.closest('[data-mover-band-frame]'), rect(0, 200, 600, 180));
@@ -383,7 +384,7 @@ describe('the points of a section in the ordinary view', () => {
 
   it('keeps the point and its sub-point in place while the child title or its microphone is open', () => {
     const child = { id: 'child', text: 'Child', position: 1000 };
-    board({ sermonId: 'sermon-1', outlinePoints: [{ ...points[0], subPoints: [child] }, points[1]] });
+    board({ sermonId: 'sermon-1', voice: thoughtRecordings(), outlinePoints: [{ ...points[0], subPoints: [child] }, points[1]] });
     const box = within(screen.getByTestId('sub-point-drop-child'));
     fireEvent.click(box.getByRole('button', { name: 'common.edit' }));
     expect(screen.queryByTestId('point-grip-p1')).toBeNull();
@@ -436,7 +437,7 @@ describe('the points of a section in focus', () => {
   });
 
   it('keeps the row of a point whose block records where it is: no grip and no «Переместить…» until the microphone is off', () => {
-    focus({ sermonId: 'sermon-1' });
+    focus({ sermonId: 'sermon-1', voice: thoughtRecordings() });
     // The full card beside the panel records; the row in the panel is the one the hand would take.
     const content = screen.getByRole('heading', { name: 'Second' }).closest('[data-mover-body]') as HTMLElement;
     fireEvent.click(within(content).getByRole('button', { name: 'microphone on' }));
@@ -449,7 +450,7 @@ describe('the points of a section in focus', () => {
   });
 
   it('offers no «Переместить…» on the sub-points of a row whose block records, until the microphone is off', () => {
-    focus({ sermonId: 'sermon-1' });
+    focus({ sermonId: 'sermon-1', voice: thoughtRecordings() });
     const content = screen.getByRole('heading', { name: 'First' }).closest('[data-mover-body]') as HTMLElement;
     const childRows = () => Array.from(container(subPointListId('p1'))!.querySelectorAll<HTMLElement>('[data-mover-item]'));
     const moves = () => childRows().flatMap(child => within(child).queryAllByRole('button', { name: 'structure.movePoint' }));

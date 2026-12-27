@@ -1,5 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
+import { toast } from 'sonner';
 
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' }, loading: false }) }));
 jest.mock('@/utils/recordingDraftStore', () => ({
@@ -23,20 +24,15 @@ jest.mock('@/components/AudioRecorder', () => ({
     <div
       data-testid="audio-recorder-stub"
       data-autostart={String(!!props.autoStart)}
-      data-transcription-error={props.transcriptionError ? jest.requireActual('@/utils/actionFailureMessage').sayFailure(props.transcriptionError, (key: string) => key) : ''}
     >
       <button type="button" onClick={() => props.onRecordingComplete?.(new Blob(['audio'], { type: 'audio/webm' }))}>
         Complete audio
       </button>
-      <button type="button" onClick={() => props.onClearError?.()}>
-        Clear audio error
+      <button type="button" onClick={() => props.onError?.({ key: 'errors.microphoneUnavailable' })}>
+        Microphone error
       </button>
     </div>
   )
-}));
-
-jest.mock('@/services/thought.service', () => ({
-  createAudioThought: jest.fn(),
 }));
 
 jest.mock('sonner', () => ({
@@ -48,9 +44,7 @@ jest.mock('sonner', () => ({
 
 // Import after mocks
 import Column from '@/components/Column';
-import { createAudioThought } from '@/services/thought.service';
-
-const mockCreateAudioThought = createAudioThought as jest.MockedFunction<typeof createAudioThought>;
+import { thoughtRecordings } from '@test-utils/thoughtRecordings';
 
 describe('Column mic popover and focus button', () => {
   const baseProps = {
@@ -74,13 +68,12 @@ describe('Column mic popover and focus button', () => {
   });
 
   it('renders mic button and opens popover with autoStart=true', () => {
-    const onAudioThoughtCreated = jest.fn();
     render(
       <Column
         id="main"
         sermonId="sermon-1"
         showFocusButton={true}
-        onAudioThoughtCreated={onAudioThoughtCreated}
+        voice={thoughtRecordings()}
         {...baseProps}
       />
     );
@@ -96,68 +89,36 @@ describe('Column mic popover and focus button', () => {
     expect(recorder.getAttribute('data-autostart')).toBe('true');
   });
 
-  it('closes the popover on outside click and creates a thought from recorder output', async () => {
-    mockCreateAudioThought.mockResolvedValueOnce({
-      id: 'thought-1',
-      text: 'Created from audio',
-      tags: ['main'],
-      date: '2026-02-27T00:00:00.000Z',
-    } as any);
-
-    const onAudioThoughtCreated = jest.fn();
-    render(
-      <Column
-        id="main"
-        sermonId="sermon-1"
-        showFocusButton={true}
-        onAudioThoughtCreated={onAudioThoughtCreated}
-        {...baseProps}
-      />
-    );
+  it('closes the popover on outside click, and right after a take: the next press starts the next recording', () => {
+    const voice = thoughtRecordings();
+    render(<Column id="main" sermonId="sermon-1" showFocusButton={true} voice={voice} {...baseProps} />);
 
     fireEvent.click(screen.getByTitle('structure.recordAudio'));
     fireEvent.mouseDown(document.body);
     expect(screen.queryByTestId('audio-recorder-stub')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTitle('structure.recordAudio'));
-    fireEvent.click(screen.getByRole('button', { name: 'Complete audio' }));
-
-    expect(await screen.findByTitle('structure.recordAudio')).toBeInTheDocument();
-    expect(mockCreateAudioThought).toHaveBeenCalledWith(
-      expect.any(Blob),
-      'sermon-1', 0, 3, undefined, undefined, expect.objectContaining({ id: expect.any(String), sectionId: 'main' })
-    );
-    expect(onAudioThoughtCreated).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'thought-1' }),
-      'main'
-    );
+    for (let take = 1; take <= 2; take += 1) {
+      fireEvent.click(screen.getByTitle('structure.recordAudio'));
+      fireEvent.click(screen.getByRole('button', { name: 'Complete audio' }));
+      expect(screen.queryByTestId('audio-recorder-stub')).not.toBeInTheDocument();
+      expect(voice.enqueue).toHaveBeenCalledTimes(take);
+    }
+    expect(voice.enqueue).toHaveBeenLastCalledWith(expect.any(Blob), { sectionId: 'main' });
   });
 
-  it('keeps the normal-mode audio popover open after a failed transcription so the saved recording can be retried', async () => {
-    mockCreateAudioThought.mockRejectedValueOnce(new Error('Transcription failed'));
+  it('shows the section its takes on their way and leaves out those of its points and of other sections', () => {
+    const take = (id: string, sectionId: string, pointId?: string) => ({ id, recordedAt: 1, state: 'waiting' as const,
+      place: { context: 'outline' as const, contextId: '', destination: { sectionId, pointId } },
+      thoughtPlace: { section: sectionId as 'main', pointId } });
+    render(<Column id="main" sermonId="sermon-1" {...baseProps} outlinePoints={[{ id: 'point', text: 'Point' }]}
+      voice={thoughtRecordings({ takes: [take('own', 'main'), take('point-take', 'main', 'point'), take('other', 'conclusion')] })} />);
+    expect(screen.getAllByRole('status').map(row => row.dataset.testid)).toEqual(['incoming-take-own', 'incoming-take-point-take']);
+  });
 
-    render(
-      <Column
-        id="main"
-        sermonId="sermon-1"
-        showFocusButton={true}
-        onAudioThoughtCreated={jest.fn()}
-        {...baseProps}
-      />
-    );
-
+  it('says a microphone failure aloud: there is no recording to offer again', () => {
+    render(<Column id="main" sermonId="sermon-1" showFocusButton={true} voice={thoughtRecordings()} {...baseProps} />);
     fireEvent.click(screen.getByTitle('structure.recordAudio'));
-    fireEvent.click(screen.getByRole('button', { name: 'Complete audio' }));
-
-    const recorder = await screen.findByTestId('audio-recorder-stub');
-    // A developer's sentence is not shown: the screen's own line is (BUG-20261006-recorder-panel-shows-developer-sentence).
-    expect(recorder).toHaveAttribute('data-transcription-error', 'errors.audioProcessing');
-
-    fireEvent.mouseDown(document.body);
-    expect(screen.getByTestId('audio-recorder-stub')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Clear audio error' }));
-    fireEvent.mouseDown(document.body);
-    expect(screen.queryByTestId('audio-recorder-stub')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Microphone error' }));
+    expect(toast.error).toHaveBeenCalledWith('errors.microphoneUnavailable');
   });
 });

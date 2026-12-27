@@ -398,3 +398,114 @@ it('keeps a pending transcript through an unrelated submitted save, then retries
   await act(async () => { await view.result.current.captureAcceptance([sourceId])(); });
   expect(kept()).toHaveLength(0);
 });
+
+describe('takes recorded while an earlier one is recognized', () => {
+  const take = (words: string) => new Blob([words], { type: 'audio/webm' });
+  type Answer = { polishedText: string; originalText: string };
+  const answers: { resolve: (answer: Answer) => void; reject: (error: unknown) => void }[] = [];
+  const mount = () => {
+    const callbacks = options();
+    return { callbacks, view: renderHook(() => useTextDictation(callbacks)) };
+  };
+  const answer = (index: number, text: string) => act(async () => { answers[index].resolve({ polishedText: text, originalText: text }); });
+  const texts = (callbacks: ReturnType<typeof options>) => callbacks.onText.mock.calls.map((call: unknown[]) => call[0]);
+  const cards = async (represented: readonly string[] = []) => (await listUnfinishedRecordingDrafts({ ownerId: 'alice', context: 'thought', contextId }))
+    .filter(draft => !represented.includes(draft.id));
+  beforeEach(() => {
+    answers.length = 0;
+    transcribe.mockImplementation(() => new Promise((resolve, reject) => { answers.push({ resolve: resolve as (answer: Answer) => void, reject }); }) as ReturnType<typeof transcribeAudioWithRetry>);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  it('go into the field in the order they were spoken, and none is offered as unfinished meanwhile', async () => {
+    const { view, callbacks } = mount();
+    act(() => view.result.current.complete(take('one')));
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(1));
+    await act(async () => { view.result.current.complete(take('two')); view.result.current.complete(take('three')); });
+    expect(view.result.current.inWork).toBe(3);
+    await waitFor(() => expect(kept()).toHaveLength(3));
+    expect(await cards()).toEqual([]);
+    expect(view.result.current.canChangeDestination()).toBe(false);
+
+    await answer(0, 'One');
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(2));
+    expect(view.result.current.isProcessing).toBe(true);
+    await answer(1, 'Two');
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(3));
+    await answer(2, 'Three');
+    await waitFor(() => expect(view.result.current.isProcessing).toBe(false));
+    expect(texts(callbacks)).toEqual(['One', 'Two', 'Three']);
+    await act(async () => { await view.result.current.accept(); });
+    expect(kept()).toEqual([]);
+  });
+
+  it('do not wait for a failed one: it is offered as unfinished, and the field is not held', async () => {
+    const { view, callbacks } = mount();
+    act(() => view.result.current.complete(take('one')));
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(1));
+    await act(async () => { view.result.current.complete(take('two')); });
+    await act(async () => { answers[0].reject(new Error('HTTP 500')); });
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(2));
+    expect(callbacks.onError).toHaveBeenCalledTimes(1);
+    expect(view.result.current.error).toBeNull();
+    await answer(1, 'Two');
+    await waitFor(() => expect(view.result.current.isProcessing).toBe(false));
+    expect(texts(callbacks)).toEqual(['Two']);
+    expect(await cards(view.result.current.appliedDraftIds)).toHaveLength(1);
+  });
+
+  it('are kept and offered as unfinished when the field is closed', async () => {
+    const { view, callbacks } = mount();
+    act(() => view.result.current.complete(take('one')));
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(1));
+    await act(async () => { view.result.current.complete(take('two')); });
+    view.unmount();
+    await waitFor(async () => expect(await cards()).toHaveLength(1));
+    await answer(0, 'One');
+    await waitFor(async () => expect(await cards()).toHaveLength(2));
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(texts(callbacks)).toEqual([]);
+  });
+
+  it('keep the audio when the browser finishes it only after the field was left', async () => {
+    const { view } = mount();
+    const { complete } = view.result.current;
+    view.unmount();
+    await act(async () => { complete(take('one')); });
+    await waitFor(async () => expect(await cards()).toHaveLength(1));
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it('keep the first one when a new recording starts while the device is still storing it, and let it be discarded', async () => {
+    const { view } = mount();
+    const first = take('one');
+    mockWriteError = new Error('storage is full');
+    act(() => { view.result.current.complete(first); view.result.current.clear(); });
+    await waitFor(() => expect(view.result.current.error).toEqual({ key: 'audio.draft.saveFailed' }));
+    expect(view.result.current.failedAudio).toBe(first);
+    await act(async () => { await view.result.current.discard(); });
+    expect(view.result.current.error).toBeNull();
+    expect(view.result.current.failedAudio).toBeNull();
+  });
+
+  it('wait behind one the device refused to keep, and a new recording does not throw it away', async () => {
+    const { view, callbacks } = mount();
+    mockWriteError = new Error('storage is full');
+    const first = take('one');
+    act(() => view.result.current.complete(first));
+    await act(async () => { view.result.current.complete(take('two')); });
+    await waitFor(() => expect(view.result.current.error).toEqual({ key: 'audio.draft.saveFailed' }));
+    expect(view.result.current.failedAudio).toBe(first);
+    act(() => view.result.current.clear()); // The recorder says so when a new recording starts.
+    expect(view.result.current.failedAudio).toBe(first);
+    expect(transcribe).not.toHaveBeenCalled();
+
+    mockWriteError = null;
+    act(() => view.result.current.retry());
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(1));
+    await answer(0, 'One');
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(2));
+    await answer(1, 'Two');
+    await waitFor(() => expect(texts(callbacks)).toEqual(['One', 'Two']));
+  });
+});

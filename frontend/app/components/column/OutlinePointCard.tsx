@@ -3,8 +3,10 @@
 
 import { PlusIcon, CheckIcon, XMarkIcon, TrashIcon, Bars3Icon, SparklesIcon, ChevronDownIcon, ArrowsUpDownIcon } from '@heroicons/react/24/outline';
 import React from 'react';
+import { toast } from 'sonner';
 
 import { THOUGHT_KIND, thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
+import IncomingTakeRow from '@/components/audio-recorder/IncomingTakeRow';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { FocusRecorderButton } from '@/components/FocusRecorderButton';
 import { LockToggleButton } from '@/components/LockToggleButton';
@@ -14,24 +16,24 @@ import { NodeSketches } from '@/components/sermon/scratch/PlacedSketches';
 import { useStructureWriter } from '@/components/sermon/structureWriter';
 import { OutlinePointGuidanceTooltip } from '@/components/SermonGuidanceTooltips';
 import hoverActions from '@/components/ui/HoverActions.module.css';
-import { useRecordingOwner } from '@/hooks/useRecordingOwner';
 import { moverContainerProps, useMoverCarried, useMoverGap, type MoverGripProps } from '@/mover/react';
+import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { getOutlinePointAiSortState } from '@/utils/aiSorting';
 import { debugLog } from '@/utils/debugMode';
 import { structurePointHeaderPaddingClass } from '@/utils/structureBoardLayout';
 import { capitalizeFirstLetter, changedCapitalizedTitle } from '@/utils/textNormalization';
 
-import { recordAudioThought } from './audio';
 import { BG_GRAY_LIGHTER_DARK, INLINE_EDIT_ACTION_BUTTON_BASE_CLASS, TRANSLATION_COMMON_CANCEL, TRANSLATION_COMMON_DELETE, TRANSLATION_COMMON_SAVE } from './constants';
 import { SubPointList } from './SubPointList';
 import { PointThoughtLane } from './ThoughtLanes';
 import { getPlaceholderColors, getPointLockToggleLabel, getSectionIconClasses, isPointAudioSection, openPointEditor } from './utils';
 
 
-import type { OnAudioThoughtCreated, ThoughtItemRenderer, Translate } from './types';
+import type { ThoughtItemRenderer, Translate } from './types';
 import type { SubPointActionHandlers } from './useSubPointActions';
+import type { QueuedTake } from '@/hooks/useRecordingLine';
+import type { ThoughtRecordings } from '@/hooks/useThoughtRecordings';
 import type { Item, SermonOutline, SermonPoint, SubPoint } from '@/models/models';
-import type { FailureWords } from '@/utils/actionFailureMessage';
 import type { OutlineTitleVersion } from '@/utils/sermonNoteText';
 import type { BoardSection } from '@/utils/thoughtPlace';
 
@@ -46,12 +48,11 @@ export const OutlinePointCard: React.FC<{
   headerColor?: string;
   t: Translate;
   sermonId?: string;
-  onAudioThoughtCreated?: OnAudioThoughtCreated;
+  voice?: ThoughtRecordings;
+  /** Recordings on their way to becoming thoughts of this point or of its sub-points. */
+  incomingTakes?: readonly Pick<QueuedTake, 'id' | 'state'>[];
   isFocusMode?: boolean;
   onAddThought?: (sectionId: string, outlinePointId?: string) => void;
-  audioError?: FailureWords | null;
-  setAudioError: (error: FailureWords | null) => void;
-  onClearAudioError: () => void;
   onAiSortPoint?: (outlinePointId: string) => void;
   aiBlocked?: boolean;
   transcriptionBlocked?: boolean;
@@ -77,7 +78,7 @@ export const OutlinePointCard: React.FC<{
   onSetPointNote?: (pointId: string, note?: string) => void;
   onSetSubPointNote?: (pointId: string, subPointId: string, note?: string) => void;
   onDeleteSubPoint?: (outlinePointId: string, subPointId: string) => void;
-  /** Told when the block starts and stops recording or sending a take (its own microphone or a sub-point's). */
+  /** Told when a microphone of the block (its own or a sub-point's) goes on and off. */
   onRecordingChange?: (pointId: string, busy: boolean) => void;
   onRecordingFailure?: (pointId: string) => void;
   onTitleDraftChange?: (pointId: string, active: boolean) => void;
@@ -94,12 +95,10 @@ export const OutlinePointCard: React.FC<{
   headerColor,
   t,
   sermonId,
-  onAudioThoughtCreated,
+  voice,
+  incomingTakes = [],
   isFocusMode,
   onAddThought,
-  audioError,
-  setAudioError,
-  onClearAudioError,
   onAiSortPoint,
   aiBlocked = false,
   transcriptionBlocked = false,
@@ -127,7 +126,6 @@ export const OutlinePointCard: React.FC<{
   // eslint-disable-next-line sonarjs/cognitive-complexity -- dense UI component with multiple conditional controls
 }) => {
   const { captureNoteEdit } = useStructureWriter();
-  const recordingOwner = useRecordingOwner(JSON.stringify([sermonId, containerId, point.id]));
   const hasItems = pointItems.length > 0;
   const isPointLocked = hasItems && pointItems.every((item) => item.isLocked);
   const aiSortState = getOutlinePointAiSortState({
@@ -151,7 +149,7 @@ export const OutlinePointCard: React.FC<{
 
   // The microphones that are on in this block: the point's own ('') and each sub-point's. A block put into another
   // section is drawn anew there, and a take in progress would be lost with the old one — so the block is not lifted,
-  // and not sent away by «Переместить…», while it records or sends a take.
+  // and not sent away by «Переместить…», while it records. A finished take is on the device and follows its point.
   const [openMicrophones, setOpenMicrophones] = React.useState<ReadonlySet<string>>(() => new Set());
   const reportMicrophone = React.useCallback((owner: string, on: boolean) => {
     setOpenMicrophones(current => {
@@ -161,42 +159,17 @@ export const OutlinePointCard: React.FC<{
       return next;
     });
   }, []);
-  const sending = React.useRef(new Set<string>());
-  const [submittingRecordings, setSubmittingRecordings] = React.useState<ReadonlySet<string>>(() => new Set());
-  const [subPointAudioErrors, setSubPointAudioErrors] = React.useState<Record<string, FailureWords>>({});
-
-  const sendRecording = (slot: string, input: Omit<Parameters<typeof recordAudioThought>[0], 'setIsRecordingAudio'>) => {
-    if (sending.current.has(slot)) return;
-    // The recorder can release the microphone before the durable audio claim answers.
-    sending.current.add(slot);
-    setSubmittingRecordings(new Set(sending.current));
-    const finish = (kept: boolean) => {
-      sending.current.delete(slot);
-      if (!recordingOwner.isCurrent()) return;
-      if (!kept) onRecordingFailure?.(point.id);
-      setSubmittingRecordings(new Set(sending.current));
-    };
-    void recordAudioThought({ ...input, setIsRecordingAudio: () => undefined }).then(thought => finish(Boolean(thought)), () => finish(false));
+  const sayRecorderFailure = (words: FailureWords) => {
+    onRecordingFailure?.(point.id);
+    toast.error(sayFailure(words, t));
   };
 
-  const isRecordingBusy = openMicrophones.size > 0 || submittingRecordings.size > 0;
+  const isRecordingBusy = openMicrophones.size > 0;
   React.useLayoutEffect(() => {
     onRecordingChange?.(point.id, isRecordingBusy);
   }, [onRecordingChange, point.id, isRecordingBusy]);
   // The block is gone (the point was removed): it records nothing any more.
   React.useLayoutEffect(() => () => onRecordingChange?.(point.id, false), [onRecordingChange, point.id]);
-
-  const setSubPointAudioError = React.useCallback((subPointId: string, error: FailureWords | null) => {
-    setSubPointAudioErrors((previous) => {
-      if (!error) {
-        const next = { ...previous };
-        delete next[subPointId];
-        return next;
-      }
-
-      return { ...previous, [subPointId]: error };
-    });
-  }, []);
 
   // Local inline edit state (normal mode)
   const [isEditingLocally, setIsEditingLocally] = React.useState(false);
@@ -241,42 +214,18 @@ export const OutlinePointCard: React.FC<{
     ? t('structure.pointLocked', { defaultValue: 'All thoughts in this structure point are locked' })
     : t('structure.addThoughtToPoint', { point: point.text });
   const pointToggleHandler = onTogglePointLock ?? onToggleReviewed;
-  const canUseInlineRecorder = Boolean(sermonId && isPointAudioSection(containerId));
+  const canUseInlineRecorder = Boolean(voice && isPointAudioSection(containerId));
   const renderSubPointRecorder = canUseInlineRecorder
     ? (subPoint: SubPoint) => (
       // The point's own round recorder: a lane header has room for a button, not a bar.
       <FocusRecorderButton
         size="small"
-        key={JSON.stringify([recordingOwner.key, subPoint.id])}
-        onDiscardRecording={() => recordingOwner.discard(`sub:${subPoint.id}`)}
+        key={JSON.stringify([voice?.recordingKey, subPoint.id])}
         disabled={isPointLocked || transcriptionBlocked}
         title={transcriptionBlocked ? transcriptionUnavailableLabel : undefined}
-        transcriptionError={subPointAudioErrors[subPoint.id] ?? null}
-        onClearError={() => setSubPointAudioError(subPoint.id, null)}
-        onRecordingComplete={(audioBlob) => {
-          if (transcriptionBlocked) return;
-          if (!sermonId) return;
-          sendRecording(subPoint.id, {
-            audioBlob,
-            sectionId: containerId,
-            sermonId,
-                ownerId: recordingOwner.ownerId,
-                isCurrent: recordingOwner.isCurrent,
-                onDraftCaptured: draftId => recordingOwner.remember('sub:' + subPoint.id, draftId),
-            pointId: point.id,
-            subPointId: subPoint.id,
-            setAudioError: (error) => setSubPointAudioError(subPoint.id, error),
-            onAudioThoughtCreated,
-            t,
-            errorContext: "Error recording audio for sub-point:",
-          });
-        }}
-        isProcessing={submittingRecordings.has(subPoint.id)}
+        onRecordingComplete={(audioBlob) => voice?.enqueue(audioBlob, { sectionId: containerId, pointId: point.id, subPointId: subPoint.id })}
         onRecordingStateChange={(on) => reportMicrophone(subPoint.id, on)}
-        onError={(error) => {
-          onRecordingFailure?.(point.id);
-          setSubPointAudioError(subPoint.id, error);
-        }}
+        onError={sayRecorderFailure}
       />
     )
     : undefined;
@@ -520,36 +469,13 @@ export const OutlinePointCard: React.FC<{
                   {canUseInlineRecorder && (
                     <>
                       <FocusRecorderButton
-                        key={recordingOwner.key}
-                        onDiscardRecording={() => recordingOwner.discard('point')}
+                        key={voice?.recordingKey}
                         size="small"
                         disabled={isPointLocked || transcriptionBlocked}
                         title={transcriptionBlocked ? transcriptionUnavailableLabel : undefined}
-                        transcriptionError={audioError ?? null}
-                        onClearError={onClearAudioError}
                         onRecordingStateChange={(on) => reportMicrophone('', on)}
-                        onRecordingComplete={(audioBlob) => {
-                          if (transcriptionBlocked) return;
-                          if (!sermonId) return;
-                          sendRecording('', {
-                            audioBlob,
-                            sectionId: containerId,
-                            sermonId,
-                    ownerId: recordingOwner.ownerId,
-                    isCurrent: recordingOwner.isCurrent,
-                    onDraftCaptured: draftId => recordingOwner.remember('point', draftId),
-                            pointId: point.id,
-                            setAudioError,
-                            onAudioThoughtCreated,
-                            t,
-                            errorContext: "Error recording audio for outline point:",
-                          });
-                        }}
-                        isProcessing={submittingRecordings.has('')}
-                        onError={(error) => {
-                          onRecordingFailure?.(point.id);
-                          setAudioError(error);
-                        }}
+                        onRecordingComplete={(audioBlob) => voice?.enqueue(audioBlob, { sectionId: containerId, pointId: point.id })}
+                        onError={sayRecorderFailure}
                       />
                     </>
                   )}
@@ -567,6 +493,10 @@ export const OutlinePointCard: React.FC<{
           )}
         />
 
+        {incomingTakes.length > 0 && (
+          <div className="mx-1 my-2 space-y-2">{incomingTakes.map(take => <IncomingTakeRow key={take.id} take={take} />)}</div>
+        )}
+
         {/* The point's own lane of thoughts, its sub-points' lanes inside it */}
         {!isCollapsed && <PointThoughtLane
           pointItems={pointItems}
@@ -582,7 +512,7 @@ export const OutlinePointCard: React.FC<{
           onEditSubPoint={onEditSubPoint}
           onDeleteSubPoint={onDeleteSubPoint}
           getAffectedThoughtCount={(spId) => pointItems.filter((it) => it.subPointId === spId).length}
-          // Sent under another point, a sub-point's lane is drawn anew there: not while the block records or sends a take.
+          // Sent under another point, a sub-point's lane is drawn anew there: not while the block records.
           onMoveSubPoint={isFocusMode || isRecordingBusy ? undefined : onMoveSubPoint}
           handOutline={isFocusMode ? undefined : handOutline}
           carryHeld={carryHeld || isRecordingBusy || isEditingLocally}
