@@ -15,8 +15,6 @@ export interface AudioRecorderProps {
   title?: string;
   className?: string;
   onRetry?: () => void;
-  retryCount?: number;
-  maxRetries?: number;
   transcriptionError?: FailureWords | null;
   /** The month's allowance is spent: the same step cannot succeed on a second press. */
   transcriptionLimitReached?: boolean;
@@ -61,22 +59,11 @@ export interface RecordingActionButtonsProps {
   t: TranslationFn;
 }
 
-export interface RetryTranscriptionButtonProps {
-  show: boolean;
-  onRetry: () => void;
-  appliedVariant: RecorderVariant;
-  retryCount: number;
-  maxRetries: number;
-  t: TranslationFn;
-}
-
 export interface AudioRecoveryPanelProps {
   show: boolean;
   audioUrl: string | null;
   errorMessage: string | null;
   appliedVariant: RecorderVariant;
-  retryCount: number;
-  maxRetries: number;
   isProcessing: boolean;
   /** The month's allowance is spent, so trying the same step again cannot succeed. */
   limitReached?: boolean;

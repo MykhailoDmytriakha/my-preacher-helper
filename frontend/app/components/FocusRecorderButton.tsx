@@ -8,6 +8,7 @@ import { useRecordingDiscard } from '@/hooks/useRecordingDiscard';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { buildRecordingFilename, downloadBlobToDevice, getBestSupportedFormat, logAudioInfo, hasKnownIssues } from "@/utils/audioFormatUtils";
 import { getAudioGracePeriod, getAudioRecordingDuration } from "@/utils/audioRecorderConfig";
+import { SPEECH_BITS_PER_SECOND } from '@/utils/uploadableAudio';
 import { useTranslation } from '@locales/useTranslation';
 
 import { AudioRecoveryPanel } from "./audio-recorder/AudioRecorderControls";
@@ -27,8 +28,6 @@ interface FocusRecorderButtonProps {
   title?: string;
   size?: 'normal' | 'small'; // Size variant for different contexts
   onRetry?: () => void;
-  retryCount?: number;
-  maxRetries?: number;
   /** Kept as words and said here, in the language on screen when drawn. */
   transcriptionError?: FailureWords | null;
   /** The month's allowance is spent: the same step cannot succeed on a second press. */
@@ -329,8 +328,6 @@ export const FocusRecorderButton = ({
   title,
   size = 'normal',
   onRetry,
-  retryCount = 0,
-  maxRetries = 3,
   transcriptionError,
   transcriptionLimitReached = false,
   failedAudio,
@@ -479,7 +476,8 @@ export const FocusRecorderButton = ({
       }
 
       mediaRecorder.current = new MediaRecorder(stream, {
-        mimeType: bestFormat
+        mimeType: bestFormat,
+        audioBitsPerSecond: SPEECH_BITS_PER_SECOND,
       });
 
       const recorder = mediaRecorder.current;
@@ -712,7 +710,8 @@ export const FocusRecorderButton = ({
 
   const isFinalizing = isSessionActive && !isInitializing && !isRecording;
   const buttonState = getButtonState({ isProcessing: isProcessing || isFinalizing, isInitializing, isRecording, isPaused });
-  const isButtonDisabled = disabled || isProcessing || isInitializing || isFinalizing;
+  // A reason not to start (the allowance ran out meanwhile) never takes «Stop» away from a recording that is on.
+  const isButtonDisabled = (disabled && !isRecording) || isProcessing || isInitializing || isFinalizing;
 
   const sizeConfig = SIZE_CONFIG[size];
   const mainButtonLabel = t(MAIN_BUTTON_LABEL_KEYS[buttonState]);
@@ -799,8 +798,6 @@ export const FocusRecorderButton = ({
         audioUrl={storedAudioUrl}
         errorMessage={transcriptionError ? sayFailure(transcriptionError, t) : null}
         appliedVariant="mini"
-        retryCount={retryCount}
-        maxRetries={maxRetries}
         isProcessing={isProcessing || isDiscarding || disabled || isSessionActive}
         onRetry={retrySavedRecording}
         onRecordAgain={recordAgain}

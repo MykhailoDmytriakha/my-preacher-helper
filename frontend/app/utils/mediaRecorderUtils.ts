@@ -3,6 +3,7 @@
  */
 
 import { AUDIO_MIME_PREFIX, DEFAULT_AUDIO_FORMAT } from '@/utils/audioFileUtils';
+import { SPEECH_BITS_PER_SECOND } from '@/utils/uploadableAudio';
 
 // Types for MediaRecorder configuration
 export interface MediaRecorderConfig {
@@ -130,7 +131,7 @@ export function createConfiguredMediaRecorder(
   onStop: () => Promise<void>,
   onError: () => void
 ): MediaRecorder {
-  const mediaRecorder = new MediaRecorder(stream, { mimeType });
+  const mediaRecorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: SPEECH_BITS_PER_SECOND });
 
   mediaRecorder.ondataavailable = onDataAvailable;
   mediaRecorder.onstop = onStop;

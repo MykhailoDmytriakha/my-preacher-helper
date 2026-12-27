@@ -15,7 +15,6 @@ export default function UnsavedTakePanel({ blob, onRetry, onDiscard }: { blob: B
     setUrl(created);
     return () => URL.revokeObjectURL(created);
   }, [blob]);
-  return <AudioRecoveryPanel show titleKey="audio.draft.unsavedTitle" audioUrl={url} errorMessage={t('audio.draft.saveFailed')} appliedVariant="standard"
-    retryCount={0} maxRetries={3} isProcessing={false} onRetry={onRetry} onDiscard={onDiscard}
+  return <AudioRecoveryPanel show titleKey="audio.draft.unsavedTitle" audioUrl={url} errorMessage={t('audio.draft.saveFailed')} appliedVariant="standard" isProcessing={false} onRetry={onRetry} onDiscard={onDiscard}
     onDownload={() => downloadBlobToDevice(blob, buildRecordingFilename(blob.type))} t={t} className="mt-2" />;
 }

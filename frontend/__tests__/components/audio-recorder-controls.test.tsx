@@ -8,7 +8,6 @@ import {
   MainRecordButton,
   RecordingActionButtons,
   RecordingProgress,
-  RetryTranscriptionButton,
   SplitRecordButton,
 } from "@/components/audio-recorder/AudioRecorderControls";
 
@@ -211,37 +210,6 @@ describe("AudioRecorderControls", () => {
     expect(onResume).toHaveBeenCalledTimes(1);
   });
 
-  it("covers retry button visibility and click handling", () => {
-    const onRetry = jest.fn();
-    const { rerender, container } = render(
-      <RetryTranscriptionButton
-        show={false}
-        onRetry={onRetry}
-        appliedVariant="standard"
-        retryCount={0}
-        maxRetries={3}
-        t={t}
-      />
-    );
-
-    expect(container).toBeEmptyDOMElement();
-
-    rerender(
-      <RetryTranscriptionButton
-        show={true}
-        onRetry={onRetry}
-        appliedVariant="mini"
-        retryCount={1}
-        maxRetries={3}
-        t={t}
-      />
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "audio.retryTranscription" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("audio.retryTranscription (2/3)")).toBeInTheDocument();
-  });
-
   it("renders the saved-audio recovery panel and wires recovery actions", () => {
     const onRetry = jest.fn();
     const onRecordAgain = jest.fn();
@@ -252,8 +220,6 @@ describe("AudioRecorderControls", () => {
         audioUrl="blob:recording"
         errorMessage="transcription failed"
         appliedVariant="mini"
-        retryCount={0}
-        maxRetries={3}
         isProcessing={false}
         onRetry={onRetry}
         onRecordAgain={onRecordAgain}
@@ -270,8 +236,6 @@ describe("AudioRecorderControls", () => {
         audioUrl="blob:recording"
         errorMessage="transcription failed"
         appliedVariant="standard"
-        retryCount={1}
-        maxRetries={3}
         isProcessing={false}
         onRetry={onRetry}
         onRecordAgain={onRecordAgain}
@@ -291,10 +255,11 @@ describe("AudioRecorderControls", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(onRecordAgain).toHaveBeenCalledTimes(1);
     expect(onDiscard).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("audio-retry-count")).toHaveTextContent("2/3");
+    // No count of attempts: it read as if the last one would lose the recording.
+    expect(screen.getByRole("button", { name: "audio.retryTranscription" })).toHaveTextContent(/^audio\.retryTranscription$/);
   });
 
-  it("disables recovery retry actions while processing or after max attempts", () => {
+  it("disables recovery retry actions only while processing", () => {
     const onRetry = jest.fn();
     const { rerender } = render(
       <AudioRecoveryPanel
@@ -302,8 +267,6 @@ describe("AudioRecorderControls", () => {
         audioUrl="blob:recording"
         errorMessage="boom"
         appliedVariant="mini"
-        retryCount={3}
-        maxRetries={3}
         isProcessing={false}
         onRetry={onRetry}
         onRecordAgain={jest.fn()}
@@ -312,7 +275,7 @@ describe("AudioRecorderControls", () => {
       />
     );
 
-    expect(screen.getByRole("button", { name: "audio.retryTranscription" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "audio.retryTranscription" })).toBeEnabled();
 
     rerender(
       <AudioRecoveryPanel
@@ -320,8 +283,6 @@ describe("AudioRecorderControls", () => {
         audioUrl="blob:recording"
         errorMessage="boom"
         appliedVariant="mini"
-        retryCount={0}
-        maxRetries={3}
         isProcessing={true}
         onRetry={onRetry}
         onRecordAgain={jest.fn()}
@@ -351,8 +312,6 @@ describe("AudioRecorderControls", () => {
         audioUrl="blob:recording"
         errorMessage="audio.limitReached"
         appliedVariant="standard"
-        retryCount={0}
-        maxRetries={3}
         isProcessing={false}
         limitReached={true}
         onRetry={jest.fn()}
@@ -377,8 +336,6 @@ describe("AudioRecorderControls", () => {
         audioUrl="blob:recording"
         errorMessage="transcription failed"
         appliedVariant="standard"
-        retryCount={0}
-        maxRetries={3}
         isProcessing={false}
         onRetry={jest.fn()}
         onRecordAgain={jest.fn()}

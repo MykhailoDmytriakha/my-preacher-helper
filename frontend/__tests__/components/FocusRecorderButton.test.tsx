@@ -909,6 +909,15 @@ describe('FocusRecorderButton', () => {
       await waitFor(() => expect(onRecordingComplete).toHaveBeenCalledWith(expect.any(Blob)));
     });
 
+    it('keeps «Stop» when the allowance runs out during the recording', async () => {
+      mockGetUserMedia.mockResolvedValue(stream());
+      const { rerender } = render(<FocusRecorderButton onRecordingComplete={jest.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'audio.newRecording' }));
+      await screen.findByRole('button', { name: 'audio.stopRecording' });
+      rerender(<FocusRecorderButton onRecordingComplete={jest.fn()} disabled />);
+      expect(screen.getByRole('button', { name: 'audio.stopRecording' })).toBeEnabled();
+    });
+
     it('offers the failed take, not the last one recorded, and not over a recording that is on', async () => {
       mockGetUserMedia.mockResolvedValue(stream());
       const failed = new Blob(['failed first take'], { type: 'audio/webm' });

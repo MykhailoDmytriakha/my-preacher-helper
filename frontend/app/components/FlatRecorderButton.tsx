@@ -26,8 +26,6 @@ interface FlatRecorderButtonProps {
   title?: string;
   className?: string;
   onRetry?: () => void;
-  retryCount?: number;
-  maxRetries?: number;
   transcriptionError?: FailureWords | null;
   /** The month's allowance is spent: the same step cannot succeed on a second press. */
   transcriptionLimitReached?: boolean;
@@ -195,8 +193,6 @@ export function FlatRecorderButton({
   title,
   className = "",
   onRetry,
-  retryCount = 0,
-  maxRetries = 3,
   transcriptionError,
   transcriptionLimitReached = false,
   onClearError,
@@ -316,8 +312,6 @@ export function FlatRecorderButton({
         audioUrl={storedAudioUrl}
         errorMessage={transcriptionErrorMessage}
         appliedVariant="mini"
-        retryCount={retryCount}
-        maxRetries={maxRetries}
         isProcessing={isProcessing || isDiscarding || disabled || recordingState !== "idle"}
         onRetry={retryTranscription}
         onRecordAgain={recordAgain}

@@ -2,6 +2,7 @@ import { isUsageCapReachedError } from '@/services/usageLimits';
 import { logFailureOnce, type FailureWords } from '@/utils/actionFailureMessage';
 import { ranOutOfTime } from '@/utils/aiTimeFailure';
 import { apiClient } from '@/utils/apiClient';
+import { appendRecording, uploadableAudio } from '@/utils/uploadableAudio';
 
 import { TRANSCRIPTION_RETRY_HEADER } from './transcriptionResponse';
 
@@ -50,6 +51,7 @@ export type TranscriptionErrorKind =
   | 'auth'
   | 'invalid_audio'
   | 'too_long'
+  | 'too_large'
   | 'bad_request'
   | 'network'
   | 'server'
@@ -80,6 +82,7 @@ const KIND_SEVERITY: readonly TranscriptionErrorKind[] = [
   'auth',
   'invalid_audio',
   'too_long',
+  'too_large',
   'bad_request',
   'rate_limit',
   'server',
@@ -159,6 +162,7 @@ async function readTranscriptionBody(response: Response): Promise<TranscriptionR
 // (Popper Major 4.)
 function kindFromHttpStatus(status: number): TranscriptionErrorKind {
   if (status === 429) return 'rate_limit';
+  if (status === 413) return 'too_large';
   if (status === 401) return 'auth';
   if (status === 400 || status === 403 || status === 404 || status === 422) return 'bad_request';
   if (status >= 500) return 'server';
@@ -192,11 +196,17 @@ export async function transcribeAudioWithRetry(
 
   const attempts: TranscriptionAttemptError[] = [];
   let originalText: string | undefined;
+  let recording: Blob;
+  try {
+    recording = await uploadableAudio(blob);
+  } catch (error) {
+    throw new TranscriptionClientError([{ kind: 'too_large', status: 413, message: error instanceof Error ? error.message : String(error) }]);
+  }
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const isLast = attempt === maxRetries;
 
-    const formData = buildTranscriptionFormData(blob, options.fields);
+    const formData = buildTranscriptionFormData(recording, options.fields);
 
     let response: Response;
     try {
@@ -284,7 +294,9 @@ export function transcriptionFailureWords(error: unknown, fallbackKey = 'audio.t
     return keys.length === 1 ? { key: keys[0] } : { parts: keys.map(key => ({ key })) };
   }
   if (ranOutOfTime(error)) return { key: 'errors.aiOutOfTime' };
-  const kind = (error as { kind?: unknown } | null)?.kind;
+  // The host refuses a heavy request before our route can say what is wrong with it.
+  const { kind, status } = (error ?? {}) as { kind?: unknown; status?: unknown };
+  if (status === 413) return { key: 'audio.transcribeError.too_large' };
   if (KIND_SEVERITY.includes(kind as TranscriptionErrorKind)) return { key: `audio.transcribeError.${kind as string}` };
   logFailureOnce(error);
   return { key: fallbackKey };
@@ -292,7 +304,7 @@ export function transcriptionFailureWords(error: unknown, fallbackKey = 'audio.t
 
 function buildTranscriptionFormData(blob: Blob, fields: TranscribeWithRetryOptions['fields']): FormData {
   const formData = new FormData();
-  formData.append('audio', blob, 'recording.webm');
+  appendRecording(formData, blob);
   for (const [key, value] of Object.entries(fields ?? {})) {
     formData.append(key, value);
   }

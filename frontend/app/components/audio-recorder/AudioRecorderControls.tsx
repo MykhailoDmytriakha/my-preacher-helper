@@ -17,7 +17,6 @@ import type {
   MainRecordButtonProps,
   RecordingActionButtonsProps,
   RecordingProgressProps,
-  RetryTranscriptionButtonProps,
   SplitRecordButtonProps,
 } from "./types";
 
@@ -277,28 +276,6 @@ export const RecordingActionButtons = ({
   );
 };
 
-export const RetryTranscriptionButton = ({
-  show,
-  onRetry,
-  appliedVariant,
-  retryCount,
-  maxRetries,
-  t,
-}: RetryTranscriptionButtonProps) => {
-  if (!show) return null;
-
-  return (
-    <button
-      type="button"
-      onClick={onRetry}
-      className={`${appliedVariant === "mini" ? "px-4 py-2 text-sm font-medium" : "px-4 py-2"} rounded-lg border border-orange-300 bg-orange-50 text-orange-700 transition-colors hover:bg-orange-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 dark:border-orange-600 dark:bg-orange-900/30 dark:text-orange-300 dark:hover:bg-orange-900/50`}
-      aria-label={t(AUDIO_TRANSLATION_KEYS.RETRY_TRANSCRIPTION)}
-    >
-      {t(AUDIO_TRANSLATION_KEYS.RETRY_TRANSCRIPTION)} ({retryCount + 1}/{maxRetries})
-    </button>
-  );
-};
-
 /**
  * NOTHING WAS LOST HERE, AND THE PANEL HAS TO LOOK LIKE IT.
  *
@@ -318,8 +295,6 @@ export const AudioRecoveryPanel = ({
   audioUrl,
   errorMessage,
   appliedVariant,
-  retryCount,
-  maxRetries,
   isProcessing,
   limitReached = false,
   onRetry,
@@ -335,7 +310,7 @@ export const AudioRecoveryPanel = ({
   usePanelPosition(panelRef, Boolean(floating && show && audioUrl && errorMessage), className);
   if (!show || !audioUrl || !errorMessage) return null;
 
-  const canRetry = !limitReached && retryCount < maxRetries && !isProcessing;
+  const canRetry = !limitReached && !isProcessing;
   const compact = appliedVariant === "mini";
   const quietAction =
     "inline-flex min-w-fit flex-1 items-center justify-center whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 ring-1 ring-inset ring-slate-200 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800";
@@ -369,8 +344,8 @@ export const AudioRecoveryPanel = ({
 
       {!limitReached && (
         /**
-         * Present but refusing is right while the attempt is in flight or spent — the button
-         * stays where the hand expects it, and the counter beside it says why. Past the limit
+         * Present but refusing is right while the attempt is in flight. Attempts are not counted: «2/3» read as
+         * if the third failure would lose the thought (the owner, 2026-12-26), while nothing ever does. Past the limit
          * it is gone instead: it cannot come back this month, and a permanently dead control
          * is a question with no answer.
          */
@@ -382,9 +357,6 @@ export const AudioRecoveryPanel = ({
           aria-label={t(AUDIO_TRANSLATION_KEYS.RETRY_TRANSCRIPTION)}
         >
           {t(AUDIO_TRANSLATION_KEYS.RETRY_TRANSCRIPTION)}
-          <span className="text-xs font-medium tabular-nums text-blue-100" data-testid="audio-retry-count">
-            {Math.min(retryCount + 1, maxRetries)}/{maxRetries}
-          </span>
         </button>
       )}
 

@@ -5,6 +5,7 @@ import { withStatus } from '@/utils/aiTimeFailure';
 import { apiClient } from '@/utils/apiClient';
 import { isConnectionFailure } from '@/utils/connectionFailure';
 import { getTranscriptionAuthorizationHeaders } from '@/utils/transcriptionRetryClient';
+import { appendRecording, uploadableAudio } from '@/utils/uploadableAudio';
 
 const AUDIO_RETRY_DELAY_MS = process.env.NODE_ENV === 'test' ? 0 : 1200;
 
@@ -40,7 +41,7 @@ function buildTranscriptionFailureMessage(params: {
 function audioThoughtForm(audioBlob: Blob, sermonId: string, outlinePointId?: string, subPointId?: string,
   recording?: { id: string; sectionId?: string }): FormData {
   const formData = new FormData();
-  formData.append("audio", audioBlob, "recording.webm");
+  appendRecording(formData, audioBlob);
   formData.append("sermonId", sermonId);
   if (recording) {
     formData.append('recordingId', recording.id);
@@ -73,7 +74,7 @@ export const createAudioThought = async (
   try {
     console.log(`transcribeAudio: Starting transcription process. Attempt ${retryCount + 1}/${maxRetries + 1}`);
 
-    const formData = audioThoughtForm(audioBlob, sermonId, outlinePointId, subPointId, recording);
+    const formData = audioThoughtForm(await uploadableAudio(audioBlob), sermonId, outlinePointId, subPointId, recording);
 
     console.log(
       `transcribeAudio: Sending audio blob and sermon id ${sermonId} to /api/thoughts.`
@@ -169,7 +170,7 @@ type ThoughtTranscriptionResult = {
 export const transcribeThoughtAudio = async (audioBlob: Blob): Promise<ThoughtTranscriptionResult> => {
   try {
     const formData = new FormData();
-    formData.append("audio", audioBlob, "recording.webm");
+    appendRecording(formData, await uploadableAudio(audioBlob));
     const headers = await getTranscriptionAuthorizationHeaders();
 
     const response = await apiClient('/api/thoughts/transcribe', {

@@ -5,7 +5,7 @@ import { AudioRecoveryPanel } from '@/components/audio-recorder/AudioRecorderCon
 const t = (key: string) => key;
 const actions = { onRetry: jest.fn(), onRecordAgain: jest.fn(), onDiscard: jest.fn() };
 const defaults = { show: true, audioUrl: 'blob:retained-source', errorMessage: 'Recognition failed', appliedVariant: 'mini' as const,
-  retryCount: 0, maxRetries: 3, isProcessing: false, t, ...actions };
+  isProcessing: false, t, ...actions };
 let placement = { edge: 46, width: 320, side: 'right' as 'right' | 'left' };
 let reads = 0;
 const originalWidth = window.innerWidth;
