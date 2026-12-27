@@ -18,6 +18,7 @@ import { orphanedCells } from "../OrphanedPlanText";
 import { showDirtyPlanCells, showPlanCellDrafts } from "../planDraftCheckpoint";
 import { usePlanTextBaseline } from "../planTextBaseline";
 import { usePlanWriter } from "../planWriter";
+import { mapPoints, useOutlineWrite } from "../useOutlineWrite";
 import { usePendingPlanCells } from "../usePendingPlanCells";
 import usePlanTextDraft, { type PlanCellBackupAuthority } from "../usePlanTextDraft";
 import { useSettledPlanCells } from '../useSettledPlanCells';
@@ -25,7 +26,7 @@ import { useSettledPlanCells } from '../useSettledPlanCells';
 import type { DurablePlanState } from "../planDraftCheckpoint";
 import type { SermonSectionKey } from "../types";
 import type { ObservedTextAppend } from '@/components/ui/richMarkdownComposition';
-import type { Sermon, SermonOutline, SermonPoint } from "@/models/models";
+import type { Sermon, SermonOutline } from "@/models/models";
 
 const SAVE_POINT_ERROR_KEY = "errors.failedToSavePoint";
 const containsParagraph = (text: string, paragraph: string) => ("\n\n" + text + "\n\n").includes("\n\n" + paragraph + "\n\n");
@@ -180,15 +181,7 @@ export function useManualConspectus({
     modifiedRef.current = modifiedNodeIds;
   }, [modifiedNodeIds]);
 
-  /**
-   * The skeleton this screen OPENED with. `updateSermonOutline` merges against it by point
-   * id, which is what lets a point added on a phone survive a save from a laptop that never
-   * saw it. Only an answered local outline edit may advance it.
-   */
-  const confirmedOutlineRef = useRef<SermonOutline | null | undefined>(undefined);
-  useEffect(() => {
-    confirmedOutlineRef.current = undefined;
-  }, [sermon?.id]);
+  const { confirmedOutlineRef, persistOutline, renamePoint, renameSubPoint } = useOutlineWrite(sermon?.id, sermonRef, t);
 
   /**
    * Seed the cells from storage — understanding BOTH shapes, because production and local
@@ -556,27 +549,6 @@ export function useManualConspectus({
   // Wired after definition so the refusal message can re-enter it without a circular hook.
   saveModifiedRef.current = saveModified;
 
-  /** Returns whether the skeleton actually reached storage — deletions need the answer. */
-  const persistOutline = useCallback(async (nextOutline: SermonOutline): Promise<boolean> => {
-    const currentSermon = sermonRef.current;
-    if (!currentSermon) return false;
-
-    if (confirmedOutlineRef.current === undefined) {
-      confirmedOutlineRef.current = currentSermon.outline ?? null;
-    }
-    const baseOutline = confirmedOutlineRef.current;
-
-    try {
-      const saved = await planWriter.updateSermonOutline(currentSermon.id, nextOutline, baseOutline, "preferMine");
-      if (saved) confirmedOutlineRef.current = saved;
-      return true;
-    } catch (error) {
-      debugLog("Manual plan outline write failed", { sermonId: currentSermon.id, error });
-      toast.error(t(writeFailureTranslationKey(error, "errors.failedToSaveOutline")));
-      return false;
-    }
-  }, [planWriter, t]);
-
   /**
    * A DELETED NODE MUST NOT KEEP THOUGHTS ATTACHED TO IT — the structure editor detaches
    * them, and this screen deletes the same nodes. Left attached, a thought points at
@@ -608,15 +580,6 @@ export function useManualConspectus({
     ) ?? null;
   }, []);
 
-  const mapPoints = (
-    outline: SermonOutline,
-    change: (points: SermonPoint[]) => SermonPoint[]
-  ): SermonOutline => ({
-    introduction: change(outline.introduction ?? []),
-    main: change(outline.main ?? []),
-    conclusion: change(outline.conclusion ?? []),
-  });
-
   const addPoint = useCallback((section: SermonSectionKey, title: string) => {
     const text = normalizeCapitalizedTitle(title);
     if (!text) return;
@@ -635,42 +598,6 @@ export function useManualConspectus({
       ...outline,
       [section]: [...(outline[section] ?? []), { id: newClientId(), text }],
     });
-  }, [persistOutline]);
-
-  /**
-   * RENAMING BELONGS WHERE THE TEXT IS WRITTEN.
-   *
-   * A point's wording is refined while filling it in — that is when you discover what it is
-   * actually about. Without this the only way to change a heading was to leave for the
-   * structure editor and come back, which is why plans here carried headings their author had
-   * already outgrown.
-   *
-   * An empty name is refused rather than stored: a nameless point is unreachable in every
-   * list, and "I cleared the field" is never a request for that.
-   */
-  const renamePoint = useCallback((pointId: string, title: string) => {
-    const text = normalizeCapitalizedTitle(title);
-    const outline = sermonRef.current?.outline;
-    if (!text || !outline) return;
-    void persistOutline(mapPoints(outline, (points) => points.map((point) => (
-      point.id === pointId ? { ...point, text } : point
-    ))));
-  }, [persistOutline]);
-
-  const renameSubPoint = useCallback((pointId: string, subPointId: string, title: string) => {
-    const text = normalizeCapitalizedTitle(title);
-    const outline = sermonRef.current?.outline;
-    if (!text || !outline) return;
-    void persistOutline(mapPoints(outline, (points) => points.map((point) => (
-      point.id === pointId
-        ? {
-            ...point,
-            subPoints: (point.subPoints ?? []).map((sub) => (
-              sub.id === subPointId ? { ...sub, text } : sub
-            )),
-          }
-        : point
-    ))));
   }, [persistOutline]);
 
   const addSubPoint = useCallback((pointId: string, title: string) => {

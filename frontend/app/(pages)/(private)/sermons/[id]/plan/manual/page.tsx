@@ -27,6 +27,7 @@ import { useTranslation } from "@locales/useTranslation";
 import { useEngineSermonSource } from "../../hooks/useEngineSermonSource";
 import { SECTION_TONE_CLASSES } from "../constants";
 import { copyFormattedFromElement } from "../copyFormattedFromElement";
+import { EditableTitle } from "../EditableTitle";
 import { mergeOrphans, OrphanedPlanText, orphanedCells } from "../OrphanedPlanText";
 import { PlanCellDocument, PlanCellEditor } from "../PlanCellEditor";
 import { PlanCellEditToggle } from "../PlanCellEditToggle";
@@ -93,73 +94,6 @@ interface ManualPointCardProps {
   format: (nodeId: string, markdown: string) => string;
 }
 
-/**
- * A HEADING THAT CAN BE REWRITTEN IN PLACE.
- *
- * The wording of a point is refined while its text is being written — that is when you find
- * out what it is really about. Until now the only way to change it was to leave for the
- * structure editor and come back, so plans here carried headings their author had outgrown.
- *
- * Enter and leaving the field commit; Escape restores what was there. An empty name is never
- * committed: a nameless point is unreachable in every list, and clearing the field is never a
- * request for that.
- */
-const EditableTitle = ({
-  value,
-  onRename,
-  className,
-  ariaLabel,
-}: {
-  value: string;
-  onRename: (next: string) => void;
-  className?: string;
-  ariaLabel: string;
-}) => {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value);
-
-  const commit = () => {
-    setEditing(false);
-    const next = draft.trim();
-    if (!next || next === value) {
-      setDraft(value);
-      return;
-    }
-    onRename(next);
-  };
-
-  if (!editing) {
-    return (
-      <button
-        type="button"
-        onClick={() => { setDraft(value); setEditing(true); }}
-        aria-label={ariaLabel}
-        className={`min-w-0 truncate rounded px-1 text-left hover:bg-black/5 dark:hover:bg-white/10 ${className ?? ""}`}
-      >
-        {value}
-      </button>
-    );
-  }
-
-  return (
-    <input
-      autoFocus
-      value={draft}
-      aria-label={ariaLabel}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={(event) => {
-        // Disabling the enclosing fieldset can move focus to the comparison. Keep the unfinished title.
-        if (!event.currentTarget.matches(':disabled')) commit();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") { event.preventDefault(); commit(); }
-        if (event.key === "Escape") { setDraft(value); setEditing(false); }
-      }}
-      className={`min-w-0 flex-1 rounded border border-gray-300 bg-white px-1 py-0.5 text-inherit dark:border-gray-600 dark:bg-gray-900 ${className ?? ""}`}
-    />
-  );
-};
-
 const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text, noteMode, readOnly = false, awaitingChoice, filedNotes,
   editingIds, onSetEditing, versions: allVersions, versionActions, format }: ManualPointCardProps) => {
   const { t } = useTranslation();
@@ -191,12 +125,10 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
       <h3 className={`mb-2 flex items-center justify-between gap-2 text-lg font-semibold ${tone.text} ${hoverActions.row}`}>
         <span className="flex min-w-0 flex-1 items-baseline gap-1">
           <span className="shrink-0 opacity-60">{index + 1}.</span>
-          {readOnly ? <span className="min-w-0 truncate px-1">{point.text}</span> : <EditableTitle
+          {readOnly ? <span className="min-w-0 px-1 [overflow-wrap:anywhere]">{point.text}</span> : <EditableTitle
             value={point.text}
             ariaLabel={t("plan.renamePoint")}
             onRename={(next) => conspectus.renamePoint(point.id, next)}
-            // On a phone the versions leave the name a third of the line: it goes on to the next one instead of being cut.
-            className={versions && "max-sm:whitespace-normal"}
           />}
         </span>
         {!readOnly && <div className="flex shrink-0 items-center gap-2">
@@ -246,7 +178,7 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
               <h4 className={`mb-2 flex items-center justify-between gap-2 text-base font-semibold ${tone.text} ${hoverActions.row}`}>
                 <span className="flex min-w-0 flex-1 items-baseline gap-1">
                   <span className="shrink-0 opacity-60">{node.label}</span>
-                  {readOnly ? <span className="min-w-0 truncate px-1">{node.heading}</span> : <EditableTitle
+                  {readOnly ? <span className="min-w-0 px-1 [overflow-wrap:anywhere]">{node.heading}</span> : <EditableTitle
                     value={node.heading}
                     ariaLabel={t("plan.renameSubPoint")}
                     onRename={(next) => conspectus.renameSubPoint(point.id, node.id, next)}

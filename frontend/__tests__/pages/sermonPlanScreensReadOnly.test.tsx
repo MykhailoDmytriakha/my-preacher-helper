@@ -192,6 +192,12 @@ describe('a structure question on the hand-written plan', () => {
     }
   });
 
+  it('holds the names of the points on the screen from thoughts', () => {
+    mockChoice = true;
+    renderPage(<AiPlanPage />);
+    for (const name of ['plan.renamePoint', 'plan.renameSubPoint']) expect(screen.getAllByRole('button', { name })[0]).toBeDisabled();
+  });
+
   it('holds an unfinished title through focus leaving for the choice', () => {
     const client = new QueryClient();
     const show = () => <QueryClientProvider client={client}><ManualConspectusPage /></QueryClientProvider>;

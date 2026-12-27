@@ -11,10 +11,11 @@ import PlanVolumeSelector from "@/components/plan/PlanVolumeSelector";
 import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
+import hoverActions from "@/components/ui/HoverActions.module.css";
 import { Plan, Sermon, SermonPoint, Thought } from "@/models/models";
-import { editsBehind, editsOfPoint } from "@/utils/planEdits";
 import { markdownPreviewText } from '@/utils/markdownPlainText';
 import { BOARD_EDGE, INNER_FRAME_SIDE, LEVEL_INDENT, OUTER_FRAME_SIDE, WORDS_IN_OUTER_FRAME } from '@/utils/phoneWidth';
+import { editsBehind, editsOfPoint } from "@/utils/planEdits";
 import { formatLegacyPlanHeadings } from "@/utils/planHierarchy";
 import { legacyPlanCellFormatter, legacySectionText, readPlanText } from "@/utils/planText";
 import { buildSubPointRenderableEntries } from "@/utils/subPoints";
@@ -28,14 +29,14 @@ import {
   SECTION_TONE_CLASSES,
   TRANSLATION_KEYS,
 } from "./constants";
+import { EditableTitle } from "./EditableTitle";
 import { PlanCellEditor } from "./PlanCellEditor";
 import { PlanCellEditToggle } from "./PlanCellEditToggle";
+import PlanEditsWindow from "./PlanEditsWindow";
 import PlanMarkdownGlobalStyles from "./PlanMarkdownGlobalStyles";
 import PlanMissingParts from "./PlanMissingParts";
 import { planNodesForPoint, pointHasContent } from "./planNodes";
-import PlanEditsWindow from "./PlanEditsWindow";
 import { PlanPointRequest, PlanVersionCell, PlanVersionNotes, PlanVersionTurn, versionSaveLabel } from "./PlanPointVersions";
-
 import { roundOnScreen, showsCells } from "./usePlanEdits";
 
 import type { PlanPointResult } from "./planPointResult.client";
@@ -127,6 +128,13 @@ export type PlanPointTexts = {
   /** Measures the pair of cards of the point anew, shorter ones too. */
   refit: (pointId: string) => void;
 };
+/** Rewriting a point's name in its card: the name is the structure's (`useOutlineWrite`). Held while a question about the structure waits. */
+export type PlanPointNames = {
+  held: boolean;
+  renamePoint: (pointId: string, title: string) => void;
+  renameSubPoint: (pointId: string, subPointId: string, title: string) => void;
+};
+
 /** The rounds of his edits (`usePlanEdits`) and the window where he says them. */
 export type PlanPointEdits = {
   openId: string | null;
@@ -166,6 +174,7 @@ interface PlanMainLayoutContextValue {
   generatingIds: Record<string, boolean>;
   texts: PlanPointTexts;
   edits?: PlanPointEdits;
+  names?: PlanPointNames;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   generatedContent: Record<string, string>;
@@ -385,6 +394,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
     setGeneratedContent,
     setModifiedContent,
     texts,
+    names,
     readOnly,
   } = usePlanMainLayoutContext();
 
@@ -449,10 +459,11 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
       key={outlinePoint.id}
       className={`h-full bg-white dark:bg-gray-800 border rounded-lg py-4 ${INNER_FRAME_SIDE[4]} shadow-sm`}
     >
-      <h3 className={`font-semibold text-lg mb-2 ${sectionToneClasses.text} flex justify-between items-center gap-2`}>
-        <span className="min-w-0">
-          <span className="mr-2 opacity-60">{pointIndex + 1}.</span>
-          {outlinePoint.text}
+      <h3 className={`font-semibold text-lg mb-2 ${sectionToneClasses.text} flex justify-between items-center gap-2 ${hoverActions.row}`}>
+        <span className="flex min-w-0 flex-1 items-baseline gap-1">
+          <span className="shrink-0 opacity-60">{pointIndex + 1}.</span>
+          {!names ? <span className="min-w-0 px-1">{outlinePoint.text}</span> : <EditableTitle value={outlinePoint.text}
+            ariaLabel={t("plan.renamePoint")} disabled={names.held} onRename={(next) => names.renamePoint(outlinePoint.id, next)} />}
         </span>
         {!readOnly && <div className="flex shrink-0 items-center gap-2">
           {versions && <PlanVersionTurn pointId={outlinePoint.id} versions={versions} actions={texts.actions} />}
@@ -484,9 +495,10 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
               className={node.kind === "subPoint" ? `${LEVEL_INDENT} border-l-2 ${sectionToneClasses.border}` : ""}
             >
               {node.kind === "subPoint" && (
-                <h4 className={`mb-1 flex items-baseline gap-2 text-base font-semibold ${sectionToneClasses.text}`}>
+                <h4 className={`mb-1 flex items-baseline gap-1 text-base font-semibold ${sectionToneClasses.text} ${hoverActions.row}`}>
                   <span className="shrink-0 opacity-60">{node.label}</span>
-                  <span className="min-w-0 flex-1">{node.heading}</span>
+                  {!names ? <span className="min-w-0 px-1">{node.heading}</span> : <EditableTitle value={node.heading}
+                    ariaLabel={t("plan.renameSubPoint")} disabled={names.held} onRename={(next) => names.renameSubPoint(outlinePoint.id, node.id, next)} />}
                 </h4>
               )}
               {cellEditing(node.id) && !looked ? (
@@ -716,6 +728,7 @@ export interface PlanMainLayoutProps {
   /** Texts of the points that are not in the plan, and requests for a text that have no answer. */
   texts?: PlanPointTexts;
   edits?: PlanPointEdits;
+  names?: PlanPointNames;
   aiBlocked: boolean;
   registerPairRef: RegisterPairedCardRef;
   introductionSectionRef: React.RefObject<HTMLDivElement | null>;
@@ -761,6 +774,7 @@ export default function PlanMainLayout({
   generatingIds,
   texts = NO_TEXTS,
   edits,
+  names,
   aiBlocked,
   registerPairRef,
   introductionSectionRef,
@@ -799,6 +813,7 @@ export default function PlanMainLayout({
     generatingIds,
     texts,
     edits: readOnly ? undefined : edits,
+    names: readOnly ? undefined : names,
     aiBlocked,
     registerPairRef,
     generatedContent,

@@ -10,6 +10,7 @@ import { ScriptureLinksInWindow } from "@/components/bible/VerseWindow";
 import PlanMarkdown from "@/components/plan/PlanMarkdown";
 import { usePlanVolume } from "@/components/plan/planVolume";
 import { OutlineWriteRecovery } from '@/components/sermon/OutlineWriteRecovery';
+import { structureChoicePending } from '@/components/sermon/structureChoicePending';
 import { Button } from "@/components/ui/Button";
 import { useEditorValues } from '@/components/ui/useEditorValue';
 import { DataDocumentProvider, useDataEngine } from '@/data-engine/react.client';
@@ -60,6 +61,7 @@ import { usePlanTextBaseline } from "./planTextBaseline";
 import { PlanWriterContext, usePlanWriter } from "./planWriter";
 import useCopyFormattedContent from "./useCopyFormattedContent";
 import { useEnginePlanWriter } from "./useEnginePlanWriter";
+import { useOutlineWrite } from "./useOutlineWrite";
 import usePairedPlanCardHeights from "./usePairedPlanCardHeights";
 import { usePendingPlanCells } from "./usePendingPlanCells";
 import usePlanActions from "./usePlanActions";
@@ -190,6 +192,10 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
 
   // Style for plan generation
   const planVolume = usePlanVolume();
+
+  // The names of the points are written here too, and wait while a question about the structure is open.
+  const { renamePoint, renameSubPoint } = useOutlineWrite(sermon?.id, sermonRef, t);
+  const pointNames = { held: structureChoicePending(source.document), renamePoint, renameSubPoint };
 
   // State to hold the combined generated content for each section
   /**
@@ -1210,6 +1216,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         generatingIds={generatingIds}
         texts={pointTexts}
         edits={pointEdits}
+        names={pointNames}
         aiBlocked={aiBlocked}
         registerPairRef={registerPairRef}
         introductionSectionRef={introductionSectionRef}
