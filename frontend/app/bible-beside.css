@@ -3,6 +3,9 @@
 [data-beside-move] [data-whole-window] { view-transition-name: beside-bar; }
 [data-beside-move] [data-beside-sheet]:not([data-away]) { view-transition-name: beside-sheet; }
 [data-beside-move] [data-sticker]:not([data-gone]) { view-transition-name: beside-sticker; }
+/* What goes back from the page to the bar (`[data-page-controls]`): the bar shows it at once, so the page's old picture must not. */
+[data-beside-move="close"] [data-page-controls]:not(:empty) { view-transition-name: beside-page-controls; }
+[data-beside-move]::view-transition-group(beside-page-controls) { display: none; }
 
 [data-beside-move]::view-transition { pointer-events: none; background: #fff; }
 .dark[data-beside-move]::view-transition { background: rgb(17 24 39); }

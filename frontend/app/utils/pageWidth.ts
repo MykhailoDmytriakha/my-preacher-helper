@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 import PAGE_WIDTH_STEPS from './pageWidthSteps.json';
 
 /**
@@ -86,6 +88,15 @@ export function watchPageMedia(query: string, onChange: (matches: boolean) => vo
     leave();
   };
 }
+
+const besideNow = () => insets !== NOTHING_BESIDE;
+const listen = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+
+/** Whether something stands beside the page now. It answers before the next paint: the page is never drawn once with the old answer. */
+export const usePageShared = (): boolean => useSyncExternalStore(listen, besideNow, () => false);
 
 /** What stands beside the page, for an element placed by hand in it; the app's bar has the whole window. */
 export const pageInsetsFor = (element?: Element | null): PageInsets => (element?.closest('[data-whole-window]') ? NOTHING_BESIDE : insets);

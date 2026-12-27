@@ -1,9 +1,10 @@
-import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
 import '@testing-library/jest-dom';
 import DashboardNav from '@/components/navigation/DashboardNav';
 import ModeToggle from '@/components/navigation/ModeToggle';
+import { setPageInsets } from '@/utils/pageWidth';
 import { runScenarios } from '@test-utils/scenarioRunner';
 import { TestProviders } from '../../../test-utils/test-providers';
 // Use mocked ModeToggle rendered inside DashboardNav and query by testids exposed there
@@ -127,6 +128,58 @@ jest.mock('react-i18next', () => ({
     } as Record<string, string>)[k] || k,
   })
 }));
+
+describe('the modes of a sermon beside the Bible', () => {
+  beforeEach(resetScenario);
+  afterEach(() => {
+    act(() => setPageInsets({ left: 0, right: 0 }));
+    window.localStorage.clear();
+  });
+
+  function Shell() {
+    const [slot, setSlot] = React.useState<HTMLElement | null>(null);
+    return <TestProviders><DashboardNav pageControls={slot} /><div data-testid="slot" ref={setSlot} /></TestProviders>;
+  }
+  const onBar = () => within(screen.getByTestId('slot')).queryByTestId('toggle-prep') === null;
+
+  it('stand on the page while it shares the window, and on the bar again after it, always once', () => {
+    render(<Shell />);
+    expect(onBar()).toBe(true);
+    act(() => setPageInsets({ left: 600, right: 0 }));
+    expect(screen.getAllByTestId('toggle-prep')).toHaveLength(1);
+    expect(onBar()).toBe(false);
+    act(() => setPageInsets({ left: 0, right: 500 }));
+    expect(onBar()).toBe(false);
+    act(() => setPageInsets({ left: 0, right: 0 }));
+    expect(screen.getAllByTestId('toggle-prep')).toHaveLength(1);
+    expect(onBar()).toBe(true);
+  });
+
+  it('switch from there, and keep the mode chosen when they move back', () => {
+    render(<Shell />);
+    act(() => setPageInsets({ left: 600, right: 0 }));
+    fireEvent.click(screen.getByTestId('toggle-raw'));
+    expect(pushMock).toHaveBeenCalledWith(expect.stringContaining('mode=raw'), { scroll: false });
+    act(() => setPageInsets({ left: 0, right: 0 }));
+    expect(screen.getByTestId('toggle-raw')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('take the keyboard along, to the mode chosen', () => {
+    render(<Shell />);
+    fireEvent.click(screen.getByTestId('toggle-raw'));
+    act(() => screen.getByTestId('toggle-raw').focus());
+    act(() => setPageInsets({ left: 600, right: 0 }));
+    // The chosen mode, not the first button: Enter there would switch the mode.
+    expect(within(screen.getByTestId('slot')).getByTestId('toggle-raw')).toHaveFocus();
+  });
+
+  it('are not there for a page without a sermon', () => {
+    pathnameMock = '/series/1';
+    render(<Shell />);
+    act(() => setPageInsets({ left: 600, right: 0 }));
+    expect(screen.getByTestId('slot')).toBeEmptyDOMElement();
+  });
+});
 
 describe('DashboardNav mode toggle', () => {
   beforeEach(resetScenario);

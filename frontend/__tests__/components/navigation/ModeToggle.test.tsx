@@ -94,6 +94,24 @@ describe('ModeToggle compact menu', () => {
     expect(screen.getByRole('button', { name: 'Classic' })).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('keeps the keyboard on the chosen mode when it changes its shape, its list open or not', async () => {
+    const user = userEvent.setup();
+    render(<ControlledToggle />);
+    await user.click(screen.getByRole('button', { name: 'Scratch notes' }));
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    resize(640);
+    expect(screen.getByRole('button', { name: 'Scratch notes' })).toHaveFocus();
+    resize(390);
+    expect(screen.getByRole('button', { name: 'Scratch notes' })).toHaveFocus();
+  });
+
+  it('leaves the keyboard where it is when the switcher did not have it', () => {
+    render(<><ControlledToggle /><input aria-label="Text" /></>);
+    act(() => screen.getByLabelText('Text').focus());
+    resize(640);
+    expect(screen.getByLabelText('Text')).toHaveFocus();
+  });
+
   it('adapts to the space left by neighboring controls without losing selection', async () => {
     const user = userEvent.setup();
     const originalObserver = globalThis.ResizeObserver;

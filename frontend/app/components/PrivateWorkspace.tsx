@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useRef } from 'react';
+import { ReactNode, useRef, useState } from 'react';
 
 import { AnalysisReshapeRecovery } from '@/components/bible/analysis/AnalysisReshapeRecovery';
 import { BesideChrome } from '@/components/bible/beside/BesideChrome';
@@ -63,6 +63,7 @@ function PageChrome({ pathname, search, children }: { pathname: string; search: 
   const bibleReader = pathname === '/bible' || pathname === '/bible/';
   const isStudyDetail = /^\/studies\/(?!share-links(?:\/|$))[^/]+\/?$/.test(pathname);
   const contentRef = useRef<HTMLElement | null>(null);
+  const [pageControls, setPageControls] = useState<HTMLElement | null>(null);
   useWorkspacePanes(contentRef, 'study', isStudyDetail);
   const isPreachingPlan = Boolean(
     pathname.startsWith('/sermons/') &&
@@ -90,7 +91,7 @@ function PageChrome({ pathname, search, children }: { pathname: string; search: 
       <FeedbackDelivery />
       {!isPreachingPlan && (
         <>
-          <DashboardNav syncNotices={bibleReader ? <SyncNoticeDock>{syncNotices}{recovery}</SyncNoticeDock> : undefined} />
+          <DashboardNav pageControls={pageControls} syncNotices={bibleReader ? <SyncNoticeDock>{syncNotices}{recovery}</SyncNoticeDock> : undefined} />
           <GuestBanner />
           <div className="mx-auto w-full px-4 sm:px-6 lg:px-8">
             {/* Hidden, not unmounted, while a meeting is led: the notices speak again on the next screen. */}
@@ -101,7 +102,11 @@ function PageChrome({ pathname, search, children }: { pathname: string; search: 
               <DeviceStorageNotice />
               <DraftStorageNotice />
             </div>
-            <Breadcrumbs />
+            {/* The trail and, while the Bible stands beside the page, what the bar holds of this page alone: in one row where both fit. */}
+            <div className="flex flex-wrap items-center gap-x-4">
+              <Breadcrumbs />
+              <div ref={setPageControls} data-page-controls="" className="ml-auto min-w-0 shrink sm:max-w-[30rem] grow basis-[21.25rem] py-2 empty:hidden" />
+            </div>
           </div>
         </>
       )}

@@ -4,6 +4,7 @@ import { BookOpenIcon, ChatBubbleLeftEllipsisIcon } from '@heroicons/react/24/so
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import "@locales/i18n";
 
@@ -23,6 +24,7 @@ import { sermonIsMissing, useSermonRead } from '@/hooks/useSermonRead';
 import { useShellPathname } from "@/hooks/useShellPathname";
 import { recordDiagnostic } from "@/utils/appDiagnostics";
 import { debugLog } from "@/utils/debugMode";
+import { usePageShared } from "@/utils/pageWidth";
 import { getNavItemTheme, TOP_BAR_SURFACE } from "@/utils/themeColors";
 import { getSermonModeUrl } from "@/utils/urlUtils";
 import { isConductRoute } from '@/utils/usageGrace';
@@ -33,6 +35,7 @@ import ModeToggle, { type SermonMode } from "./ModeToggle";
 import { OfflineIndicator } from "./OfflineIndicator";
 import { PHONE_ROW_PADDING, PublishedRow, type PhoneRow } from './PublishedRow';
 import { usePublishedShellHeader, useShellHeaderCollapse } from './shellHeader';
+import { useKeyboardStays } from './useKeyboardStays';
 
 /** The gap a word leaves behind on the bar when it is dropped. */
 const BAR_GAP = 8;
@@ -74,7 +77,11 @@ const getSermonIdFromPathname = (pathname: string | null | undefined) => {
   return match?.[1] ?? null;
 };
 
-export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode } = {}) {
+/**
+ * `pageControls` — a place at the top of the page. While the page shares the window with the Bible beside it, the switcher of the
+ * sermon's modes stands there and not on the bar, which is over both halves (the owner, 2026-12-27).
+ */
+export default function DashboardNav({ syncNotices, pageControls = null }: { syncNotices?: ReactNode; pageControls?: HTMLElement | null } = {}) {
   const { t } = useTranslation();
   const { user, handleLogout } = useAuth();
   const {
@@ -443,8 +450,13 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
   const sermonForNav = useSermonRead(isSermonRoot ? (sermonIdForMode ?? '') : '');
   const sermonMissing = isSermonRoot && sermonIsMissing(sermonForNav.sermon, sermonForNav);
 
-  const modeToggle = isSermonRoot && !sermonMissing ? (
+  const modesInPage = usePageShared() && pageControls !== null;
+  const modesRef = useRef<HTMLDivElement>(null);
+  const keyboardStays = useKeyboardStays(modesRef, modesInPage);
+  const modes = isSermonRoot && !sermonMissing ? (
+    <div ref={modesRef} className="contents" {...keyboardStays}>
     <ModeToggle
+      fluid={modesInPage}
       compactBreakpoint={1024}
       currentMode={currentMode}
       onSetMode={setMode}
@@ -455,7 +467,10 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
       tClassicLabel={t('wizard.modeClassic') as string}
       tRawLabel={t('wizard.modeRaw') as string}
     />
+    </div>
   ) : null;
+  /** The switcher on the bar itself. */
+  const modeToggle = modesInPage ? null : modes;
 
   const renderNavigation = (usageGrace: UsageGraceViewModel | null) => {
     // The indicators that exist, in the phone's own row or in a page's open header.
@@ -657,6 +672,8 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
           </div>
         )}
       </div>
+
+      {modesInPage && modes ? createPortal(modes, pageControls) : null}
 
       {syncNotices}
 
