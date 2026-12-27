@@ -952,7 +952,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     };
     const leaveDivider = onDividerHeld((wait) => {
       note();
-      if (performance.now() - thrownRef.current >= SCROLL_ECHO_MS) return;
+      // A throw lives on its last report: a page kept busy hears of the next one late, and the text still glides.
+      if (performance.now() - thrownRef.current >= GLIDE_MS) return;
       endSettling();
       settled = wait();
       // Safari glides apart from the page and tells it how far with each frame. Stopped at once, the text stepped back to where

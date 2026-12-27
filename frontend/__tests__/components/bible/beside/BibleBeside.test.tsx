@@ -344,6 +344,8 @@ describe('the divider', () => {
   // laid out at the place before the glide.
   it('keeps the width while the Bible brings its gliding text to rest, and then goes where the hand is', () => {
     opened();
+    // The wait has its own longest (400 ms): a slow machine must not reach it between two lines.
+    const clock = jest.spyOn(performance, 'now').mockReturnValue(performance.now());
     let rested: () => void = () => undefined;
     (frame().contentWindow as Window).addEventListener('beside:divider-held', (event) => { rested = (event as CustomEvent<() => () => void>).detail(); });
     drag(divider(), [500, 300], [560, 300], [670, 300]);
@@ -353,6 +355,7 @@ describe('the divider', () => {
     expect(screen.getByText('33 %')).toBeInTheDocument();
     drop();
     expect(kept().ratio).toBeCloseTo(1 / 3);
+    clock.mockRestore();
   });
 
   it('let go before the text came to rest, it stands where the hand left it', () => {

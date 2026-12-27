@@ -275,7 +275,9 @@ describe('the found verses beside the text, as a person presses them', () => {
     act(() => { pane().dispatchEvent(new Event('touchstart')); pane().dispatchEvent(new Event('touchmove')); });
     glide(3 * ROW);
     const told = placeSaid();
-    // On by itself, with no report to the page yet.
+    // On by itself, with no report to the page yet, and the page kept busy meanwhile. The clock is the test's own: how long a
+    // slow machine takes between two lines is not what is asked here.
+    const clock = jest.spyOn(performance, 'now').mockReturnValue(performance.now() + 1500);
     pane().scrollTop += 6 * ROW;
     let free = () => true;
     act(() => { free = tellDividerHeld(window); });
@@ -285,6 +287,7 @@ describe('the found verses beside the text, as a person presses them', () => {
     await waitFor(() => expect(placeSaid()).not.toBe(told));
     const seen = Array.from(document.querySelectorAll<HTMLElement>('[data-verse]')).find((one) => one.getBoundingClientRect().bottom > INSET + 4);
     expect(placeSaid()).toBe(seen?.dataset.verse);
+    clock.mockRestore();
   }, 30000);
 
   // Codex review: any recent scroll armed the rule, a wheel's too, and find in page was pulled back.
