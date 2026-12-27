@@ -22,7 +22,7 @@ function scrollerOf(root: HTMLElement | null): Element | null {
  * the place scrolled to is taken as soon as they reach it and held until they are `settled` — or until the person moves them himself.
  * `forgotten` — he took this search out of the history: a reload does not bring it back either.
  */
-export function useLineOverReload(part: 'line' | 'window' | null, root: RefObject<HTMLElement | null>, now: Omit<LineNow, 'top'>, settled: boolean, rows: number, forgotten: boolean, life: { found: boolean; start: LineNow | null } | null, onBack: (was: LineNow) => void, onForget: () => void): void {
+export function useLineOverReload(part: 'line' | 'window' | null, root: RefObject<HTMLElement | null>, now: Omit<LineNow, 'top'>, settled: boolean, rows: number, forgotten: boolean, life: { found: boolean; start: LineNow | null; opened: RefObject<string | null> } | null, onBack: (was: LineNow) => void, onForget: () => void): void {
   const latest = useRef(now);
   latest.current = now;
   const unkept = useRef(forgotten);
@@ -79,24 +79,30 @@ export function useLineOverReload(part: 'line' | 'window' | null, root: RefObjec
       window.removeEventListener('scroll', scrolled, { capture: true });
       window.removeEventListener('pagehide', leaving);
       HANDS.forEach((name) => window.removeEventListener(name, byHand, { capture: true }));
-      if (lives.current && !notTheirs.current) leaveSearch({ ...latest.current, top: wanted.current ?? topNow.current }, { found: lives.current.found, reopened: from !== null, forgotten: unkept.current });
+      if (lives.current && !notTheirs.current) leaveSearch({
+        ...latest.current,
+        // How far the page is scrolled says nothing to the window that opens on this search: there its verse is brought into sight.
+        top: part === 'line' ? null : wanted.current ?? topNow.current,
+      }, { found: lives.current.found, reopened: from !== null, forgotten: unkept.current, opened: lives.current.opened.current });
       // Put away by the person: a reload opens only a window that was open.
       if (part) keepOverReload(part, null);
     };
   }, [keep, part, root]);
 
-  const { line, asWords, limit, chosen, circle, unread } = now;
+  const { line, asWords, limit, chosen, at, circle, unread } = now;
   const first = useRef(true);
   useEffect(() => {
     // The line written back is not in this first pass yet.
     if (first.current) first.current = false;
     else keep();
-  }, [keep, line, asWords, limit, chosen, circle, unread, forgotten]);
+  }, [keep, line, asWords, limit, chosen, at, circle, unread, forgotten]);
 
   useEffect(() => {
     if (wanted.current === null || !rows) return;
     const pane = scrollerOf(root.current);
     if (pane) pane.scrollTop = wanted.current;
-    if (settled) wanted.current = null;
+    // The first hundred are drawn before those «Показать ещё» had brought: short of the place, it waits for the rest.
+    const isThere = !pane || Math.abs(pane.scrollTop - wanted.current) < 2;
+    if (settled && isThere) wanted.current = null;
   }, [rows, settled, root]);
 }

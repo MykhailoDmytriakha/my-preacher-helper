@@ -1357,6 +1357,27 @@ describe('the search lives until it is closed', () => {
     await waitFor(() => expect(field().getAttribute('aria-activedescendant')).toContain(chosen));
   });
 
+  // BUG-20261227-arrows-back-to-first-after-more-and-reload: the arrows were back on the first verse, far above the ones in sight.
+  it('keeps the place of the arrows on the first verse «Показать ещё» has brought, until another is opened', async () => {
+    render(reader());
+    await magnifier();
+    await userEvent.click(field());
+    await userEvent.paste('НЗ благодать');
+    await waitFor(() => expect(options()).toHaveLength(101), { timeout: 15000 });
+    await userEvent.click(showMore());
+    await waitFor(() => expect(options()).toHaveLength(122));
+    const arrows = () => options().findIndex((row) => row.getAttribute('aria-selected') === 'true');
+    expect(arrows()).toBe(100);
+    await userEvent.keyboard('{Escape}');
+    await gone();
+    await magnifier();
+    await waitFor(() => expect(options()).toHaveLength(122));
+    expect(arrows()).toBe(100);
+    await openVerse(3);
+    await magnifier();
+    await waitFor(() => expect(arrows()).toBe(3));
+  });
+
   it.each([
     ['✕ of the window', () => userEvent.click(screen.getByRole('button', { name: 'bible.closePicker' }))],
     ['Escape', () => userEvent.keyboard('{Escape}')],

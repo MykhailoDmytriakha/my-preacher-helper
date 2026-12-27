@@ -104,6 +104,9 @@ export type BibleSearchProps = {
 const BOOKS_AWAITED_MS = 8_000;
 const ICON_BUTTON = 'inline-flex shrink-0 items-center justify-center rounded-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
 
+/** A row that is a verse, «John 14:9». */
+const VERSE_KEY = /\d:\d+$/;
+
 /** The row lit in the results: on a touch screen only one chosen by a press or the arrows, on a computer the arrows' row. */
 const litKeyOf = (touch: boolean, chosenKey: string | null, activeKey: string | null): string | null => {
   if (!touch) return activeKey;
@@ -173,6 +176,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // A row chosen by the person — pressed, or reached by the arrows (an iPad's keyboard too): on a touch screen it alone
   // is lit with its buttons; the first row is chosen by itself only for Enter.
   const [chosenKey, setChosenKey] = useState<string | null>(null);
+  /** The verse opened last from this window: folded with it, the search stands there. */
+  const openedKey = useRef<string | null>(null);
   // «Показать ещё» for the line it was pressed on: another line starts again from the first forty.
   const [more, setMore] = useState<{ line: string; asWords: boolean; limit: number } | null>(null);
   const [allBooks, setAllBooks] = useState(false);
@@ -445,7 +450,9 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       case 'open': {
         if (intent.fromSearch) {
           keepLine(from, asWords);
-          rememberOpened(bible, from, asWords, `${intent.target.bookId} ${intent.target.chapter}:${intent.target.verse}`, limitFor(typed));
+          const opened = `${intent.target.bookId} ${intent.target.chapter}:${intent.target.verse}`;
+          rememberOpened(bible, from, asWords, opened, limitFor(typed));
+          if (!intent.withFound) openedKey.current = opened;
           const listed = model.found && withOpened(model.found.verses, intent.target, model.rows);
           const by: FromSearch = { line: from, asWords, ...(model.found && listed && { byThought: {
             verses: foundInOrder(listed, order), windowOrder: listed.map((hit) => foundKey(hit.book, hit.chapter, hit.verse)), matchers: model.found.matchers,
@@ -644,17 +651,18 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const takesFocus = autoFocus && !(live && showsResultsFirst);
   const unread = unreadOn?.line === lineOf(bible, line, asWords) ? unreadOn.limit : 0;
   // «Показать ещё» pressed is no verse: the first of those it brought is stood on.
-  const standing = chosenKey === null || /\d:\d+$/.test(chosenKey) ? chosenKey : selectedKey;
+  const standing = chosenKey === null || VERSE_KEY.test(chosenKey) ? chosenKey : selectedKey;
+  const arrowsAt = selectedKey !== null && VERSE_KEY.test(selectedKey) && selectedKey !== pickable[0]?.key ? selectedKey : null;
   // Part of the Bible is not on the device: the place in a longer list waits for the rest.
   const isWhole = !index.loading && index.indexed >= index.total && !thought?.judging;
-  useLineOverReload(overReload ?? null, rootRef, { bible, line, asWords, limit: limitFor(line), chosen: standing, circle, unread }, isWhole, panel === 'none' ? model.rows.length : 0, isForgotten, livesOn ? { found: deferred === line && model.rows.some((row) => row.type === 'verse'), start: live } : null, (was) => {
+  useLineOverReload(overReload ?? null, rootRef, { bible, line, asWords, limit: limitFor(line), chosen: standing, at: arrowsAt, circle, unread }, isWhole, panel === 'none' ? model.rows.length : 0, isForgotten, livesOn ? { found: deferred === line && model.rows.some((row) => row.type === 'verse'), start: live, opened: openedKey } : null, (was) => {
     writeKept(was.line, was.asWords, !showsResultsFirst);
     setMore({ line: lineKey(was.line), asWords: was.asWords, limit: was.limit });
     setCircle(was.circle ?? null);
     if (was.unread) setUnreadOn({ line: lineOf(bible, was.line, was.asWords), limit: was.unread });
-    awaitedInSight.current = was.top === null ? was.chosen : null;
+    awaitedInSight.current = was.top === null ? was.at ?? was.chosen : null;
     setChosenKey(was.chosen);
-    setSelectedKey(was.chosen);
+    setSelectedKey(was.at ?? was.chosen);
   }, () => clear());
   const onEscape = (event: React.KeyboardEvent) => {
     if (event.key !== 'Escape' || !rootRef.current?.contains(event.target as Node)) return;

@@ -11,9 +11,9 @@ import type { BibleId } from '@/utils/bibles';
 
 /**
  * A search as it stands in its window: its results as many as were shown, the verse chosen in them, how far they were scrolled (`top`; null —
- * where the chosen verse is).
+ * where the chosen verse is), and `at` — the verse the arrows are on when it is not the chosen one: the first «Показать ещё» has brought.
  */
-export type LineNow = { bible: BibleId; line: string; asWords: boolean; limit: number; chosen: string | null; circle: Circle | null; unread: number; top: number | null };
+export type LineNow = { at?: string | null; bible: BibleId; line: string; asWords: boolean; limit: number; chosen: string | null; circle: Circle | null; unread: number; top: number | null };
 
 /**
  * THE SEARCH LIVES UNTIL IT IS CLOSED (the owner, 2026-12-27: «если я его где-то закрыл, он сворачивается, он должен остаться, пока я его в
@@ -51,7 +51,7 @@ export function liveSearch(bible: BibleId): LineNow | null {
   if (!found || found.bible !== bible || found.words || (kept && !same(kept, found))) return kept;
   const base: LineNow = kept ?? { bible, line: found.line, asWords: found.asWords, limit: SHOWN_VERSES, chosen: null, circle: null, unread: 0, top: 0 };
   const stand = foundStand();
-  return !stand || stand.key === base.chosen ? base : { ...base, chosen: stand.key, limit: Math.max(base.limit, stand.limit), top: null };
+  return !stand || stand.key === base.chosen ? base : { ...base, chosen: stand.key, at: null, limit: Math.max(base.limit, stand.limit), top: null };
 }
 
 /** «К поиску»: the search it was asked for — the live one as it stands, or this one from its beginning. */
@@ -68,16 +68,16 @@ export function endSearch(bible: BibleId): void {
 
 /**
  * The window (or the line of the Bible's page) is put away with `line` in it. `found` — it shows verses; `reopened` — it had opened on the
- * live search; `forgotten` — he took it out of the history.
+ * live search; `forgotten` — he took it out of the history; `opened` — the verse just opened from it: it is stood on.
  */
-export function leaveSearch(line: LineNow, { found, reopened, forgotten }: { found: boolean; reopened: boolean; forgotten: boolean }): void {
+export function leaveSearch(line: LineNow, { found, reopened, forgotten, opened = null }: { found: boolean; reopened: boolean; forgotten: boolean; opened?: string | null }): void {
   const kept = now(line.bible);
   if (!line.line.trim() || forgotten) {
     if (reopened) endSearch(line.bible);
     return;
   }
   if (!found && !(kept && same(kept, line))) return;
-  put(line.bible, { ...line, chosen: line.chosen ?? lastSearchOf(line.bible, line.line, line.asWords)?.lastKey ?? null });
+  put(line.bible, { ...line, at: opened ? null : line.at, chosen: opened ?? line.chosen ?? lastSearchOf(line.bible, line.line, line.asWords)?.lastKey ?? null });
   // Another search's verses do not stand beside this one's.
   const beside = foundNow();
   if (beside && !beside.words && !same(beside, line)) closeFound();

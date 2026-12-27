@@ -166,6 +166,24 @@ describe('the line', () => {
     expect(render(<Line use={again} />).container).not.toHaveTextContent('bread');
   });
 
+  // 300 verses were shown, the window opens on the first hundred of them, and stood at the end of these (2026-12-27).
+  it('waits for the verses that make the place, and is held no longer', () => {
+    const use = load();
+    window.sessionStorage.setItem('bible:search-now:page:window', JSON.stringify({ owner: 'one', value: { bible: 'kjv', line: 'bread', asWords: false, limit: 300, chosen: null, circle: null, unread: 0, top: 700 } }));
+    let height = 400;
+    let top = 0;
+    const { rerender, getByTestId } = render(<Line use={use} />);
+    Object.defineProperty(getByTestId('pane'), 'scrollTop', { configurable: true, get: () => top, set: (to: number) => { top = Math.min(to, height); } });
+    rerender(<Line use={use} rows={100} />);
+    expect(top).toBe(400);
+    height = 5000;
+    rerender(<Line use={use} rows={300} />);
+    expect(top).toBe(700);
+    top = 900;
+    rerender(<Line use={use} rows={301} />);
+    expect(top).toBe(900);
+  });
+
   it('is not written back into another Bible', () => {
     window.sessionStorage.setItem('bible:search-now:page:window', JSON.stringify({ owner: 'one', value: { bible: 'rst', line: 'хлеб', asWords: false, limit: 40, chosen: null, top: 0 } }));
     expect(render(<Line use={load()} />).container).not.toHaveTextContent('хлеб');
@@ -184,7 +202,7 @@ describe('the line', () => {
     });
     const Living = ({ line }: { line: string }) => {
       const root = mockReact.useRef<HTMLDivElement>(null);
-      use('window', root, { bible: 'kjv', line, asWords: false, limit: 40, chosen: null, circle: null, unread: 0 }, true, 5, false, { found: true, start: null }, () => undefined, () => undefined);
+      use('window', root, { bible: 'kjv', line, asWords: false, limit: 40, chosen: null, circle: null, unread: 0 }, true, 5, false, { found: true, start: null, opened: { current: null } }, () => undefined, () => undefined);
       return <div ref={root} />;
     };
     const first = render(<Living line="bread" />);
