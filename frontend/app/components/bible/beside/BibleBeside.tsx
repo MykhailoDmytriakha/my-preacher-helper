@@ -32,7 +32,7 @@ const NOTHING = { left: 0, right: 0 };
 
 /** The room under the app's bar: the two halves share it. */
 function useArea(page: string, away: boolean) {
-  const [area, setArea] = useState({ width: 0, height: 0, top: 0 });
+  const [area, setArea] = useState({ width: 0, height: 0, top: 0, fits: false });
   const [bar, setBar] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const now = document.querySelector<HTMLElement>('[data-whole-window]');
@@ -40,8 +40,8 @@ function useArea(page: string, away: boolean) {
     const measure = () => {
       if (inPageSpring()) return;
       const top = Math.max(0, Math.round(now?.getBoundingClientRect().bottom ?? 0));
-      const next = { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight - top, top };
-      setArea((was) => (was.width === next.width && was.height === next.height && was.top === next.top ? was : next));
+      const next = { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight - top, top, fits: window.innerWidth >= LEAST_WINDOW };
+      setArea((was) => (was.width === next.width && was.height === next.height && was.top === next.top && was.fits === next.fits ? was : next));
     };
     measure();
     // A notice above the bar moves it, and leaves with the scroll.
@@ -152,8 +152,8 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
     onHold: () => setMenu('pointer'),
   });
 
-  const fits = area.width >= LEAST_WINDOW;
-  const shown = fits && !away;
+  // The window's own width, with its scroll bar: a page growing by a row must not take the Bible away and give it back.
+  const shown = area.fits && !away;
   // The page went on to a screen without the sticker while it was held.
   useEffect(() => { if (!shown) stop(); }, [shown, stop]);
   const dragging = dragged !== null;
