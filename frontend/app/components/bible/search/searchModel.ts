@@ -544,6 +544,16 @@ function verseRow(input: ModelInput, hit: VerseAt, matchers: readonly WordMatche
   };
 }
 
+/**
+ * The verses a search is taken to the text with, the one just opened among them: a verse shown apart, not read for the thought,
+ * is in none of the lists of the answer, and beside the text it would be marked nowhere.
+ */
+export function withOpened(verses: readonly VerseAt[], { bookId, chapter, verse }: OpenTarget, rows: readonly ModelRow[]): readonly VerseAt[] {
+  if (verses.some((hit) => hit.book === bookId && hit.chapter === chapter && hit.verse === verse)) return verses;
+  const opened = rows.find((row) => row.type === 'verse' && row.key === placeKey(bookId, chapter, verse));
+  return opened?.type === 'verse' ? [...verses, { book: bookId, chapter, verse, text: opened.pieces.map(({ text }) => text).join('') }] : verses;
+}
+
 /** Whether the line has a thought to search by: words of its own, not signs and not a phrase asked for to the letter. */
 export const hasThought = (reading: LineReading): reading is Extract<LineReading, { kind: 'search' }> =>
   reading.kind === 'search' && canShowWordSearch(reading.query) && reading.query.terms.length > 0 && !reading.query.phrases.length && !reading.query.terms.some((term) => /[*_]/.test(term)) && reading.query.text.length <= LONGEST_LINE;

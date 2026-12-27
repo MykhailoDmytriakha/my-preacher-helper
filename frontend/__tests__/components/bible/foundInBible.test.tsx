@@ -2,6 +2,7 @@ import { act, fireEvent, renderHook, render, screen, within } from '@testing-lib
 import userEvent from '@testing-library/user-event';
 
 import { closeFound, drawnAround, foundAt, foundInOrder, foundListPlace, foundSteps, heldOrder, keepFoundList, listSteps, openedAlone, showFound, shownFor, useChosenFound, useFoundSearch } from '@/components/bible/search/foundInBible';
+import { withOpened } from '@/components/bible/search/searchModel';
 import { FoundPanel } from '@/components/bible/search/FoundPanel';
 
 import type { FoundVerses } from '@/components/bible/search/useFoundVerses';
@@ -114,6 +115,45 @@ describe('a verse of a search opened alone', () => {
     const kept = renderHook(() => useFoundSearch());
     act(() => openedAlone('rst', { line: 'исход', asWords: true }, 'Psalms 119:50'));
     expect(kept.result.current).toBeNull();
+  });
+});
+
+// BUG-20261226-found-list-older-than-search: the search was known by its line alone, and the column kept the list from before.
+describe('a verse opened from a list grown since', () => {
+  // Codex review, 2026-12-27: the verses shown «без проверки» are in no list of the answer.
+  it('one shown apart from the answer joins the list it is taken with', () => {
+    const at = (chapter: number, verse: number, text: string) => ({ book: 'John', chapter, verse, text });
+    const row = { type: 'verse' as const, key: 'John 10:2', ref: '', pieces: [{ text: 'а входящий ', lit: false }, { text: 'пастырь', lit: true }], seen: false, run: { kind: 'help' } as never };
+    const answer = [at(10, 11, 'Я есмь пастырь добрый')];
+    expect(withOpened(answer, { bookId: 'John', chapter: 10, verse: 2 }, [row])).toEqual([...answer, at(10, 2, 'а входящий пастырь')]);
+    expect(withOpened(answer, { bookId: 'John', chapter: 10, verse: 11 }, [row])).toBe(answer);
+  });
+
+  const listOf = (...keys: string[]) => ({
+    verses: keys.map((key) => ({ key, bookId: key.slice(0, key.lastIndexOf(' ')), chapter: 1, verse: 1, text: '' })), windowOrder: keys, matchers: [],
+  });
+  const line = { line: 'пастырь', asWords: false };
+  const kept = () => renderHook(() => ({ search: useFoundSearch(), chosen: useChosenFound() })).result.current;
+  beforeEach(() => closeFound());
+
+  it.each([
+    ['the verses like the found came after it was shown', undefined, listOf('John 10:11', 'Psalms 23:1'), 'Psalms 23:1', ['John 10:11', 'Psalms 23:1']],
+    ['the answer brought others', listOf('John 10:11'), listOf('Psalms 23:1', 'Hebrews 13:20'), 'Hebrews 13:20', ['Psalms 23:1', 'Hebrews 13:20']],
+    ['the window has not listed them again yet, the column has', listOf('John 10:11', 'Psalms 23:1'), undefined, 'Psalms 23:1', ['John 10:11', 'Psalms 23:1']],
+    ['found by the words alone, and the column has it not', listOf('Psalms 23:1'), undefined, 'John 10:11', undefined],
+  ] as const)('is marked in the list it was opened from: %s', (_, was, now, verse, listed) => {
+    showFound({ bible: 'rst', ...line, ...(was && { byThought: was }) }, 'John 10:11');
+    act(() => openedAlone('rst', { ...line, ...(now && { byThought: now }) }, verse));
+    expect(kept().chosen).toBe(verse);
+    expect(kept().search?.byThought?.verses.map(({ key }) => key)).toEqual(listed);
+  });
+
+  it('the same list opened from again stays the very same: it is not drawn anew', () => {
+    showFound({ bible: 'rst', ...line, byThought: listOf('John 10:11', 'Psalms 23:1') }, 'John 10:11');
+    const { search } = kept();
+    act(() => openedAlone('rst', { ...line, byThought: listOf('John 10:11', 'Psalms 23:1') }, 'Psalms 23:1'));
+    expect(kept().search?.byThought).toBe(search?.byThought);
+    expect(kept().chosen).toBe('Psalms 23:1');
   });
 });
 

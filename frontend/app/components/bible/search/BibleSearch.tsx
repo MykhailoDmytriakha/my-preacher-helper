@@ -28,12 +28,12 @@ import { clearSearchHistory, rememberSearch, rememberWords, restoreSearchHistory
 import { copyNamesOf } from '../verseCopy/useVerseCopy';
 import { VerseSheet, type SheetReference } from '../VerseSheet';
 
-import { foundInOrder, foundKey, foundPlaceOf, type FoundByThought, type FoundWordsSearch } from './foundInBible';
+import { foundInOrder, foundKey, foundPlaceOf, type FoundWordsSearch, type FromSearch } from './foundInBible';
 import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
 import { searchToKeep } from './searchKeeping';
-import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesToJudge, type Circle, type Intent, type MorePressed, type OpenTarget } from './searchModel';
+import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesToJudge, withOpened, type Circle, type Intent, type MorePressed, type OpenTarget } from './searchModel';
 import { SearchPreparationFailure } from './SearchPreparationFailure';
 import { SearchResults, type ReadLabels, type VerseRow } from './SearchResults';
 import { SignBar, type SearchSign } from './SignBar';
@@ -76,12 +76,12 @@ export type BibleSearchProps = {
    * `fromSearch` — the search the verse was found by; absent for a place typed or said. `fromLine` — the line it was opened
    * from either way, given only where `keepsLine` asks for it (`BookNavigator`, «К поиску»).
    */
-  onOpen: (target: OpenTarget, fromSearch?: { line: string; asWords: boolean }, fromLine?: { line: string; asWords: boolean }) => void;
+  onOpen: (target: OpenTarget, fromSearch?: FromSearch, fromLine?: { line: string; asWords: boolean }) => void;
   /**
    * Explicit All-in-Bible, offered only where this is given: the reader shows the search's verses beside its text
    * (`foundInBible.ts`). A verse of a search pressed or opened with Enter opens alone through `onOpen` (the owner, 30.10).
    */
-  onOpenFound?: (search: { line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought }, target: OpenTarget) => void;
+  onOpenFound?: (search: FromSearch & { words?: FoundWordsSearch }, target: OpenTarget) => void;
   /** «К поиску» from the found verses: the window opens on that search, on the verse last stood at, as a search of the history does. */
   startSearch?: { line: string; asWords: boolean } | null;
   /** Whose line it is, to be there again after a reload (`overReload.ts`); absent — it is not kept. */
@@ -446,9 +446,13 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
         if (intent.fromSearch) {
           keepLine(from, asWords);
           rememberOpened(bible, from, asWords, `${intent.target.bookId} ${intent.target.chapter}:${intent.target.verse}`, limitFor(typed));
-          if (intent.withFound && onOpenFound) { onOpenFound({ line: from, asWords, ...(model.found && { byThought: { verses: foundInOrder(model.found.verses, order), windowOrder: model.found.verses.map((hit) => foundKey(hit.book, hit.chapter, hit.verse)), matchers: model.found.matchers } }) }, intent.target); break; }
-          if (keepsLine) onOpen(intent.target, { line: from, asWords }, { line: from, asWords });
-          else onOpen(intent.target, { line: from, asWords });
+          const listed = model.found && withOpened(model.found.verses, intent.target, model.rows);
+          const by: FromSearch = { line: from, asWords, ...(model.found && listed && { byThought: {
+            verses: foundInOrder(listed, order), windowOrder: listed.map((hit) => foundKey(hit.book, hit.chapter, hit.verse)), matchers: model.found.matchers,
+          } }) };
+          if (intent.withFound && onOpenFound) onOpenFound(by, intent.target);
+          else if (keepsLine) onOpen(intent.target, by, { line: from, asWords });
+          else onOpen(intent.target, by);
           break;
         }
         if (keepsLine) onOpen(intent.target, undefined, { line: from, asWords });

@@ -40,6 +40,8 @@ export type FoundSearch = { bible: BibleId; line: string; asWords: boolean; word
  * with the search, in the Bible's order; `windowOrder` — their keys as the search window listed them.
  */
 export type FoundByThought = { verses: readonly FoundVerse[]; windowOrder: readonly string[]; matchers: readonly WordMatcher[] };
+/** The search a verse is opened from, with the verses its window lists beyond the words of the line, as they stand at that moment. */
+export type FromSearch = Pick<FoundSearch, 'line' | 'asWords' | 'byThought'>;
 /** A found verse in Bible order: `key` as the search window keys it, «John 6:35». */
 export type FoundVerse = { key: string; bookId: string; chapter: number; verse: number; text: string };
 
@@ -248,17 +250,32 @@ export function foundListPlace(of: string | undefined): FoundListPlace | null {
  * A verse opened alone from a line (`fromSearch` — the search it was found by): a verse of ANOTHER search puts away
  * the search kept beside the text, so its verses never stand beside a later search's verse (Codex review, 30.10); a
  * verse of the same search — in the same Bible, back through Back to search or from the history — keeps them, and is the one
- * chosen now (`verse`, by `foundKey`). A place typed keeps them. The
- * lines that choose a place for something (a comment moved) do not call this: choosing is not reading.
+ * chosen now (`verse`, by `foundKey`). The list beside the text is then the one it was opened from: the window's may have
+ * grown since — verses like the found came, the AI answered (BUG-20261226-found-list-older-than-search). A place typed keeps
+ * them. The lines that choose a place for something (a comment moved) do not call this: choosing is not reading.
  */
-export function openedAlone(bible: BibleId, fromSearch: { line: string; asWords: boolean } | undefined, verse: string): void {
+export function openedAlone(bible: BibleId, fromSearch: FromSearch | undefined, verse: string): void {
   if (!fromSearch || !shown) return;
   // Words taken from a verse are another search than a line of the same letters: their list is made and ordered by its own rule.
   if (!shown.words && shown.bible === bible && lineKey(shown.line) === lineKey(fromSearch.line) && shown.asWords === fromSearch.asWords) {
+    const byThought = listWith(verse, fromSearch.byThought, shown.byThought);
+    if (byThought !== shown.byThought) {
+      shown = { ...shown, byThought };
+      chosen = verse;
+      tell();
+      return;
+    }
     chooseFound(verse);
     return;
   }
   closeFound();
+}
+
+/** The list that holds the verse opened: the window's, else the one shown; by neither it was found, so by the words of the line. */
+function listWith(verse: string, now: FoundByThought | undefined, was: FoundByThought | undefined): FoundByThought | undefined {
+  const holds = (list: FoundByThought | undefined) => Boolean(list?.verses.some(({ key }) => key === verse));
+  if (!now || !holds(now)) return holds(was) ? was : undefined;
+  return was && was.verses.length === now.verses.length && was.verses.every(({ key }, index) => key === now.verses[index].key) ? was : now;
 }
 
 const listen = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };

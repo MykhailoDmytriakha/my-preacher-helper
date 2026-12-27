@@ -25,8 +25,7 @@ import { heldOverReload } from './search/overReload';
 import { useBookTexts, useBookTextsState } from './useBookTexts';
 import { useSheetPull } from './useSheetPull';
 
-import type { FoundByThought, FoundWordsSearch } from './search/foundInBible';
-import type { FoundSearch } from './search/foundInBible';
+import type { FoundSearch, FoundWordsSearch, FromSearch } from './search/foundInBible';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BibleSearchPlace as Place } from '@/utils/bibleSearch/place';
 
@@ -596,7 +595,7 @@ export type NavigatorProps = {
   anchorRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   /** `fromSearch` — the search a verse opened was found by (`BibleSearch`). */
-  onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void;
+  onOpen: (bookId: string, place: Place, fromSearch?: FromSearch) => void;
   /** It chooses a place for something, not where to read (`PlaceStepsProps.choosing`). */
   choosing?: 'verse' | 'chapter';
   /** Its height among the layers (`PickerWindowProps.layerClassName`). */
@@ -653,7 +652,7 @@ export function BookNavigator({ start, bookId, bible, currentChapter, currentVer
 
   // A place the line opened — typed, or a verse found — opens its chapter to be read there, the place already chosen.
   // A run over chapters has no one chapter to read: it is handed over as before.
-  const openFromLine = (chosen: string, place: Place, fromSearch?: { line: string; asWords: boolean }, fromLine?: { line: string; asWords: boolean }) => {
+  const openFromLine = (chosen: string, place: Place, fromSearch?: FromSearch, fromLine?: { line: string; asWords: boolean }) => {
     if (!readsChapter || place.endChapter !== undefined || place.toChapter !== undefined) {
       onOpen(chosen, place, fromSearch);
       return;
@@ -857,7 +856,7 @@ type BookPickerProps = {
   text: BookText | null;
   locale: AppLocale;
   wide: boolean;
-  onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void;
+  onOpen: (bookId: string, place: Place, fromSearch?: FromSearch) => void;
 };
 
 /** The book's name is the button: it opens the window of every book. */
@@ -924,9 +923,9 @@ type SearchPickerProps = {
    */
   folded?: boolean;
   anchorLayoutHeight?: number;
-  onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void;
+  onOpen: (bookId: string, place: Place, fromSearch?: FromSearch) => void;
   /** A found verse opened with its search, for the found verses beside the text (`search/foundInBible.ts`). */
-  onOpenFound?: (search: { line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought }, bookId: string, place: Place) => void;
+  onOpenFound?: (search: FromSearch & { words?: FoundWordsSearch }, bookId: string, place: Place) => void;
   /** «К поиску»: the window opens on this search, then says it has (`onRequestTaken`) — a window made anew opens nothing. */
   request?: { line: string; asWords: boolean } | null;
   onRequestTaken?: () => void;
