@@ -226,7 +226,7 @@ jest.mock('@/components/CommentDialog', () => ({
 
 jest.mock('@/components/FocusRecorderButton', () => ({
     __esModule: true,
-    FocusRecorderButton: ({ onRecordingComplete, onRecordingStateChange }: any) => (
+    FocusRecorderButton: ({ onRecordingComplete, onRecordingStateChange, transcriptionError, failedAudio, onRetry }: any) => (
         <>
         <button aria-label="Start dictation capture" onClick={() => onRecordingStateChange?.(true)}>Start capture</button>
         <button
@@ -235,6 +235,7 @@ jest.mock('@/components/FocusRecorderButton', () => ({
         >
             Mic
         </button>
+        {transcriptionError && failedAudio && <button onClick={onRetry}>Retry the failed take</button>}
         </>
     ),
 }));
@@ -1879,9 +1880,11 @@ describe('StudyNoteEditorPage Pagination', () => {
         const destination = (mockRecordingRows.get(source.id) as { contextId: string }).contextId;
         expect(mockStageNote).toHaveBeenLastCalledWith(expect.objectContaining({ id: destination, recordingSourceIds: [source.id] }), expect.any(Object));
         expect(mockStageNote.mock.lastCall?.[0]).not.toHaveProperty('dictationSourceIds');
-        await waitFor(() => expect(screen.getByRole('button', { name: 'audio.draft.resend' })).toBeVisible());
+        // The circle offers the take that has just failed; the list of unfinished recordings does not repeat it.
+        const retry = await screen.findByRole('button', { name: 'Retry the failed take' });
+        expect(screen.queryByRole('button', { name: 'audio.draft.resend' })).not.toBeInTheDocument();
         (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, polishedText: 'Recovered unrecognized words' }) });
-        fireEvent.click(screen.getByRole('button', { name: 'audio.draft.resend' }));
+        fireEvent.click(retry);
         await waitFor(() => expect(screen.getByPlaceholderText('studiesWorkspace.contentPlaceholder')).toHaveValue('Recovered unrecognized words'));
         expect(global.fetch).toHaveBeenCalledTimes(2);
         expect(mockStageNote.mock.lastCall?.[0]).toMatchObject({ id: destination, dictationSourceIds: [source.id] });

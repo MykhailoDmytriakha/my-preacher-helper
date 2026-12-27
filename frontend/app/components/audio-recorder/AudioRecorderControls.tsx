@@ -1,5 +1,5 @@
 import { PauseIcon, PlayIcon, XMarkIcon } from "@heroicons/react/24/solid";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { usePanelPosition } from "@/hooks/usePanelPosition";
 import { MicFilledIcon } from "@components/Icons";
@@ -107,7 +107,10 @@ export const AudioRecoveryPanel = ({
   titleKey = "audio.savedRecording",
 }: AudioRecoveryPanelProps) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  usePanelPosition(panelRef, Boolean(floating && show && audioUrl && errorMessage), className);
+  const floats = Boolean(floating && show && audioUrl && errorMessage);
+  usePanelPosition(panelRef, floats, className);
+  // In a low window on a phone only its first lines were in sight, and the way to try again was under the edge.
+  useEffect(() => { if (floats) panelRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [floats]);
   if (!show || !audioUrl || !errorMessage) return null;
 
   const canRetry = !limitReached && !isProcessing;

@@ -361,6 +361,8 @@ export function useTextDictation(options: TextDictationOptions) {
     blockedLabelKey: blockedLabelKey('dictation'),
     complete, retry, clear, discard, accept, attempt, recover, captureAcceptance, releaseApplied, carryTo,
     appliedDraftIds: [...ownership.applied],
+    /** Recordings the list of unfinished ones leaves out: their words are in the field, or the circle offers them after a failure. */
+    shownDraftIds: [...ownership.applied, ...(shown.error && ownership.held && !ownership.applied.has(ownership.held.id) ? [ownership.held.id] : [])],
     recordingContext: options.recordingContext,
     recordingKey: JSON.stringify([ownerId, context, contextId]),
   };

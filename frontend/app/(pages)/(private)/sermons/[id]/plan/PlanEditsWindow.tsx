@@ -222,9 +222,8 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
         <div className="shrink-0 space-y-3 border-b border-gray-200 px-3 pb-3 pt-2 dark:border-gray-700 sm:px-4">
           <EditHistory edits={edits} atId={atId} road={road} atStart={atStart} onGoTo={onGoTo} />
           {draft.dialog}
-          {/* A take that has just failed is offered by the circle itself: one place for one recording. */}
-          {!dictation.error && <RecordingDraftBanner context="plan-edit" contextId={record} onResend={(_blob, kept) => dictation.recover(kept)}
-            excludeDraftIds={dictation.appliedDraftIds} isProcessing={speaking} resendDisabled={dictation.transcriptionBlocked} />}
+          <RecordingDraftBanner context="plan-edit" contextId={record} onResend={(_blob, kept) => dictation.recover(kept)}
+            excludeDraftIds={dictation.shownDraftIds} isProcessing={speaking} resendDisabled={dictation.transcriptionBlocked} />
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3">
             <div className="relative flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center" title={dictation.blockedLabelKey ? t(dictation.blockedLabelKey) : undefined}>
               <FocusRecorderButton key={dictation.recordingKey} inviting inWork={dictation.inWork} onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio}
@@ -241,8 +240,7 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
                 : <Sparkles className="h-4 w-4" aria-hidden="true" />}{t('plan.edits.send')}
             </FormButton>
           </div>
-          {/* The circle shows the work; here it is said aloud. */}
-          <DictationInWork takes={dictation.inWork} className="sr-only" />
+          <DictationInWork takes={dictation.inWork} />
           {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{sayFailure(error, t)}</p>}
         </div>
         <div className={`flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4 lg:flex-row lg:items-stretch ${viewport ? 'min-h-40' : ''}`}>

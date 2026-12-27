@@ -1494,7 +1494,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                         sourceOwnerId={existingNote?.userId}
                         linkedSourceIds={linkedRecordingSourceIds}
                         onResend={resendVoiceBlob}
-                        excludeDraftIds={voiceController.appliedDraftIds}
+                        excludeDraftIds={voiceController.shownDraftIds}
                         resendDisabled={dictationBlocked}
                         isProcessing={isVoiceProcessing}
                         className="mb-2"
@@ -1671,8 +1671,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                     {/* Recording lives WITH the text it fills — bottom-right of the editor. */}
                     {isEditing && (
                         <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
-                            <DictationInWork takes={voiceController.inWork}
-                                className="rounded-full border border-gray-200 bg-white px-3 py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800" />
+                            <DictationInWork takes={voiceController.inWork} />
                             <div className="shadow-lg rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
                                 <FocusRecorderButton
                                     key={voiceController.recordingKey}
@@ -1692,6 +1691,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                                     onRetry={handleRetryVoice}
                                     onClearError={handleClearVoiceError}
                                     size="small"
+                                    inWork={voiceController.inWork}
                                 />
                             </div>
                         </div>

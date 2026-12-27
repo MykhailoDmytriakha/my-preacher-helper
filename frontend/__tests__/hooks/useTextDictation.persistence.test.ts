@@ -454,6 +454,18 @@ describe('takes recorded while an earlier one is recognized', () => {
     expect(await cards(view.result.current.appliedDraftIds)).toHaveLength(1);
   });
 
+  it('that failed are offered by the circle alone until he lets the failure go, and never counted as written down', async () => {
+    const { view } = mount();
+    act(() => view.result.current.complete(take('one')));
+    await waitFor(() => expect(transcribe).toHaveBeenCalledTimes(1));
+    await act(async () => { answers[0].reject(new Error('no answer')); });
+    await waitFor(() => expect(view.result.current.error).not.toBeNull());
+    expect(await cards(view.result.current.shownDraftIds)).toHaveLength(0);
+    expect(view.result.current.appliedDraftIds).toEqual([]);
+    act(() => view.result.current.clear());
+    expect(await cards(view.result.current.shownDraftIds)).toHaveLength(1);
+  });
+
   it('are kept and offered as unfinished when the field is closed', async () => {
     const { view, callbacks } = mount();
     act(() => view.result.current.complete(take('one')));

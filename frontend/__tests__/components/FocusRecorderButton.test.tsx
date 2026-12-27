@@ -969,6 +969,16 @@ describe('a circle that shows the work on what was said', () => {
     expect(circle().querySelector('.animate-spin')).not.toBeInTheDocument();
   });
 
+  it('does the same on the small circle, and says how many takes wait', () => {
+    const view = render(<FocusRecorderButton onRecordingComplete={jest.fn()} size="small" inWork={1} />);
+    expect(circle()).toHaveClass('bg-blue-600');
+    expect(screen.queryByTestId('takes-in-work')).not.toBeInTheDocument();
+    view.rerender(<FocusRecorderButton onRecordingComplete={jest.fn()} size="small" inWork={2} />);
+    expect(screen.getByTestId('takes-in-work')).toHaveTextContent('2');
+    view.rerender(<FocusRecorderButton onRecordingComplete={jest.fn()} size="small" inWork={0} />);
+    expect(circle()).toHaveClass('bg-gray-500');
+  });
+
   it('has no hint over the microphone there, and keeps it on the small ones', () => {
     const view = render(<FocusRecorderButton onRecordingComplete={jest.fn()} inviting />);
     expect(circle()).not.toHaveAttribute('title');

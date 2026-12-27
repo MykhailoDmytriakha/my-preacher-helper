@@ -29,17 +29,17 @@ export function ThoughtTextHeader({ dictation, saving, readOnly = false, showDic
       aria-disabled={disabled} title={quotaLabel}>
       <span className="whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">{t('editThought.appendDictation')}</span>
       <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
-        <FocusRecorderButton key={dictation.recordingKey} size="small" onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio} onRecordingStateChange={dictation.setIsRecording}
+        <FocusRecorderButton key={dictation.recordingKey} size="small" inWork={dictation.inWork} onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio} onRecordingStateChange={dictation.setIsRecording}
           disabled={saving || disabled} title={quotaLabel} transcriptionError={dictation.error} onRetry={dictation.retry} onClearError={dictation.clear} onDiscardRecording={dictation.discard}
           onError={words => toast.error(sayFailure(words, t))} />
       </div>
     </div>}
   </div>
-  <DictationInWork takes={dictation.inWork} className="justify-end" />
+  <DictationInWork takes={dictation.inWork} />
   {dictation.recordingContext && <RecordingDraftBanner
     context={dictation.recordingContext.context} contextId={dictation.recordingContext.contextId}
     onResend={(_blob, draft) => dictation.recover(draft)}
-    excludeDraftIds={dictation.appliedDraftIds}
+    excludeDraftIds={dictation.shownDraftIds}
     isProcessing={saving || dictation.isProcessing || dictation.isRecording}
     resendDisabled={dictation.transcriptionBlocked} />}
   </>;

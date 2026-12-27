@@ -29,7 +29,7 @@ interface FocusRecorderButtonProps {
   size?: 'normal' | 'small'; // Size variant for different contexts
   /** The window is about speaking: the microphone at rest is green, as «New recording» is. */
   inviting?: boolean;
-  /** Recordings whose words are still on their way: the circle itself says so, and is free for the next one. */
+  /** Recordings whose words are still on their way: the circle itself says so, and is free for the next one. Absent where the page shows them another way. */
   inWork?: number;
   onRetry?: () => void;
   /** Kept as words and said here, in the language on screen when drawn. */
@@ -57,6 +57,8 @@ type SizeConfig = {
   cancelSize: string;
   controlIconSize: string;
   fontSize: string;
+  workRing: string;
+  countSize: string;
 };
 
 const SIZE_CONFIG: Record<SizeVariant, SizeConfig> = {
@@ -67,6 +69,8 @@ const SIZE_CONFIG: Record<SizeVariant, SizeConfig> = {
     cancelSize: 'w-4 h-4',
     controlIconSize: 'w-3 h-3',
     fontSize: 'text-xs',
+    workRing: 'inset-1 border-2',
+    countSize: 'h-4 min-w-4 text-[10px]',
   },
   normal: {
     buttonSize: 'w-16 h-16', // 64px for focus mode sidebar
@@ -75,6 +79,8 @@ const SIZE_CONFIG: Record<SizeVariant, SizeConfig> = {
     cancelSize: 'w-6 h-6',
     controlIconSize: 'w-4 h-4',
     fontSize: 'text-sm',
+    workRing: 'inset-1.5 border-[3px]',
+    countSize: 'h-6 min-w-6 text-xs',
   },
 };
 
@@ -180,7 +186,7 @@ const MainButtonContent = ({
 }) => {
   if (working) {
     return <>
-      <span aria-hidden="true" className="absolute inset-1.5 animate-spin rounded-full border-[3px] border-white/30 border-t-white motion-reduce:animate-none" />
+      <span aria-hidden="true" className={`absolute ${sizeConfig.workRing} animate-spin rounded-full border-white/30 border-t-white motion-reduce:animate-none`} />
       <MicrophoneIcon className={sizeConfig.iconSize} />
     </>;
   }
@@ -344,7 +350,7 @@ export const FocusRecorderButton = ({
   title,
   size = 'normal',
   inviting = false,
-  inWork = 0,
+  inWork,
   onRetry,
   transcriptionError,
   transcriptionLimitReached = false,
@@ -745,7 +751,11 @@ export const FocusRecorderButton = ({
 
   const sizeConfig = SIZE_CONFIG[size];
   // The moment a take is handed over belongs to the same blue as the work on it: no grey or green blinks between.
-  const working = inviting && (buttonState === 'processing' || (buttonState === 'idle' && inWork > 0));
+  const showsWork = inWork !== undefined;
+  const takes = inWork ?? 0;
+  const working = showsWork && (buttonState === 'processing' || (buttonState === 'idle' && takes > 0));
+  // One take is told by the blue; more of them, or one behind the recording that is on, by their number.
+  const counted = takes > (isRecording ? 0 : 1);
   const mainButtonLabel = t(MAIN_BUTTON_LABEL_KEYS[buttonState]);
   const shouldShowRecovery = Boolean(transcriptionError && storedAudioUrl && storedAudioBlob && !isRecording);
   const recoveryPanelClassName = size === 'small'
@@ -804,6 +814,9 @@ export const FocusRecorderButton = ({
           />
         </div>
       </button>
+
+      {counted && <span aria-hidden="true" data-testid="takes-in-work"
+        className={`pointer-events-none absolute -bottom-1 -right-1 z-10 flex items-center justify-center rounded-full bg-white px-1 font-bold tabular-nums leading-none text-blue-700 shadow-md ${sizeConfig.countSize}`}>{takes}</span>}
 
       {/* Pause/Resume button (top left) - only show when recording or paused */}
       <PauseResumeButton

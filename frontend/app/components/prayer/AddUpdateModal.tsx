@@ -88,15 +88,15 @@ export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
         <div className="flex items-center justify-end gap-2">
           <span className="text-xs text-gray-500 dark:text-gray-400">{t('prayer.update.dictate')}</span>
           <div className="relative flex h-12 w-12 shrink-0 items-center justify-center" title={transcriptionUnavailableLabel}>
-            <FocusRecorderButton key={dictation.recordingKey} size="small" onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio} onRecordingStateChange={dictation.setIsRecording}
+            <FocusRecorderButton key={dictation.recordingKey} size="small" inWork={dictation.inWork} onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio} onRecordingStateChange={dictation.setIsRecording}
               disabled={saving || dictation.transcriptionBlocked} title={transcriptionUnavailableLabel}
               transcriptionError={dictation.error} onRetry={dictation.retry} onClearError={dictation.clear} onDiscardRecording={dictation.discard}
               onError={setError} />
           </div>
         </div>
-        <DictationInWork takes={dictation.inWork} className="justify-end" />
+        <DictationInWork takes={dictation.inWork} />
         {dictation.recordingContext && <RecordingDraftBanner context="prayer" contextId={dictation.recordingContext.contextId}
-          onResend={(_blob, draft) => dictation.recover(draft)} excludeDraftIds={dictation.appliedDraftIds}
+          onResend={(_blob, draft) => dictation.recover(draft)} excludeDraftIds={dictation.shownDraftIds}
           isProcessing={isBusy} resendDisabled={dictation.transcriptionBlocked} />}
         <TextareaAutosize value={text} onChange={event => setText(event.target.value)}
           disabled={saving} placeholder={t('prayer.update.placeholder')} aria-label={t('prayer.update.placeholder')}

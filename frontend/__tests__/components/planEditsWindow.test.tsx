@@ -25,7 +25,7 @@ beforeEach(() => {
   localStorage.clear();
   mockWide = true;
   accept.mockClear();
-  mockDictation = { recordingKey: 'k', isProcessing: false, isRecording: false, inWork: 0, error: null, appliedDraftIds: [], accept, transcriptionBlocked: false };
+  mockDictation = { recordingKey: 'k', isProcessing: false, isRecording: false, inWork: 0, error: null, appliedDraftIds: [], shownDraftIds: [], accept, transcriptionBlocked: false };
 });
 
 it('keeps his thoughts and his plan before his eyes, each folded by its head', () => {
