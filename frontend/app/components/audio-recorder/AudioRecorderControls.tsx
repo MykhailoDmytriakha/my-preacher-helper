@@ -1,278 +1,78 @@
+import { PauseIcon, PlayIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { useRef } from "react";
 
 import { usePanelPosition } from "@/hooks/usePanelPosition";
-import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { MicFilledIcon } from "@components/Icons";
 
 import {
   AUDIO_TRANSLATION_KEYS,
   CSS_ANIMATIONS,
-  ICON_SIZES,
 } from "./constants";
 
 import type {
   AudioLevelIndicatorProps,
   AudioRecoveryPanelProps,
   ErrorBannerProps,
-  MainRecordButtonProps,
-  RecordingActionButtonsProps,
-  RecordingProgressProps,
+  RecordingBarProps,
   SplitRecordButtonProps,
 } from "./types";
 
-export const MainRecordButton = ({
-  show,
-  appliedVariant,
-  isRecording,
-  isPaused,
-  isButtonDisabled,
-  recordingState,
-  onStart,
-  onStop,
-  t,
-  title,
-}: MainRecordButtonProps) => {
-  if (!show) return null;
+const SEGMENT = "flex shrink-0 items-center justify-center border-l border-white/20 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-current";
 
-  const baseStyles =
-    "relative overflow-hidden transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:transform-none disabled:hover:scale-100";
-  const scaleStyles = "transform scale-[0.95] hover:scale-100 active:scale-95";
-
-  const getButtonStyles = () => {
-    switch (recordingState) {
-      case "processing":
-        return `${baseStyles} ${scaleStyles} bg-blue-600 hover:bg-blue-700 text-white focus-visible:ring-blue-500 cursor-wait`;
-      case "initializing":
-        return `${baseStyles} ${scaleStyles} bg-amber-700 hover:bg-amber-800 text-white focus-visible:ring-yellow-500 cursor-wait`;
-      case "recording":
-      case "paused":
-        return `${baseStyles} ${scaleStyles} bg-red-600 hover:bg-red-700 text-white focus-visible:ring-red-500 shadow-lg shadow-red-500/25`;
-      default:
-        return `${baseStyles} ${scaleStyles} bg-green-700 hover:bg-green-800 text-white focus-visible:ring-green-500 shadow-lg hover:shadow-green-500/25`;
-    }
-  };
-
-  const getButtonContent = () => {
-    switch (recordingState) {
-      case "processing":
-        return (
-          <div className="flex items-center justify-center">
-            <div className="mr-2 h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-            {t("audio.processing")}
-          </div>
-        );
-      case "initializing":
-        return (
-          <div className="flex items-center justify-center">
-            <div className={CSS_ANIMATIONS.PULSE}>
-              <MicFilledIcon className="mr-2 h-5 w-5" />
-            </div>
-            {t("audio.initializing")}
-          </div>
-        );
-      case "recording":
-      case "paused":
-        return (
-          <div className="flex items-center justify-center">
-            <div className="relative mr-2">
-              <MicFilledIcon className={`${ICON_SIZES.SMALL} ${isPaused ? "" : CSS_ANIMATIONS.PULSE}`} />
-              {!isPaused && <div className="absolute -right-1 -top-1 h-3 w-3 animate-ping rounded-full bg-white" />}
-            </div>
-            {t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)}
-          </div>
-        );
-      default:
-        return (
-          <div className="flex items-center justify-center">
-            <MicFilledIcon className={`${ICON_SIZES.SMALL} mr-2`} />
-            {t(AUDIO_TRANSLATION_KEYS.NEW_RECORDING)}
-          </div>
-        );
-    }
-  };
-
-  const handleClick = () => {
-    console.log("AudioRecorder: Main button clicked", { isRecording, isPaused });
-    if (isRecording) {
-      console.log("AudioRecorder: Calling stopRecording");
-      onStop();
-      return;
-    }
-
-    console.log("AudioRecorder: Calling startRecording");
-    onStart();
-  };
-
+/**
+ * A RECORDING THAT IS ON IS ONE BAR in the place and of the height of «New recording» (the owner's drawing, 2026-12-26):
+ * the wide part stops it and shows the time, its fill is the time spent; pause and cancel stand beside it. The page does not
+ * move when a recording starts, pauses or ends.
+ */
+export const RecordingBar = ({
+  isInitializing, isPaused, appliedVariant, formatTime, recordingTime, maxDuration, progressPercentage,
+  isInGracePeriod = false, gracePeriodRemaining = 0, height, onStop, onPause, onResume, onCancel, t,
+}: RecordingBarProps) => {
+  const countdown = isInGracePeriod && gracePeriodRemaining > 0;
+  const pauseLabel = t(isPaused ? AUDIO_TRANSLATION_KEYS.RESUME_RECORDING : AUDIO_TRANSLATION_KEYS.PAUSE_RECORDING);
+  const compact = appliedVariant === "mini";
+  const segmentWidth = compact ? "w-12" : "w-14";
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      disabled={isButtonDisabled}
-      className={`${appliedVariant === "mini" ? "min-w-full px-4 py-3 text-sm font-medium" : "min-w-[200px] px-6 py-3"} rounded-xl font-medium ${getButtonStyles()}`}
-      aria-label={isRecording ? t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING) : t(AUDIO_TRANSLATION_KEYS.NEW_RECORDING)}
-      title={title ?? `${isRecording ? t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING) : t(AUDIO_TRANSLATION_KEYS.NEW_RECORDING)} (Ctrl+Space)`}
-    >
-      {getButtonContent()}
-    </button>
-  );
-};
-
-const MiniRecordingControls = ({
-  isPaused,
-  onStop,
-  onPause,
-  onResume,
-  onCancel,
-  t,
-}: Omit<RecordingActionButtonsProps, "isRecording" | "appliedVariant">) => {
-  return (
-    <div className="flex w-full gap-2">
-      <button
-        type="button"
-        onClick={onStop}
-        className="flex-1 rounded-xl bg-rose-600 px-4 py-3 text-sm font-medium text-white shadow-lg shadow-rose-500/25 transition-all duration-200 hover:bg-rose-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
-        aria-label={t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)}
-        title={t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)}
-      >
-        <div className="flex items-center justify-center">
-          <div className="relative mr-2.5 flex items-center justify-center">
-            <div className={`h-2.5 w-2.5 rounded-full bg-white ${isPaused ? "" : CSS_ANIMATIONS.PULSE}`} />
-            {!isPaused && <div className="absolute h-2.5 w-2.5 animate-ping rounded-full bg-white opacity-75" />}
-          </div>
-          <span className="font-semibold">{t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)}</span>
+    <div data-testid="recording-bar" data-paused={isPaused || undefined} style={{ height }}
+      className="flex min-h-12 w-full items-stretch overflow-hidden rounded-xl shadow-lg">
+      {isInitializing ? (
+        <div role="status" className="flex min-w-0 flex-1 items-center justify-center gap-2 bg-amber-700 px-4 font-medium text-white">
+          <MicFilledIcon className={`h-5 w-5 shrink-0 ${CSS_ANIMATIONS.PULSE}`} />
+          <span className="truncate">{t("audio.initializing")}</span>
         </div>
-      </button>
-
-      <button
-        type="button"
-        onClick={(event) => {
-          event.preventDefault();
-          if (isPaused) {
-            console.log("AudioRecorder: Mini variant Resume button clicked");
-            onResume();
-            return;
-          }
-
-          console.log("AudioRecorder: Mini variant Pause button clicked");
-          onPause();
-        }}
-        className={`rounded-xl px-3.5 py-3 transition-all duration-200 hover:scale-110 active:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${isPaused ? "bg-green-700 text-white hover:bg-green-800 focus-visible:ring-green-500" : "bg-amber-700 text-white hover:bg-amber-800 focus-visible:ring-yellow-500"}`}
-        aria-label={isPaused ? t(AUDIO_TRANSLATION_KEYS.RESUME_RECORDING) : t(AUDIO_TRANSLATION_KEYS.PAUSE_RECORDING)}
-        title={isPaused ? t(AUDIO_TRANSLATION_KEYS.RESUME_RECORDING) : t(AUDIO_TRANSLATION_KEYS.PAUSE_RECORDING)}
-      >
-        {isPaused ? (
-          <svg className={ICON_SIZES.SMALL} fill="currentColor" viewBox="0 0 24 24">
-            <path d="M8 5v14l11-7z" />
-          </svg>
-        ) : (
-          <svg className={ICON_SIZES.SMALL} fill="currentColor" viewBox="0 0 24 24">
-            <path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" />
-          </svg>
-        )}
-      </button>
-
-      <button
-        type="button"
-        onClick={(event) => {
-          event.preventDefault();
-          console.log("AudioRecorder: Mini variant Cancel button clicked");
-          onCancel();
-        }}
-        className="rounded-xl bg-gray-100 px-3.5 py-3 text-gray-600 transition-all duration-200 hover:scale-110 hover:bg-gray-200 active:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-2 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
-        aria-label={t(AUDIO_TRANSLATION_KEYS.CANCEL_RECORDING)}
-        title={`${t(AUDIO_TRANSLATION_KEYS.CANCEL_RECORDING)} (Esc)`}
-      >
-        <svg className={ICON_SIZES.SMALL} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-        </svg>
+      ) : (
+        <button type="button" onClick={onStop} aria-label={t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)} title={t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)}
+          className="relative min-w-0 flex-1 overflow-hidden bg-rose-800 px-3 text-white transition-colors hover:bg-rose-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white">
+          <span aria-hidden="true" data-testid="recording-fill"
+            className={`absolute inset-y-0 left-0 bg-rose-600 ${isPaused ? "" : "transition-[width] duration-1000 ease-linear motion-reduce:transition-none"}`}
+            style={{ width: `${progressPercentage}%` }} />
+          <span className={`relative flex h-full items-center ${compact ? "justify-center gap-2.5" : "justify-between gap-4"}`}>
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 rounded-[3px] bg-white ${isPaused ? "opacity-60" : CSS_ANIMATIONS.PULSE}`} />
+              {!compact && <span className="truncate font-medium">{t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)}</span>}
+            </span>
+            <span className={compact ? "flex min-w-0 flex-col items-start leading-tight" : "shrink-0"}>
+              {compact && <span className="max-w-full truncate text-sm font-medium">{t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)}</span>}
+              {countdown ? (
+                <span key={gracePeriodRemaining} className={`font-mono font-bold tabular-nums ${compact ? "text-xs" : "text-xl"} ${CSS_ANIMATIONS.COUNTDOWN_POP}`}>{gracePeriodRemaining}</span>
+              ) : (
+                <span className={`font-mono tabular-nums ${compact ? "text-xs" : "text-sm"}`}>{formatTime(recordingTime)} / {formatTime(maxDuration)}</span>
+              )}
+            </span>
+          </span>
+        </button>
+      )}
+      {!isInitializing && (
+        <button type="button" onClick={isPaused ? onResume : onPause} aria-label={pauseLabel} title={pauseLabel}
+          className={`${SEGMENT} ${segmentWidth} text-white ${isPaused ? "bg-green-700 hover:bg-green-800" : "bg-amber-700 hover:bg-amber-800"}`}>
+          {isPaused ? <PlayIcon className="h-5 w-5" /> : <PauseIcon className="h-5 w-5" />}
+        </button>
+      )}
+      <button type="button" onClick={onCancel} aria-label={t(AUDIO_TRANSLATION_KEYS.CANCEL_RECORDING)} title={`${t(AUDIO_TRANSLATION_KEYS.CANCEL_RECORDING)} (Esc)`}
+        className={`${SEGMENT} ${segmentWidth} bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600`}>
+        <XMarkIcon className="h-5 w-5" />
       </button>
     </div>
-  );
-};
-
-const StandardRecordingControls = ({
-  isPaused,
-  onPause,
-  onResume,
-  onCancel,
-  t,
-}: Omit<RecordingActionButtonsProps, "isRecording" | "appliedVariant" | "onStop">) => {
-  return (
-    <div className="flex gap-2">
-      <button
-        type="button"
-        onClick={() => {
-          if (isPaused) {
-            console.log("AudioRecorder: Standard variant Resume button clicked");
-            onResume();
-            return;
-          }
-
-          console.log("AudioRecorder: Standard variant Pause button clicked");
-          onPause();
-        }}
-        className={`rounded-lg border px-4 py-2 transition-all duration-200 hover:scale-105 active:scale-100 focus:outline-none focus-visible:ring-2 ${isPaused ? "border-green-500 bg-green-50 text-green-700 hover:bg-green-100 focus-visible:ring-green-500 dark:border-green-600 dark:bg-green-900/30 dark:text-green-300 dark:hover:bg-green-900/50" : "border-yellow-500 bg-yellow-50 text-yellow-700 hover:bg-yellow-100 focus-visible:ring-yellow-500 dark:border-yellow-600 dark:bg-yellow-900/30 dark:text-yellow-300 dark:hover:bg-yellow-900/50"}`}
-        aria-label={isPaused ? t(AUDIO_TRANSLATION_KEYS.RESUME_RECORDING) : t(AUDIO_TRANSLATION_KEYS.PAUSE_RECORDING)}
-      >
-        {isPaused ? t(AUDIO_TRANSLATION_KEYS.RESUME_RECORDING) : t(AUDIO_TRANSLATION_KEYS.PAUSE_RECORDING)}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          console.log("AudioRecorder: Cancel button clicked");
-          onCancel();
-        }}
-        className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-gray-700 transition-all duration-200 hover:scale-105 hover:bg-gray-50 active:scale-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:ring-offset-2 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-        aria-label={t(AUDIO_TRANSLATION_KEYS.CANCEL_RECORDING)}
-      >
-        {t(AUDIO_TRANSLATION_KEYS.CANCEL_RECORDING)}
-      </button>
-    </div>
-  );
-};
-
-export const RecordingActionButtons = ({
-  isRecording,
-  isInitializing = false,
-  isPaused,
-  appliedVariant,
-  onStop,
-  onPause,
-  onResume,
-  onCancel,
-  t,
-}: RecordingActionButtonsProps) => {
-  if (isInitializing) {
-    return <button type="button" onClick={onCancel}
-      className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
-      aria-label={t(AUDIO_TRANSLATION_KEYS.CANCEL_RECORDING)}>
-      {t(AUDIO_TRANSLATION_KEYS.CANCEL_RECORDING)}
-    </button>;
-  }
-  if (!isRecording) return null;
-
-  if (appliedVariant === "mini") {
-    return (
-      <MiniRecordingControls
-        isPaused={isPaused}
-        onStop={onStop}
-        onPause={onPause}
-        onResume={onResume}
-        onCancel={onCancel}
-        t={t}
-      />
-    );
-  }
-
-  return (
-    <StandardRecordingControls
-      isPaused={isPaused}
-      onPause={onPause}
-      onResume={onResume}
-      onCancel={onCancel}
-      t={t}
-    />
   );
 };
 
@@ -373,89 +173,6 @@ export const AudioRecoveryPanel = ({
           {t("audio.discardRecording")}
         </button>
       </div>
-    </div>
-  );
-};
-
-export const RecordingProgress = ({
-  isRecording,
-  isPaused,
-  appliedVariant,
-  formatTime,
-  recordingTime,
-  maxDuration,
-  progressPercentage,
-  isInGracePeriod = false,
-  gracePeriodRemaining = 0,
-}: RecordingProgressProps) => {
-  if (!isRecording) return null;
-
-  return (
-    <div className={appliedVariant === "mini" ? "flex flex-col gap-3" : "flex flex-1 items-center gap-3"}>
-      {appliedVariant === "mini" && (
-        <div className="w-full">
-          <div className="relative">
-            <div className="mb-1 flex items-center justify-center gap-1">
-              {isInGracePeriod && gracePeriodRemaining > 0 ? (
-                <span
-                  key={gracePeriodRemaining}
-                  className={`text-2xl font-black tabular-nums text-white ${CSS_ANIMATIONS.COUNTDOWN_POP} ${gracePeriodRemaining === 1 ? CSS_ANIMATIONS.PULSE_FAST : CSS_ANIMATIONS.PULSE}`}
-                  style={{
-                    textShadow: "0 0 8px rgba(0,0,0,0.8), 0 0 16px rgba(0,0,0,0.5), 2px 2px 4px rgba(0,0,0,0.6)",
-                    WebkitTextStroke: "1px rgba(0,0,0,0.3)",
-                  }}
-                >
-                  {gracePeriodRemaining}
-                </span>
-              ) : (
-                <>
-                  <span className="font-mono text-sm font-semibold tabular-nums text-gray-700 dark:text-gray-200">
-                    {formatTime(recordingTime)}
-                  </span>
-                  <span className={`text-xs ${NEUTRAL_CAPTION}`}>/</span>
-                  <span className={`font-mono text-xs tabular-nums ${NEUTRAL_CAPTION}`}>
-                    {formatTime(maxDuration)}
-                  </span>
-                </>
-              )}
-            </div>
-
-            <div className="h-1 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
-              <div
-                className={`h-full rounded-full ${isPaused ? "bg-yellow-500" : "bg-rose-500"} ${isPaused ? CSS_ANIMATIONS.PULSE : "transition-all duration-1000 ease-out"}`}
-                style={{ width: `${progressPercentage}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {appliedVariant === "standard" && (
-        <div className="min-w-[200px] flex-1">
-          <div className="relative h-4 w-full overflow-hidden rounded-full bg-gray-200 shadow-inner dark:bg-gray-700">
-            <div
-              className={`absolute inset-y-0 left-0 h-full ${isPaused ? `bg-gradient-to-r from-yellow-500 to-yellow-600 ${CSS_ANIMATIONS.PULSE}` : "bg-gradient-to-r from-red-500 to-red-600 transition-all duration-300 ease-out"}`}
-              style={{ width: `${progressPercentage}%` }}
-            />
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              {isInGracePeriod && gracePeriodRemaining > 0 ? (
-                <span
-                  key={gracePeriodRemaining}
-                  className={`text-lg font-black text-white ${CSS_ANIMATIONS.COUNTDOWN_POP} ${gracePeriodRemaining === 1 ? CSS_ANIMATIONS.PULSE_FAST : CSS_ANIMATIONS.PULSE}`}
-                  style={{ textShadow: "0 0 8px rgba(255,255,255,0.8), 0 1px 3px rgba(0,0,0,0.5)" }}
-                >
-                  {gracePeriodRemaining}
-                </span>
-              ) : (
-                <span className="font-mono text-xs text-gray-800 dark:text-gray-200">
-                  {isPaused && <span className="mr-2 text-yellow-600 dark:text-yellow-400">⏸</span>}
-                  {formatTime(recordingTime)} / {formatTime(maxDuration)}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

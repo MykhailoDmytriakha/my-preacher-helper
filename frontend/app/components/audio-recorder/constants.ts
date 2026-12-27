@@ -12,13 +12,8 @@ export const ERROR_KEYS = {
   MICROPHONE_UNAVAILABLE: "errors.microphoneUnavailable",
 } as const;
 
-export const ICON_SIZES = {
-  SMALL: "w-5 h-5",
-} as const;
-
 export const CSS_ANIMATIONS = {
   PULSE: "animate-pulse",
-  PULSE_FAST: "animate-pulse-fast",
   COUNTDOWN_POP: "animate-countdown-pop",
 } as const;
 

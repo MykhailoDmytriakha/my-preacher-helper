@@ -9,6 +9,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from 'sonner';
 import "@locales/i18n";
 
+import IncomingTakeRow from '@/components/audio-recorder/IncomingTakeRow';
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import UnsavedTakePanel from '@/components/audio-recorder/UnsavedTakePanel';
 import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
@@ -383,11 +384,28 @@ function SermonPageContent({ id }: { id: string }) {
   });
 
   // Reusable renderers moved after all hooks
+  /** Whatever became of a take, the person sees it under the microphone it was spoken into. */
+  const renderRecordings = () => sermon && (
+    <>
+      {voice.unsaved.map(take => <UnsavedTakePanel key={take.id} blob={take.blob}
+        onRetry={() => voice.saveAgain(take.id)} onDiscard={() => { void voice.discardUnsaved(take.id); }} />)}
+      <RecordingDraftBanner
+        context="sermon"
+        contextId={sermon.id}
+        sourceOwnerId={sermon.userId}
+        filterDraft={voice.isUnfinished}
+        onResend={(_blob, draft) => voice.requeue(draft)}
+        resendDisabled={voice.transcriptionBlocked || isReadOnly}
+      />
+      {voice.takes.map(take => <IncomingTakeRow key={take.id} take={take} />)}
+    </>
+  );
+
   const renderClassicContent = (mode: 'classic' | 'prep', options?: { withBrainstorm?: boolean, portalRef?: React.Ref<HTMLDivElement> }) => (
     <ClassicThoughtsPanel
       withBrainstorm={options?.withBrainstorm}
       portalRef={options?.portalRef}
-      incomingTakes={uiMode === mode ? voice.takes : undefined}
+      recordings={uiMode === mode ? renderRecordings() : undefined}
       isClassicMode={uiMode === 'classic'}
       activeCount={activeCount}
       totalThoughts={sermon?.thoughts?.length ?? 0}
@@ -664,19 +682,6 @@ function SermonPageContent({ id }: { id: string }) {
         </div>
       )}
 
-      {uiMode !== 'raw' && sermon && (
-        <RecordingDraftBanner
-          context="sermon"
-          contextId={sermon.id}
-          sourceOwnerId={sermon.userId}
-          filterDraft={voice.isUnfinished}
-          onResend={(_blob, draft) => voice.requeue(draft)}
-          resendDisabled={voice.transcriptionBlocked || isReadOnly}
-          className="mb-2"
-        />
-      )}
-      {uiMode !== 'raw' && voice.unsaved.map(take => <UnsavedTakePanel key={take.id} blob={take.blob}
-        onRetry={() => voice.saveAgain(take.id)} onDiscard={() => { void voice.discardUnsaved(take.id); }} />)}
       {uiMode !== 'raw' && (
         <AudioRecorderPortalBridge
           key={voice.recordingKey}

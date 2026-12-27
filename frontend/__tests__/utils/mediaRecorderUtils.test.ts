@@ -63,7 +63,7 @@ describe('mediaRecorderUtils direct module contract', () => {
 
     const result = createConfiguredMediaRecorder(stream, 'audio/webm', onDataAvailable, onStop, onError);
     expect(result).toBe(recorder);
-    expect(constructor).toHaveBeenCalledWith(stream, { mimeType: 'audio/webm' });
+    expect(constructor).toHaveBeenCalledWith(stream, { mimeType: 'audio/webm', audioBitsPerSecond: 64_000 });
     expect(recorder.ondataavailable).toBe(onDataAvailable);
     expect(recorder.onstop).toBe(onStop);
     expect(recorder.onerror).toBe(onError);

@@ -470,9 +470,7 @@ describe('AudioRecorder splitLeft prop', () => {
       <AudioRecorder onRecordingComplete={jest.fn()} />
     );
 
-    // Split wrapper is a flex div with shadow-lg — not present in normal mode
-    const splitWrapper = container.querySelector('div.flex.rounded-xl.overflow-hidden.shadow-lg');
-    expect(splitWrapper).not.toBeInTheDocument();
+    expect(container.querySelectorAll('button')).toHaveLength(1);
   });
 
   it('disables split record button when recorder is disabled', () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 
 import "@locales/i18n";
 
@@ -12,9 +12,7 @@ import {
   AudioLevelIndicator,
   AudioRecoveryPanel,
   ErrorBanner,
-  MainRecordButton,
-  RecordingActionButtons,
-  RecordingProgress,
+  RecordingBar,
   SplitRecordButton,
 } from "./audio-recorder/AudioRecorderControls";
 import { useAudioRecorderLifecycle } from "./audio-recorder/useAudioRecorderLifecycle";
@@ -97,19 +95,42 @@ export const AudioRecorder = ({
     [maxDuration, recordingTime]
   );
 
-  // A reason not to start (the allowance ran out meanwhile) never takes «Stop» away from a recording that is on.
-  const isButtonDisabled = (disabled && !isRecording) || isProcessing || isInitializing || recordingState === "processing";
+  const isButtonDisabled = disabled || isProcessing || isInitializing || recordingState === "processing";
   const { discardSource, isDiscarding } = useRecordingDiscard({
     source: storedAudioUrl, discard: onDiscardRecording, clear: discardStoredAudio, onError,
     blocked: isProcessing || disabled || recordingState !== 'idle',
   });
 
   const shouldShowRecovery = Boolean(transcriptionErrorMessage && hasStoredAudio && storedAudioUrl);
+  // The bar of a recording takes the height of the row it replaces, so nothing below moves.
+  const idleRow = useRef<HTMLDivElement | null>(null);
+  const idleHeight = useRef(0);
+  useLayoutEffect(() => { if (idleRow.current) idleHeight.current = idleRow.current.offsetHeight; });
   const isIdle = recordingState === "idle";
 
   return (
     <div data-active-recorder={!isIdle || undefined} className={`space-y-4 ${className} ${appliedVariant === "mini" ? "space-y-3" : ""}`}>
-      {(splitLeft || splitRight) && isIdle ? (
+      {isRecording || isInitializing ? (
+        <RecordingBar
+          height={idleHeight.current || undefined}
+          isInitializing={isInitializing}
+          isPaused={isPaused}
+          appliedVariant={appliedVariant}
+          formatTime={formatTime}
+          recordingTime={recordingTime}
+          maxDuration={maxDuration}
+          progressPercentage={progressPercentage}
+          isInGracePeriod={isInGracePeriod}
+          gracePeriodRemaining={gracePeriodRemaining}
+          onStop={stopRecording}
+          onPause={pauseRecording}
+          onResume={resumeRecording}
+          onCancel={cancelRecording}
+          t={t}
+        />
+      ) : (
+        // Between «Stop» and the finished audio, a moment, it stands the same and cannot be pressed.
+        <div ref={idleRow}>
         <SplitRecordButton
           splitLeft={splitLeft}
           splitRight={splitRight}
@@ -120,50 +141,6 @@ export const AudioRecorder = ({
           separate={splitSeparate}
           hideRecordButton={hideRecordButton}
         />
-      ) : (
-        <div
-          className={
-            appliedVariant === "mini"
-              ? "flex flex-col gap-3"
-              : "flex w-full flex-col items-start gap-4 sm:flex-row sm:items-center"
-          }
-        >
-          <MainRecordButton
-            show={!isRecording || appliedVariant === "standard"}
-            appliedVariant={appliedVariant}
-            isRecording={isRecording}
-            isPaused={isPaused}
-            isButtonDisabled={isButtonDisabled || isDiscarding}
-            recordingState={recordingState}
-            onStart={startRecording}
-            onStop={stopRecording}
-            t={t}
-            title={title}
-          />
-
-          <RecordingActionButtons
-            isRecording={isRecording}
-            isInitializing={isInitializing}
-            isPaused={isPaused}
-            appliedVariant={appliedVariant}
-            onStop={stopRecording}
-            onPause={pauseRecording}
-            onResume={resumeRecording}
-            onCancel={cancelRecording}
-            t={t}
-          />
-
-          <RecordingProgress
-            isRecording={isRecording}
-            isPaused={isPaused}
-            appliedVariant={appliedVariant}
-            formatTime={formatTime}
-            recordingTime={recordingTime}
-            maxDuration={maxDuration}
-            progressPercentage={progressPercentage}
-            isInGracePeriod={isInGracePeriod}
-            gracePeriodRemaining={gracePeriodRemaining}
-          />
         </div>
       )}
 

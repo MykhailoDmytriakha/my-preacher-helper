@@ -5,209 +5,44 @@ import {
   AudioLevelIndicator,
   AudioRecoveryPanel,
   ErrorBanner,
-  MainRecordButton,
-  RecordingActionButtons,
-  RecordingProgress,
+  RecordingBar,
   SplitRecordButton,
 } from "@/components/audio-recorder/AudioRecorderControls";
 
 const t = (key: string) => key;
 
 describe("AudioRecorderControls", () => {
-  it("covers main record button states and start/stop handlers", () => {
-    const onStart = jest.fn();
-    const onStop = jest.fn();
-    const { rerender, container } = render(
-      <MainRecordButton
-        show={true}
-        appliedVariant="standard"
-        isRecording={false}
-        isPaused={false}
-        isButtonDisabled={false}
-        recordingState="processing"
-        onStart={onStart}
-        onStop={onStop}
-        t={t}
-      />
-    );
+  const bar = (over: Partial<Parameters<typeof RecordingBar>[0]> = {}) => {
+    const actions = { onStop: jest.fn(), onPause: jest.fn(), onResume: jest.fn(), onCancel: jest.fn() };
+    const props = { isInitializing: false, isPaused: false, appliedVariant: "standard" as const, recordingTime: 44, maxDuration: 300,
+      progressPercentage: 15, formatTime: (seconds: number) => `${seconds}s`, t, ...actions, ...over };
+    return { actions, view: render(<RecordingBar {...props} />), props };
+  };
 
-    expect(screen.getByText("audio.processing")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button"));
-    expect(onStart).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <MainRecordButton
-        show={true}
-        appliedVariant="mini"
-        isRecording={false}
-        isPaused={false}
-        isButtonDisabled={false}
-        recordingState="initializing"
-        onStart={onStart}
-        onStop={onStop}
-        t={t}
-      />
-    );
-    expect(screen.getByText("audio.initializing")).toBeInTheDocument();
-
-    rerender(
-      <MainRecordButton
-        show={true}
-        appliedVariant="standard"
-        isRecording={true}
-        isPaused={false}
-        isButtonDisabled={false}
-        recordingState="recording"
-        onStart={onStart}
-        onStop={onStop}
-        t={t}
-      />
-    );
+  it.each(["standard", "mini"] as const)("stops, pauses, goes on and cancels from one bar (%s)", appliedVariant => {
+    const { actions, view, props } = bar({ appliedVariant });
+    expect(screen.getAllByRole("button").map(button => button.getAttribute("aria-label")))
+      .toEqual(["audio.stopRecording", "audio.pauseRecording", "audio.cancelRecording"]);
+    expect(screen.getByText("44s / 300s")).toBeInTheDocument();
+    expect(screen.getByTestId("recording-fill")).toHaveStyle({ width: "15%" });
+    fireEvent.click(screen.getByRole("button", { name: "audio.pauseRecording" }));
+    view.rerender(<RecordingBar {...props} isPaused />);
+    fireEvent.click(screen.getByRole("button", { name: "audio.resumeRecording" }));
+    fireEvent.click(screen.getByRole("button", { name: "audio.cancelRecording" }));
     fireEvent.click(screen.getByRole("button", { name: "audio.stopRecording" }));
-    expect(onStop).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <MainRecordButton
-        show={true}
-        appliedVariant="standard"
-        isRecording={false}
-        isPaused={false}
-        isButtonDisabled={false}
-        recordingState="idle"
-        onStart={onStart}
-        onStop={onStop}
-        t={t}
-      />
-    );
-    expect(screen.getByText("audio.newRecording")).toBeInTheDocument();
-
-    rerender(
-      <MainRecordButton
-        show={true}
-        appliedVariant="standard"
-        isRecording={true}
-        isPaused={true}
-        isButtonDisabled={false}
-        recordingState="paused"
-        onStart={onStart}
-        onStop={onStop}
-        t={t}
-      />
-    );
-    expect(screen.getByRole("button", { name: "audio.stopRecording" })).toBeInTheDocument();
-
-    rerender(
-      <MainRecordButton
-        show={false}
-        appliedVariant="standard"
-        isRecording={false}
-        isPaused={false}
-        isButtonDisabled={false}
-        recordingState="idle"
-        onStart={onStart}
-        onStop={onStop}
-        t={t}
-      />
-    );
-    expect(container).toBeEmptyDOMElement();
+    for (const action of Object.values(actions)) expect(action).toHaveBeenCalledTimes(1);
   });
 
-  it("covers mini recording action buttons", () => {
-    const onStop = jest.fn();
-    const onPause = jest.fn();
-    const onResume = jest.fn();
-    const onCancel = jest.fn();
-    const { rerender } = render(
-      <RecordingActionButtons
-        isRecording={true}
-        isPaused={false}
-        appliedVariant="mini"
-        onStop={onStop}
-        onPause={onPause}
-        onResume={onResume}
-        onCancel={onCancel}
-        t={t}
-      />
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "audio.stopRecording" }));
-    expect(onStop).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "audio.pauseRecording" }));
-    expect(onPause).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "audio.cancelRecording" }));
-    expect(onCancel).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <RecordingActionButtons
-        isRecording={true}
-        isPaused={true}
-        appliedVariant="mini"
-        onStop={onStop}
-        onPause={onPause}
-        onResume={onResume}
-        onCancel={onCancel}
-        t={t}
-      />
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "audio.resumeRecording" }));
-    expect(onResume).toHaveBeenCalledTimes(1);
+  it("counts the last seconds down in place of the time", () => {
+    bar({ isInGracePeriod: true, gracePeriodRemaining: 3 });
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.queryByText(/300s/)).toBeNull();
   });
 
-  it("covers standard recording action buttons and hidden state", () => {
-    const onPause = jest.fn();
-    const onResume = jest.fn();
-    const onCancel = jest.fn();
-    const { rerender, container } = render(
-      <RecordingActionButtons
-        isRecording={false}
-        isPaused={false}
-        appliedVariant="standard"
-        onStop={jest.fn()}
-        onPause={onPause}
-        onResume={onResume}
-        onCancel={onCancel}
-        t={t}
-      />
-    );
-
-    expect(container).toBeEmptyDOMElement();
-
-    rerender(
-      <RecordingActionButtons
-        isRecording={true}
-        isPaused={false}
-        appliedVariant="standard"
-        onStop={jest.fn()}
-        onPause={onPause}
-        onResume={onResume}
-        onCancel={onCancel}
-        t={t}
-      />
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "audio.pauseRecording" }));
-    expect(onPause).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "audio.cancelRecording" }));
-    expect(onCancel).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <RecordingActionButtons
-        isRecording={true}
-        isPaused={true}
-        appliedVariant="standard"
-        onStop={jest.fn()}
-        onPause={onPause}
-        onResume={onResume}
-        onCancel={onCancel}
-        t={t}
-      />
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "audio.resumeRecording" }));
-    expect(onResume).toHaveBeenCalledTimes(1);
+  it("can only be cancelled while the microphone is being asked for", () => {
+    bar({ isInitializing: true });
+    expect(screen.getByRole("status")).toHaveTextContent("audio.initializing");
+    expect(screen.getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["audio.cancelRecording"]);
   });
 
   it("renders the saved-audio recovery panel and wires recovery actions", () => {
@@ -354,80 +189,6 @@ describe("AudioRecorderControls", () => {
       const button = screen.queryByRole("button", { name });
       if (button) expect(button.className).not.toMatch(/bg-(green|indigo|amber)/);
     });
-  });
-
-  it("covers recording progress for mini and standard variants", () => {
-    const { rerender, container } = render(
-      <RecordingProgress
-        isRecording={false}
-        isPaused={false}
-        appliedVariant="mini"
-        formatTime={(value) => `0:0${value}`}
-        recordingTime={1}
-        maxDuration={5}
-        progressPercentage={20}
-      />
-    );
-
-    expect(container).toBeEmptyDOMElement();
-
-    rerender(
-      <RecordingProgress
-        isRecording={true}
-        isPaused={true}
-        appliedVariant="mini"
-        formatTime={(value) => `0:0${value}`}
-        recordingTime={2}
-        maxDuration={5}
-        progressPercentage={40}
-      />
-    );
-    expect(screen.getByText("0:02")).toBeInTheDocument();
-    expect(screen.getByText("0:05")).toBeInTheDocument();
-
-    rerender(
-      <RecordingProgress
-        isRecording={true}
-        isPaused={false}
-        appliedVariant="mini"
-        formatTime={(value) => `0:0${value}`}
-        recordingTime={4}
-        maxDuration={5}
-        progressPercentage={80}
-        isInGracePeriod={true}
-        gracePeriodRemaining={2}
-      />
-    );
-    expect(screen.getByText("2")).toBeInTheDocument();
-
-    rerender(
-      <RecordingProgress
-        isRecording={true}
-        isPaused={true}
-        appliedVariant="standard"
-        formatTime={(value) => `0:0${value}`}
-        recordingTime={3}
-        maxDuration={5}
-        progressPercentage={60}
-      />
-    );
-    expect(container.textContent).toContain("⏸");
-    expect(screen.getByText("0:03 / 0:05")).toBeInTheDocument();
-
-    rerender(
-      <RecordingProgress
-        isRecording={true}
-        isPaused={false}
-        appliedVariant="standard"
-        formatTime={(value) => `0:0${value}`}
-        recordingTime={5}
-        maxDuration={5}
-        progressPercentage={100}
-        isInGracePeriod={true}
-        gracePeriodRemaining={1}
-      />
-    );
-    expect(screen.getByText("1")).toBeInTheDocument();
   });
 
   it("covers error banner variants and dismiss action", () => {

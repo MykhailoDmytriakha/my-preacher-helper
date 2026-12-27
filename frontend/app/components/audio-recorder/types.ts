@@ -34,24 +34,18 @@ export interface AudioRecorderProps {
   enableAudioLevelMonitoring?: boolean;
 }
 
-export interface MainRecordButtonProps {
-  show: boolean;
-  appliedVariant: RecorderVariant;
-  isRecording: boolean;
-  isPaused: boolean;
-  isButtonDisabled: boolean;
-  recordingState: RecordingState;
-  onStart: () => void;
-  onStop: () => void;
-  t: TranslationFn;
-  title?: string;
-}
-
-export interface RecordingActionButtonsProps {
-  isRecording: boolean;
-  isInitializing?: boolean;
+export interface RecordingBarProps {
+  isInitializing: boolean;
   isPaused: boolean;
   appliedVariant: RecorderVariant;
+  formatTime: (seconds: number) => string;
+  recordingTime: number;
+  maxDuration: number;
+  progressPercentage: number;
+  isInGracePeriod?: boolean;
+  gracePeriodRemaining?: number;
+  /** Of the row it stands in for: on a narrow phone «New recording» takes two lines. */
+  height?: number;
   onStop: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -78,18 +72,6 @@ export interface AudioRecoveryPanelProps {
   titleKey?: string;
   /** Anchored recovery beside a microphone, rather than an ordinary in-flow card. */
   floating?: boolean;
-}
-
-export interface RecordingProgressProps {
-  isRecording: boolean;
-  isPaused: boolean;
-  appliedVariant: RecorderVariant;
-  formatTime: (seconds: number) => string;
-  recordingTime: number;
-  maxDuration: number;
-  progressPercentage: number;
-  isInGracePeriod?: boolean;
-  gracePeriodRemaining?: number;
 }
 
 export interface ErrorBannerProps {

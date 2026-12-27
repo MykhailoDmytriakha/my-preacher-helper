@@ -6,8 +6,7 @@ jest.mock('@/components/audio-recorder/useAudioRecorderLifecycle', () => ({ useA
 jest.mock('@/components/audio-recorder/useResponsiveRecorderVariant', () => ({ useResponsiveRecorderVariant: () => 'standard' }));
 jest.mock('@/components/audio-recorder/AudioRecorderControls', () => ({
   AudioRecoveryPanel: ({ onDiscard }: { onDiscard: () => void }) => <button onClick={onDiscard}>Discard source</button>,
-  AudioLevelIndicator: () => null, ErrorBanner: () => null, MainRecordButton: () => null,
-  RecordingActionButtons: () => null, RecordingProgress: () => null, SplitRecordButton: () => null,
+  AudioLevelIndicator: () => null, ErrorBanner: () => null, RecordingBar: () => null, SplitRecordButton: () => null,
 }));
 
 it('retains the in-session source until the durable discard is accepted', async () => {
