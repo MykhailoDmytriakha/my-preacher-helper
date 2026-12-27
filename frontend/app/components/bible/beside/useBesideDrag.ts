@@ -90,6 +90,13 @@ export function useBesideDrag({ area, side, edge, ratio, onSettle, onHold }: {
       finish(at);
     };
     const cancel = (ended: PointerEvent) => { if (ended.pointerId === pointerId) finish(sticker ? null : from); };
+    // Thought better of it: back to where it was. Before any window of the page, which the same key would close.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || carry || !movedRef.current) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      finish(sticker ? null : from);
+    };
     const holding = pointerType === 'touch' && !sticker
       ? window.setTimeout(() => {
         if (movedRef.current) return;
@@ -103,6 +110,7 @@ export function useBesideDrag({ area, side, edge, ratio, onSettle, onHold }: {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', onKey, true);
       setCarrying(false);
     };
     stopRef.current = () => {
@@ -112,6 +120,7 @@ export function useBesideDrag({ area, side, edge, ratio, onSettle, onHold }: {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', onKey, true);
   };
 
   /** Whether this click only ends a drag; a key's press counts no clicks. */

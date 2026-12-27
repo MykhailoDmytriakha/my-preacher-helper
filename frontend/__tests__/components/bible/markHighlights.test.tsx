@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { startTransition, Suspense, useRef, useState } from 'react';
 
 import * as bands from '@/components/bible/marks/markBands';
@@ -267,4 +267,23 @@ describe('marks of a big book drawn around the place read', () => {
     view.rerender(<Window marks={marks} chapters={[99, 100]} />);
     expect(words('red')).toEqual(['psalm100']);
   });
+});
+
+it('a font that arrives late moves the words of a row that keeps its size, and the bands go after them (BUG-20261227-marks-after-late-font)', () => {
+  const heard = new Map<string, () => void>();
+  const fonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', { configurable: true, value: {
+    ready: Promise.resolve(), addEventListener: (type: string, run: () => void) => heard.set(type, run), removeEventListener: (type: string) => heard.delete(type),
+  } });
+  setUp(red('1:1'));
+  const picture = () => document.querySelector<HTMLElement>('[data-verse="1:1"]')?.style.backgroundImage;
+  const before = picture();
+  expect(before).toBeTruthy();
+  Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [{ left: 10, right: 90, top: 4, bottom: 26, width: 80, height: 22 }] });
+  act(() => heard.get('loadingdone')?.());
+  expect(picture()).not.toBe(before);
+  cleanup();
+  expect(heard.size).toBe(0);
+  if (fonts) Object.defineProperty(document, 'fonts', fonts);
+  else Reflect.deleteProperty(document, 'fonts');
 });

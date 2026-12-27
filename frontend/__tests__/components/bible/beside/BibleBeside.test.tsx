@@ -331,6 +331,23 @@ describe('the divider', () => {
     expect(kept().ratio).toBeCloseTo(1 / 3);
   });
 
+  it('Escape in the middle of a pull puts the divider back, and closes no window of the page', () => {
+    opened();
+    const was = kept().ratio;
+    const page = jest.fn();
+    document.addEventListener('keydown', page);
+    drag(divider(), [500, 300], [560, 300], [670, 300]);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(page).not.toHaveBeenCalled();
+    expect(screen.queryByText('33 %')).not.toBeInTheDocument();
+    drop();
+    expect(kept().ratio).toBe(was);
+    // At rest the key is the page's again.
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(page).toHaveBeenCalledTimes(1);
+    document.removeEventListener('keydown', page);
+  });
+
   it('tells the Bible at the press that its width is about to change', () => {
     opened();
     const heard = jest.fn();

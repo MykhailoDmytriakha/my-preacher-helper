@@ -238,7 +238,10 @@ export function useMarkHighlights(rootRef: RefObject<HTMLElement | null>, ready:
     const theme = typeof MutationObserver !== 'undefined' ? new MutationObserver(repaintAll) : null;
     theme?.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     void document.fonts?.ready.then(repaintAll);
+    // A font that comes after that moves the words and may leave the row its size: nobody else would say so.
+    document.fonts?.addEventListener?.('loadingdone', repaintAll);
     return () => {
+      document.fonts?.removeEventListener?.('loadingdone', repaintAll);
       current.rows?.disconnect();
       current.rows = null;
       theme?.disconnect();
