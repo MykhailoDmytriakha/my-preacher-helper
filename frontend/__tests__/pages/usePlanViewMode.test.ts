@@ -1,25 +1,23 @@
 import { renderHook, act } from "@testing-library/react";
-import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import { useSearchParams, usePathname } from "next/navigation";
 import usePlanViewMode from "@/(pages)/(private)/sermons/[id]/plan/usePlanViewMode";
 import { isPreachingShellDocument } from "@/utils/offlineShellRoutes";
 
 jest.mock("next/navigation", () => ({
-  useRouter: jest.fn(),
   useSearchParams: jest.fn(),
   usePathname: jest.fn(),
 }));
 
 describe("usePlanViewMode", () => {
-  const mockPush = jest.fn();
-  const mockReplace = jest.fn();
+  // No `useRouter` in the mock: a view of the plan on screen never goes through the router, which would ask the server first.
+  const mockPush = jest.spyOn(window.history, "pushState");
+  const mockReplace = jest.spyOn(window.history, "replaceState");
   const mockPathname = "/sermons/test-id/plan";
 
   beforeEach(() => {
     jest.clearAllMocks();
-    (useRouter as jest.Mock).mockReturnValue({
-      push: mockPush,
-      replace: mockReplace,
-    });
+    window.history.replaceState(null, "", mockPathname);
+    jest.clearAllMocks();
     (usePathname as jest.Mock).mockReturnValue(mockPathname);
   });
 
@@ -42,16 +40,16 @@ describe("usePlanViewMode", () => {
     const { result, rerender } = renderHook(() => usePlanViewMode());
     act(() => result.current.openPreachingByThoughts());
     // Every reader of the address (the offline shell, the chrome, the breadcrumbs) still sees `planView=preaching`.
-    expect(mockPush).toHaveBeenCalledWith(`${mockPathname}?source=note&planView=preaching&by=thoughts`, { scroll: false });
-    expect(isPreachingShellDocument(new URL(mockPush.mock.calls[0][0], 'https://app.test'))).toBe(true);
+    expect(mockPush).toHaveBeenCalledWith(null, "", `${mockPathname}?source=note&planView=preaching&by=thoughts`);
+    expect(isPreachingShellDocument(new URL(String(mockPush.mock.calls[0][2]), 'https://app.test'))).toBe(true);
 
     (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams("planView=preaching&by=thoughts"));
     rerender();
     expect(result.current).toMatchObject({ isPreaching: true, isByThoughts: true });
     act(() => result.current.openPreaching());
-    expect(mockPush).toHaveBeenLastCalledWith(`${mockPathname}?planView=preaching`, { scroll: false });
+    expect(mockPush).toHaveBeenLastCalledWith(null, "", `${mockPathname}?planView=preaching`);
     act(() => result.current.close());
-    expect(mockReplace).toHaveBeenLastCalledWith(mockPathname, { scroll: false });
+    expect(mockReplace).toHaveBeenLastCalledWith(null, "", mockPathname);
 
     (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams("planView=overlay&by=thoughts"));
     rerender();
@@ -72,10 +70,7 @@ describe("usePlanViewMode", () => {
       result.current.openOverlay();
     });
 
-    expect(mockReplace).toHaveBeenCalledWith(
-      `${mockPathname}?planView=overlay`,
-      { scroll: false }
-    );
+    expect(mockReplace).toHaveBeenCalledWith(null, "", `${mockPathname}?planView=overlay`);
   });
 
   it("opens immersive with replace:true", () => {
@@ -86,10 +81,7 @@ describe("usePlanViewMode", () => {
       result.current.openImmersive();
     });
 
-    expect(mockReplace).toHaveBeenCalledWith(
-      `${mockPathname}?planView=immersive`,
-      { scroll: false }
-    );
+    expect(mockReplace).toHaveBeenCalledWith(null, "", `${mockPathname}?planView=immersive`);
   });
 
   it("opens preaching with replace:false (push)", () => {
@@ -100,10 +92,41 @@ describe("usePlanViewMode", () => {
       result.current.openPreaching();
     });
 
-    expect(mockPush).toHaveBeenCalledWith(
-      `${mockPathname}?planView=preaching`,
-      { scroll: false }
-    );
+    expect(mockPush).toHaveBeenCalledWith(null, "", `${mockPathname}?planView=preaching`);
+  });
+
+  it("begins the sermon at its beginning when it is opened here, and leaves its place alone on Back and Forward", () => {
+    const scrolled = jest.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    const at = (query: string) => (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams(query));
+    at("");
+    const { result, rerender } = renderHook(() => usePlanViewMode());
+    act(() => result.current.openPreaching());
+    expect(scrolled).not.toHaveBeenCalled(); // the plan does not jump before the sermon stands in its place
+    at("planView=preaching"); rerender();
+    expect(scrolled.mock.calls).toEqual([[0, 0]]);
+    at(""); rerender();
+    at("planView=preaching"); rerender();
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    scrolled.mockRestore();
+  });
+
+  it("begins at the beginning when the screen is another instance by then: a copy for reading gave way to the editor", () => {
+    const scrolled = jest.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams());
+    const copy = renderHook(() => usePlanViewMode());
+    act(() => copy.result.current.openPreaching());
+    copy.unmount();
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams("planView=preaching"));
+    renderHook(() => usePlanViewMode());
+    expect(scrolled.mock.calls).toEqual([[0, 0]]);
+    scrolled.mockRestore();
+  });
+
+  it("makes one step of history of two quick presses", () => {
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams());
+    const { result } = renderHook(() => usePlanViewMode());
+    act(() => { result.current.openPreaching(); result.current.openPreaching(); });
+    expect(mockPush).toHaveBeenCalledTimes(1);
   });
 
   it("closes the view (clears planView param)", () => {
@@ -114,6 +137,6 @@ describe("usePlanViewMode", () => {
       result.current.close();
     });
 
-    expect(mockReplace).toHaveBeenCalledWith(mockPathname, { scroll: false });
+    expect(mockReplace).toHaveBeenCalledWith(null, "", mockPathname);
   });
 });

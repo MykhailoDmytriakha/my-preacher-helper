@@ -1419,7 +1419,8 @@ describe('StudyNoteEditorPage Pagination', () => {
             expect(within(plate).getByTitle('studiesWorkspace.tagOverview.browsingBy')).toBeInTheDocument();
             fireEvent.click(within(plate).getByRole('button', { name: 'studiesWorkspace.tagOverview.browseAll' }));
             // Every note: no filter of the list stays behind in the address either.
-            expect(mockRouter.replace).toHaveBeenCalledWith('/studies/note-1');
+            expect(window.location.pathname + window.location.search).toBe('/studies/note-1');
+            expect(mockRouter.replace).not.toHaveBeenCalled();
         });
 
         it('opens a note from the overview inside the chosen tags only, leaving the list\'s tab, book and search behind', () => {

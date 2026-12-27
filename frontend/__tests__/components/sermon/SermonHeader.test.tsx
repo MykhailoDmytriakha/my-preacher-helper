@@ -383,18 +383,10 @@ describe('SermonHeader Component', () => {
     it('opens the preaching plan inside the app, without reloading the page', () => {
       // A full reload freezes the sermon page Safari keeps for Back, and its unfinished write holds the
       // device storage the plan reads (BUG-20261020-released-page-back-says-local-failure).
-      const push = jest.fn();
-      const navigation = jest.requireMock<{ useRouter: () => unknown }>('next/navigation');
-      const useRouter = jest.spyOn(navigation, 'useRouter').mockReturnValue({ push });
-      const before = window.location.href;
-      try {
-        mount(mockSermon);
-        fireEvent.click(screen.getByTitle('Preach'));
-        expect(push).toHaveBeenCalledWith(`/sermons/${mockSermon.id}/plan?planView=preaching`);
-        expect(window.location.href).toBe(before);
-      } finally {
-        useRouter.mockRestore();
-      }
+      mount(mockSermon);
+      const preach = screen.getByRole('link', { name: 'Preach' });
+      expect(preach).toHaveAttribute('href', `/sermons/${mockSermon.id}/plan?planView=preaching`);
+      expect(preach).not.toHaveAttribute('target');
     });
   });
 

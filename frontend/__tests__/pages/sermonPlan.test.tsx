@@ -664,7 +664,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       const door = await screen.findByRole('button', { name: /plan\.preachByThoughts/ });
       expect(door).toHaveTextContent('plan.preachThoughtsLeftOut');
       fireEvent.click(door);
-      expect(mockPush).toHaveBeenLastCalledWith('/sermons/test-sermon-id/plan?planView=preaching&by=thoughts', { scroll: false });
+      expect(window.location.pathname + window.location.search).toBe('/sermons/test-sermon-id/plan?planView=preaching&by=thoughts');
     });
 
     it('is not offered when there are no thoughts', async () => {
@@ -1276,6 +1276,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
   });
 
   it('enters preaching mode with push (not replace) so back() returns to plan', async () => {
+    const pushed = jest.spyOn(window.history, 'pushState');
     mockSearchParams = new URLSearchParams();
     renderWithQueryClient(<SermonPlanPage />);
 
@@ -1283,11 +1284,11 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     const startPreachingButton = screen.getByTestId('start-preaching');
     fireEvent.click(startPreachingButton);
 
-    expect(mockPush).toHaveBeenCalledWith(
-      '/sermons/test-sermon-id/plan?planView=preaching',
-      { scroll: false }
-    );
+    expect(pushed.mock.calls.map(call => call[2])).toEqual(['/sermons/test-sermon-id/plan?planView=preaching']);
+    // Another view of the plan on screen: the server is not asked for it.
+    expect(mockPush).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
+    pushed.mockRestore();
   });
 
   describe('scrolling to the section named in the address', () => {

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, cleanup } from '@testing-library/react'
 import React from 'react'
 
 import '@testing-library/jest-dom'
@@ -139,27 +139,22 @@ describe('StructureStats Component', () => {
   it('offers no window to edit the plan in: its buttons lead to the structure page, the plan page and the sections', () => {
     renderStats();
     // The «Редактор структуры» window left on 2026-12-07; the plan is edited on the structure page.
-    const names = screen.getAllByRole('button').map(button => button.textContent ?? '');
+    const names = [...screen.queryAllByRole('button'), ...screen.getAllByRole('link')].map(button => button.textContent ?? '');
     expect(names.some(name => /planEditor/.test(name))).toBe(false);
     expect(screen.queryByText('planEditor.openButton')).not.toBeInTheDocument();
   });
 
-  it('handles navigation buttons and inconsistency gating rules', () => {
+  it('leads to the structure and to the plan by links, and holds the structure while tags disagree', () => {
     renderStats()
-    fireEvent.click(screen.getByText('Work on ThoughtsBySection'))
-    expect(mockPush).toHaveBeenCalledWith(`/sermons/${mockSermon.id}/structure`)
-    fireEvent.click(screen.getByText('Plan'))
-    expect(mockPush).toHaveBeenCalledWith(`/sermons/${mockSermon.id}/plan`)
+    expect(screen.getByRole('link', { name: 'Work on ThoughtsBySection' })).toHaveAttribute('href', `/sermons/${mockSermon.id}/structure`)
+    expect(screen.getByRole('link', { name: 'Plan' })).toHaveAttribute('href', `/sermons/${mockSermon.id}/plan`)
 
-    mockPush.mockClear()
     cleanup()
     renderStats({ hasInconsistentThoughts: true })
-    fireEvent.click(screen.getByText('Work on ThoughtsBySection'))
-    expect(mockPush).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByText('Plan'))
-    expect(mockPush).toHaveBeenCalledWith(`/sermons/${mockSermon.id}/plan`)
-    const structureButton = screen.getByText('Work on ThoughtsBySection')
-    expect(structureButton).toHaveAttribute('title', 'Some thoughts have tag inconsistencies. Please fix them before working on structure.')
+    expect(screen.queryByRole('link', { name: 'Work on ThoughtsBySection' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Plan' })).toHaveAttribute('href', `/sermons/${mockSermon.id}/plan`)
+    expect(screen.getByRole('button', { name: 'Work on ThoughtsBySection' }))
+      .toHaveAttribute('title', 'Some thoughts have tag inconsistencies. Please fix them before working on structure.')
   })
 
   it('applies gradient/toggle styling and responsive layout', () => {
@@ -197,7 +192,6 @@ describe('StructureStats Component', () => {
 
     expect(structureButton).toBeDisabled()
     expect(structureButton).toHaveClass('text-gray-400', 'cursor-not-allowed')
-    expect(planButton).toBeEnabled()
   })
 
   it('maintains accessibility, translations, and layout helpers', () => {

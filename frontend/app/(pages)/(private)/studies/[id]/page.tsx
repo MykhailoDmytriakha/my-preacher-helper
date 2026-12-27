@@ -69,6 +69,7 @@ import { sectionDisplayLabel, findSectionById } from '@/utils/markdownSections';
 import { findNoteDraftCopies } from '@/utils/newNoteDrafts';
 import { noteReadingBlockAtLine, type NoteReadingStart } from '@/utils/noteReadingAnchor';
 import { carriesTags, otherNotesPerTag, readTagLens, withTagLens } from '@/utils/noteTagUsage';
+import { replacePageView } from '@/utils/pageView';
 import { PAGE_SIDE } from '@/utils/phoneWidth';
 import { awaitAcceptance } from '@/utils/recoverableWrite';
 import { formatScriptureReference, studyNoteSearchText } from '@/utils/scriptureReference';
@@ -1534,7 +1535,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                 sermonsMenu={sermonsMenu}
                 lensPlate={!isEditing && tagLens && !outsideLens ? (
                     // «Browse all notes»: every note, with no filter of the list left in the address either.
-                    <NoteTagLensPlate lens={tagLens} onClear={() => router.replace(`/studies/${noteId}`)} />
+                    <NoteTagLensPlate lens={tagLens} onClear={() => replacePageView(`/studies/${noteId}`)} />
                 ) : undefined}
                 title={commentView.title} setTitle={changeTitle} searchQuery={searchQuery} justSaved={justSaved}
                 aiMenu={

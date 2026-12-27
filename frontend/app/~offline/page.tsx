@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Component,
   Suspense,
@@ -151,6 +151,8 @@ function GenericOfflineCard({ requestedPath, pending = false }: { requestedPath:
 // A page rendered by the shell sits in the same workspace and chrome the private layout
 // gives it online. The router stands at /~offline here, so the address comes from the window.
 function ShellWorkspace({ pathname, children }: { pathname: string; children: ReactNode }) {
+  // Draws the chrome again when the page takes another view of itself (`utils/pageView.ts`): it leaves the screen for preaching.
+  useSearchParams();
   return (
     <PrivateWorkspace>
       <PrivateChrome pathname={pathname} search={window.location.search.slice(1)}>

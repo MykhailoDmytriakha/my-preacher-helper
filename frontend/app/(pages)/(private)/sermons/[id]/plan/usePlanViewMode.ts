@@ -1,6 +1,8 @@
-import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { useCallback, useMemo, useRef } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 
+import { useShellPathname } from "@/hooks/useShellPathname";
+import { openPageView, replacePageView } from "@/utils/pageView";
 import { isPreachingAddress } from "@/utils/preachingAddress";
 
 import type { PlanViewMode } from "./types";
@@ -24,14 +26,16 @@ export function usePlanScreenOnCopy(copyForReading: boolean): boolean {
   return copyForReading && !preaching;
 }
 
+/** «Preach» was pressed. Beside the hook, not in it: a plan read as a copy gives way to the editor for preaching, a new instance. */
+let opensAtBeginning = false;
+
 /**
  * Hook to manage plan view mode state via query parameters.
  * Supports: overlay, immersive, preaching — and preaching from the thoughts (`&by=thoughts`).
  */
 export default function usePlanViewMode() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const pathname = usePathname();
+  const pathname = useShellPathname();
 
   const planViewParam = searchParams.get("planView");
 
@@ -62,14 +66,20 @@ export default function usePlanViewMode() {
       const query = paramsCopy.toString();
       const targetUrl = query ? `${pathname}?${query}` : pathname;
 
-      if (replace) {
-        router.replace(targetUrl, { scroll: false });
-      } else {
-        router.push(targetUrl, { scroll: false });
-      }
+      // The plan is already on screen: the server is not asked for another view of it.
+      opensAtBeginning = newMode === "preaching";
+      if (replace) replacePageView(targetUrl);
+      else openPageView(targetUrl);
     },
-    [pathname, router, searchParams]
+    [pathname, searchParams]
   );
+
+  // A sermon is preached from its beginning, however far the plan was scrolled; the plan's own place is kept for Back by its visit.
+  // Only when it is opened here: a reload, Back and Forward come to the place left in the sermon.
+  useLayoutEffect(() => {
+    if (mode === "preaching" && opensAtBeginning) window.scrollTo(0, 0);
+    opensAtBeginning = false;
+  }, [mode]);
 
   const overlayReturnFocus = useRef<HTMLElement | null>(null);
   const openOverlay = useCallback((opener?: HTMLElement) => {

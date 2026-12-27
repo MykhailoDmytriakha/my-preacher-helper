@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React from 'react';
 
-import ActionButton from '@/components/common/ActionButton';
+import { ACTION_BUTTON_BASE_CLASS } from '@/components/common/ActionButton';
 import OptionMenu from '@/components/dashboard/OptionMenu';
 import ExportButtons from '@/components/ExportButtons'; // Import ExportButtons
 import SourceNoteChips from '@/components/sermon/SourceNoteChips';
@@ -83,10 +83,6 @@ const SermonHeader: React.FC<SermonHeaderProps> = ({ sermon, series = [], editor
   const isReadOnly = Boolean(editor.isReadOnly || editor.status?.phase === 'deleted');
 
   const enableAudio = settings?.enableAudioGeneration || false;
-
-  const handleStartPreaching = () => {
-    router.push(preachingRoute(sermon.id));
-  };
 
   // Removed legacy mode switch (framework/content)
 
@@ -224,14 +220,16 @@ const SermonHeader: React.FC<SermonHeaderProps> = ({ sermon, series = [], editor
           planData={getSermonPlanData(sermon)}
           extraButtons={
             <div className={PREACH_SLOT_CLASS}>
-              <ActionButton
-                onClick={handleStartPreaching}
-                className="bg-green-700 text-white hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 font-medium"
+              {/* A link, fetched ahead: through the router the press stood without an answer until the server's came. */}
+              <Link
+                href={preachingRoute(sermon.id)}
+                prefetch
+                className={`${ACTION_BUTTON_BASE_CLASS} bg-green-700 text-white hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 font-medium`}
                 title={t('plan.preachButton')}
               >
                 <ScrollText className="h-4 w-4 flex-shrink-0" />
                 <span className="hidden sm:inline">{t('plan.preachButton')}</span>
-              </ActionButton>
+              </Link>
             </div>
           }
         />

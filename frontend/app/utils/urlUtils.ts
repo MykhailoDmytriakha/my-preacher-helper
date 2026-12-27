@@ -1,3 +1,5 @@
+import { openPageView, replacePageView } from './pageView';
+
 /**
  * Utility functions for generating URLs with specific parameters
  */
@@ -23,16 +25,14 @@ export function getSermonModeUrl(
 type SermonMode = Parameters<typeof getSermonModeUrl>[1];
 
 /**
- * Opens another mode of the sermon on screen as a step of history, without asking the server: all three modes are already in the page.
- * Through the router every press waited for the server's answer and for the whole route drawn anew
- * (BUG-20261227-sermon-mode-press-answers-late). The App Router reads the new address from the browser's history by itself.
+ * Opens another mode of the sermon on screen as a step of history: all three are already in the page (`pageView.ts`).
  *
  * An address that does not name its mode is given the one on screen first (`from`): the mode kept on the device is the last one chosen,
  * and Back to such an address would open that one, not the one the person left there.
  */
 export function openSermonMode(pathname: string, { from, to }: { from: SermonMode; to: SermonMode }, currentQuery = ''): void {
-  if (!new URLSearchParams(currentQuery).has('mode')) window.history.replaceState(null, '', getSermonModeUrl(pathname, from, currentQuery));
-  window.history.pushState(null, '', getSermonModeUrl(pathname, to, currentQuery));
+  if (!new URLSearchParams(currentQuery).has('mode')) replacePageView(getSermonModeUrl(pathname, from, currentQuery));
+  openPageView(getSermonModeUrl(pathname, to, currentQuery));
 }
 
 /**
