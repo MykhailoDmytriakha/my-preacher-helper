@@ -118,6 +118,15 @@ describe('Studies transcribe route', () => {
     );
   });
 
+  it('says what is wrong with a recording that cannot be taken, as the route of a thought does', async () => {
+    const answer = async (audio: unknown) => (await studiesTranscribeRoute.POST(buildRequest(audio))).json();
+    expect(await answer(null)).toMatchObject({ success: false, kind: 'invalid_audio' });
+    expect(await answer(new Blob([]))).toMatchObject({ success: false, kind: 'invalid_audio' });
+    (validateAudioDuration as jest.Mock).mockResolvedValue({ valid: false, duration: 900, maxAllowed: 97, error: 'Too long' });
+    expect(await answer(new Blob(['audio']))).toMatchObject({ success: false, kind: 'too_long' });
+    expect(createTranscription).not.toHaveBeenCalled();
+  });
+
   it('returns retryable 503 when transient transcription errors persist', async () => {
     (createTranscription as jest.Mock).mockRejectedValue(new Error('Connection error. read ECONNRESET'));
 
