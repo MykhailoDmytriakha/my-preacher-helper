@@ -5,6 +5,7 @@ import { besideChoice, resetBesideForTests } from '@/components/bible/beside/bes
 import { BibleBeside } from '@/components/bible/beside/BibleBeside';
 import { FADES_AFTER } from '@/components/bible/beside/BibleSticker';
 import { BESIDE_FRAME } from '@/components/bible/beside/frame';
+import FormDialog from '@/components/ui/FormDialog';
 import { pageWidth } from '@/utils/pageWidth';
 
 const mockPush = jest.fn();
@@ -637,5 +638,76 @@ describe('the page beside it', () => {
     say({ ask: 'open', href: '/sermons/7' });
     expect(mockPush).toHaveBeenCalledWith('/sermons/7');
     expect(area()).toHaveAttribute('data-bible-beside', 'open');
+  });
+});
+
+// SYNC-20261227-bible-sticker-under-a-form: the form's shade lay over the sticker, and the Bible could not be opened.
+describe('while a form of the page stands', () => {
+  const closed = jest.fn();
+  const Form = ({ open }: { open: boolean }) => (open ? <FormDialog title="A thought" onClose={closed} dismissOnBackdrop footer={<button type="button">save</button>}><textarea aria-label="thought" /></FormDialog> : null);
+  const withForm = (open: boolean) => <div><nav data-whole-window="" /><BibleBeside away={false} page="/sermons/1" /><Form open={open} /></div>;
+  const thought = () => screen.getByLabelText('thought') as HTMLTextAreaElement;
+
+  it('stands over it, and goes back to the bar with it', () => {
+    const view = render(withForm(false));
+    expect(sticker().parentElement).toBe(document.querySelector('nav'));
+    view.rerender(withForm(true));
+    expect(sticker().parentElement).toBe(document.body);
+    expect(document.querySelectorAll('[data-sticker]')).toHaveLength(1);
+    view.rerender(withForm(false));
+    expect(sticker().parentElement).toBe(document.querySelector('nav'));
+  });
+
+  it.each(['side', 'top', 'bottom'] as const)('from the %s opens the Bible; the form, its words and its cursor stay', (edge) => {
+    besideChoice.save({ edge });
+    render(withForm(true));
+    const field = thought();
+    fireEvent.change(field, { target: { value: 'written so far' } });
+    field.focus();
+    field.setSelectionRange(3, 7);
+    expect(sticker().style.top).not.toBe('');
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    sticker().dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    press(sticker());
+    expect(area()).toHaveAttribute('data-bible-beside', 'open');
+    expect(thought()).toBe(field);
+    expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(['written so far', 3, 7]);
+    expect(field).toHaveFocus();
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('closed from the Bible itself, the keyboard goes back to the field, not to the sticker behind the window', () => {
+    render(withForm(true));
+    thought().focus();
+    press(sticker());
+    frame().focus();
+    say({ ask: 'close' });
+    expect(area()).toHaveAttribute('data-bible-beside', 'closed');
+    expect(thought()).toHaveFocus();
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('nor under another window opened over the field’s own', () => {
+    const over = (open: boolean) => <>{withForm(true)}{open ? <FormDialog title="A day" onClose={closed} layerClassName="z-[130]" footer={<button type="button">ok</button>}><p>calendar</p></FormDialog> : null}</>;
+    const view = render(over(false));
+    thought().focus();
+    press(sticker());
+    view.rerender(over(true));
+    frame().focus();
+    say({ ask: 'close' });
+    expect(thought()).not.toHaveFocus();
+  });
+
+  it('nor to a field of the page the window covers', () => {
+    const behind = (open: boolean) => <div><nav data-whole-window="" /><Page /><BibleBeside away={false} page="/sermons/1" /><Form open={open} /></div>;
+    const view = render(behind(false));
+    screen.getByLabelText('typed').focus();
+    screen.getByLabelText('typed').blur();
+    view.rerender(behind(true));
+    press(sticker());
+    frame().focus();
+    say({ ask: 'close' });
+    expect(screen.getByLabelText('typed')).not.toHaveFocus();
   });
 });

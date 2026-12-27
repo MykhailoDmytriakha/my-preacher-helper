@@ -5,6 +5,7 @@ export type ModalCloseRequest = () => void;
 
 type Layer = { historyMode: ModalHistoryMode; requestClose?: ModalCloseRequest; external: boolean; element: HTMLElement; focusRoot: HTMLElement; surfacesBeneath: ReadonlySet<Element>; returnTargets: HTMLElement[]; zIndex: number };
 const layers: Layer[] = [];
+const listeners = new Set<() => void>();
 
 /** The top layer alone owns Escape and keyboard focus. */
 export function isTopmostLayer(element: HTMLElement): boolean {
@@ -14,6 +15,12 @@ export function isTopmostLayer(element: HTMLElement): boolean {
 /** Registered windows above a full-screen keyboard scope; its own dialog markup is not another layer. */
 export function hasModalLayers(): boolean {
   return layers.length > 0;
+}
+
+/** Told when a window comes or goes, for `useSyncExternalStore` with `hasModalLayers`. */
+export function subscribeModalLayers(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 /** An inner tool may handle keys only in the registered foreground window; external surfaces retain their keys. */
@@ -55,12 +62,14 @@ export function registerModalLayer(element: HTMLElement, opener: HTMLElement | n
   layers.sort((left, right) => left.zIndex - right.zIndex);
   if (!external) focusTopLayer();
   syncHistory();
+  listeners.forEach(listener => listener());
   return () => {
     const wasTop = isTopmostLayer(element);
     const index = layers.indexOf(entry);
     if (index < 0) return;
     layers.splice(index, 1);
     syncHistory();
+    listeners.forEach(listener => listener());
     // Removing a lower layer must not strand the remaining layer's eventual return target.
     for (const layer of layers) {
       layer.returnTargets = [...new Set(layer.returnTargets.flatMap(target => element.contains(target) ? entry.returnTargets : [target]))];

@@ -183,8 +183,10 @@ function useAttention(isNear: (x: number, y: number) => boolean, key: string) {
  * It is an element of the app's bar (`bar`). The ribbon at the top hangs from the bar's lower edge by layout alone, so the bar takes it
  * along wherever it goes: in the spring of a page pulled past its top no script is told that the bar has moved. In every other place it is
  * fixed to the window. One element for both: moved to another parent in the hand, it would lose the pointer.
+ *
+ * While a window of the page stands (`overWindow`), it stands over that window, out of the bar: a thought is written looking at the text.
  */
-export function BibleSticker({ bar, stickerRef, place, area, page, gone, carrying, onPointerDown, onClick }: {
+export function BibleSticker({ bar, stickerRef, place, area, page, gone, carrying, overWindow, onPointerDown, onClick }: {
   bar: HTMLElement;
   stickerRef: RefObject<HTMLButtonElement | null>;
   place: StickerPlace;
@@ -194,11 +196,12 @@ export function BibleSticker({ bar, stickerRef, place, area, page, gone, carryin
   page: string;
   gone: boolean;
   carrying: boolean;
+  overWindow: boolean;
   onPointerDown: (event: PointerEvent<HTMLElement>) => void;
   onClick: (event: MouseEvent) => void;
 }) {
   const { t } = useTranslation();
-  const { spot, seen, glides, over: overPage, roomy } = useSpot(place, area, gone, carrying, page);
+  const { spot, seen, glides, over: overPage, roomy } = useSpot(place, area, gone, carrying, `${page} ${overWindow}`);
   const [over, setOver] = useState(false);
   const shape = place.edge === 'side' ? place.side : place.edge;
   // In the hand it is under the pointer; let go, it takes the free place nearest to it.
@@ -232,9 +235,9 @@ export function BibleSticker({ bar, stickerRef, place, area, page, gone, carryin
     const own = stickerRef.current;
     own?.addEventListener('mousedown', onlyOurs);
     return () => own?.removeEventListener('mousedown', onlyOurs);
-  }, [bar, stickerRef]);
+  }, [bar, overWindow, stickerRef]);
 
-  const style: CSSProperties = { left: box.left, top: shape === 'top' ? undefined : area.top + box.top, width: box.width, height: box.height };
+  const style: CSSProperties = { left: box.left, top: shape === 'top' && !overWindow ? undefined : area.top + box.top, width: box.width, height: box.height };
   return createPortal(
     <button
       ref={stickerRef}
@@ -245,6 +248,7 @@ export function BibleSticker({ bar, stickerRef, place, area, page, gone, carryin
       data-sticker={shape}
       data-over={overPage && !attended ? '' : undefined}
       data-roomy={roomy || undefined}
+      data-over-window={overWindow || undefined}
       data-gone={gone || undefined}
       data-faded={!gone && !awake && !attended ? '' : undefined}
       data-unmeasured={(!seen && !carrying) || undefined}
@@ -261,6 +265,6 @@ export function BibleSticker({ bar, stickerRef, place, area, page, gone, carryin
         {place.edge === 'side' ? <span className={styles.word}>{t('bible.title')}</span> : null}
       </span>
     </button>,
-    bar,
+    overWindow ? document.body : bar,
   );
 }

@@ -2,10 +2,10 @@
 
 import { ArrowsRightLeftIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { toast } from 'sonner';
 
-import { hasOpenLayer } from '@/utils/modalLayerRegistry';
+import { hasModalLayers, hasOpenLayer, keyboardReaches, subscribeModalLayers } from '@/utils/modalLayerRegistry';
 import { inPageSpring } from '@/utils/pageSpring';
 import { setPageInsets } from '@/utils/pageWidth';
 import { useTranslation } from '@locales/useTranslation';
@@ -16,7 +16,7 @@ import { besideMove, type BesideMove } from './besideMove';
 import { besideChoice, setBesideOpen, useBesideOpen } from './besideStore';
 import styles from './BibleBeside.module.css';
 import { BibleSticker } from './BibleSticker';
-import { keepFieldInSight } from './fieldInSight';
+import { followLastField, keepFieldInSight } from './fieldInSight';
 import { besideAddress, BESIDE_FRAME, heardFromFrame, tellDividerHeld } from './frame';
 import { allowed, bibleWidth, DIVIDER, LAYOUTS, LEAST, LEAST_WINDOW, otherSide, sameLayout, steppedRatio, willClose } from './geometry';
 import { onlyOurs } from './onlyOurs';
@@ -106,6 +106,7 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
   const { side, edge, tx } = choice;
   const { area, bar } = useArea(page, away);
   const open = useBesideOpen();
+  const overWindow = useSyncExternalStore(subscribeModalLayers, hasModalLayers, () => false);
   const { awake, rest, stir } = useAwake();
   /** The ready layouts, and what opened them: keys get the keyboard's focus, a pointer leaves it in the page. */
   const [menu, setMenu] = useState<'keys' | 'pointer' | null>(null);
@@ -116,6 +117,12 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
   const stripRef = useRef<HTMLButtonElement>(null);
   const stickerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<ReturnType<typeof followLastField> | null>(null);
+  useEffect(() => {
+    const fields = followLastField();
+    fieldRef.current = fields;
+    return fields.stop;
+  }, []);
 
   const show = useCallback((next: number) => {
     besideChoice.save({ ratio: allowed(next) });
@@ -130,7 +137,15 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
     moved('close', share, () => {
       setBesideOpen(false);
       setMenu(null);
-    }, returnFocus ? () => stickerRef.current?.focus({ preventScroll: true }) : undefined);
+    }, returnFocus ? () => {
+      // Under a window the way back is into it: the sticker is no part of its ring.
+      if (!hasModalLayers()) stickerRef.current?.focus({ preventScroll: true });
+      else {
+        const field = fieldRef.current?.last() ?? null;
+        // Another window may have opened over the field's own since.
+        if (keyboardReaches(field)) field?.focus({ preventScroll: true });
+      }
+    } : undefined);
   }, [moved]);
   const { dragged, carrying, begin, stop, endedDrag } = useBesideDrag({
     area: areaRef, side, edge, ratio: choice.ratio,
@@ -319,7 +334,7 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
 
       </div>
 
-      {shown && bar ? <BibleSticker bar={bar} stickerRef={stickerRef} place={choice} area={area} page={page} gone={isOpen} carrying={carrying}
+      {shown && bar ? <BibleSticker bar={bar} stickerRef={stickerRef} place={choice} area={area} page={page} gone={isOpen} carrying={carrying} overWindow={overWindow}
         onPointerDown={(event) => begin(event, 'sticker')} onClick={onStickerClick} /> : null}
 
       {dragging ? (

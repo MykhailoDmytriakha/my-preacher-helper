@@ -32,10 +32,10 @@ describe('1 · each half scrolls by itself', () => {
 });
 
 describe('2 · what hangs on the bar hangs there by markup', () => {
-  it('the ribbon is a child of the app’s bar and takes its height from it', () => {
+  it('the ribbon is a child of the app’s bar and takes its height from it, except over a window of the page', () => {
     const sticker = read(`${BESIDE}BibleSticker.tsx`);
-    expect(sticker).toMatch(/createPortal\([\s\S]*\bbar,\s*\)/);
-    expect(sticker).toMatch(/top: shape === 'top' \? undefined/);
+    expect(sticker).toMatch(/createPortal\([\s\S]*\boverWindow \? document\.body : bar,\s*\)/);
+    expect(sticker).toMatch(/top: shape === 'top' && !overWindow \? undefined/);
     expect(read(`${BESIDE}BibleSticker.module.css`)).toMatch(/\[data-sticker="top"\]\s*\{\s*position: absolute; top: calc\(100%/);
   });
   it('a measure taken on scroll waits for Safari’s spring', () => {
@@ -59,6 +59,16 @@ describe('3 · one place for the state', () => {
   });
   it('the search kept over a reload goes through one module', () => {
     expect(using(/bible:search-now/)).toEqual(['components/bible/search/overReload.ts']);
+  });
+});
+
+describe('the page under a window', () => {
+  // A second way to hold it would move the text again (SYNC-20261227-sticky-line-leaves-under-a-window).
+  it('is held by one module', () => {
+    expect(using(/\bbody\.style\.(?:position|overflow|top)\s*=(?!=)/)).toEqual(['hooks/useScrollLock.ts']);
+  });
+  it('the Bible coming beside it does not take the cursor', () => {
+    expect(read('components/bible/BibleBookList.tsx')).toMatch(/autoFocus=\{wide && !insideBeside\(\)\}/);
   });
 });
 

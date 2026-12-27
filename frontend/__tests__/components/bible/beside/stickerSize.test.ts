@@ -58,6 +58,21 @@ describe('a gap that holds it with its air and no more', () => {
   });
 });
 
+// Over a window the sticker made way for buttons of the page behind its shade, which nobody can press.
+describe('what a window of the page covers', () => {
+  afterEach(() => { delete (document as unknown as Record<string, unknown>).elementsFromPoint; });
+  it('does not count, nor does the sticker itself; what the window has at that place does', () => {
+    document.body.innerHTML = '<button id="page"></button><button data-sticker="right"></button><div data-modal-layer="true"><button id="window"></button></div>';
+    const one = (selector: string) => document.querySelector(selector) as HTMLElement;
+    for (const button of document.querySelectorAll('button')) button.getBoundingClientRect = () => ({ left: 900, right: 1000, top: 100, bottom: 200, width: 100, height: 100 }) as DOMRect;
+    const box = { left: 950, top: 120, width: 28, height: 60 };
+    document.elementsFromPoint = () => [one('[data-sticker]'), one('[data-modal-layer]'), one('#page')];
+    expect(pressedUnder(box, null)).toBeNull();
+    document.elementsFromPoint = () => [one('[data-sticker]'), one('#window'), one('[data-modal-layer]'), one('#page')];
+    expect(pressedUnder(box, null)?.of).toBe(one('#window'));
+  });
+});
+
 describe('a press that reaches all over a card', () => {
   afterEach(() => { delete (document as unknown as Record<string, unknown>).elementsFromPoint; });
   it('leaves no narrow gap behind a stride', () => {

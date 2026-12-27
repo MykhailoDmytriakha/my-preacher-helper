@@ -84,7 +84,8 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible, view = 
         surface="page"
         overReload="line"
         livesOn
-        autoFocus={wide}
+        // Beside a page it comes with somebody writing there: the cursor stays theirs.
+        autoFocus={wide && !insideBeside()}
         onOpen={({ bookId, ...place }, fromSearch) => {
           // A verse of a search opens alone from here: a search kept beside the text in the reader is put away.
           openedAlone(bible, fromSearch, foundKey(bookId, place.chapter, place.verse));

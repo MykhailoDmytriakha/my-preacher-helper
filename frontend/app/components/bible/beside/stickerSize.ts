@@ -101,10 +101,12 @@ function* thingsUnder(box: Box, own: Element | null): Generator<{ element: Eleme
       const x = box.left - REACH + ((box.width + 2 * REACH) * i) / across;
       const y = box.top - REACH + ((box.height + 2 * REACH) * j) / down;
       for (const element of document.elementsFromPoint?.(x, y) ?? []) {
+        // What a window of the page covers is not there to press or to read.
+        if (element.matches('[data-modal-layer]')) break;
         if (looked.has(element) || own?.contains(element)) continue;
         looked.add(element);
-        // The app's bar is over the sticker, never under it.
-        if (!element.closest('[data-whole-window]')) yield { element, x, y };
+        // The app's bar is over the sticker, never under it; over a window the sticker itself is met here.
+        if (!element.closest('[data-whole-window], [data-sticker]')) yield { element, x, y };
       }
     }
   }

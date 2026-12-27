@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { INSIDE_ATTRIBUTE } from '@/components/bible/beside/frame';
 import { BibleBookList } from '@/components/bible/BibleBookList';
 import { arriveOnTrail, resetPlaceTrailForTests } from '@/components/bible/placeTrailStore';
 import { closeFound, useFoundSearch } from '@/components/bible/search/foundInBible';
@@ -48,6 +49,22 @@ const label = (book: string, chapter: number, verse: number) => `${getLocalizedA
 const lastPlace = { slug: 'matthew', chapter: 1, verse: 2, bible: 'rst' as const };
 
 describe('BibleBookList', () => {
+  // It loads late: the words being written went on into its search line (2026-12-27, a thought written beside the Bible).
+  it('takes the cursor into its line on a wide screen, but not beside a page', () => {
+    screenWidth = 1300;
+    const list = () => <BibleBookList bible="rst" lastPlace={lastPlace} onOpen={jest.fn()} onChangeBible={jest.fn()} />;
+    const alone = render(list());
+    expect(screen.getByRole('combobox')).toHaveFocus();
+    alone.unmount();
+    document.documentElement.setAttribute(INSIDE_ATTRIBUTE, '');
+    try {
+      render(list());
+      expect(screen.getByRole('combobox')).not.toHaveFocus();
+    } finally {
+      document.documentElement.removeAttribute(INSIDE_ATTRIBUTE);
+    }
+  });
+
   it('shows the trail in place of "Continue", the place the person stopped lit, and a link opens its place', async () => {
     arriveOnTrail({ book: 'Isaiah', chapter: 19, verse: 1, bible: 'rst' });
     arriveOnTrail({ book: 'Exodus', chapter: 12, verse: 12, bible: 'rst' });
