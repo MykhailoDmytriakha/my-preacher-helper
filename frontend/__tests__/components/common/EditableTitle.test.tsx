@@ -367,7 +367,8 @@ describe('EditableTitle Component', () => {
 
               // Resolve the first commit
               resolveCommit!();
-              await waitFor(() => expect(saveButton).toBeEnabled());
+              // The field closes: the pencil stands there again, ready for the next edit.
+              await waitFor(() => expect(screen.getByTitle('Edit')).toBeEnabled());
             }
           },
           {
