@@ -45,7 +45,7 @@ import { writtenSections } from '@/utils/planText';
 import { readPlanText } from '@/utils/planTextStorage';
 import { awaitWriteOperation, type WriteOperation } from "@/utils/recoverableWrite";
 import { captureOutlineSketchLanding, resolveOutlineSketchLanding, scratchMoveKey, type ScratchMoveReceipt } from '@/utils/scratchMoveUndo';
-import { outlineOrEmpty, outlineWithoutPoint, placeScratchNotesWithReminders, resolveOutlineSketchMove, type OutlineSketchGap } from '@/utils/scratchPlacement';
+import { outlineNoteSketches, outlineOrEmpty, outlineWithoutPoint, placeScratchNotesWithReminders, resolveOutlineSketchMove, type OutlineSketchGap } from '@/utils/scratchPlacement';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { normalizeVisualSectionKey } from '@/utils/sermonVisualOrder';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -442,6 +442,17 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   useEffect(() => {
     if (!holdingBoard) syncFromEngine();
   }, [holdingBoard, syncFromEngine]);
+  // The sketches may be edited, added and deleted while the board waits for an AI review or a recording. They are no
+  // part of what waits: held back too, a saved edit looked lost and the next one was refused as written over old words
+  // (BUG-20261226-sketch-edit-hidden-during-ai-review). An open editor or a carried card still holds them, and a
+  // reminder that became a sketch waits for its point, so its words never stand twice.
+  const sketchesHeld = !holdingBoard || carriedThoughtId !== null || carriedPlanNode !== null || carryingSketch || handWrites > 0 || openSketchEditors > 0;
+  const savedSermon = engine.sermon;
+  useEffect(() => {
+    if (sketchesHeld || !savedSermon || !sermon || sermon.id !== savedSermon.id || sermon.scratch === savedSermon.scratch
+      || !equalValues(outlineNoteSketches(sermon.outline), outlineNoteSketches(savedSermon.outline))) return;
+    setSermon(current => current && { ...current, scratch: savedSermon.scratch });
+  }, [sketchesHeld, savedSermon, sermon, setSermon]);
   useEffect(() => {
     if (!holdingBoard) runNextUndo(() => !engine.sermon || sermon === engine.sermon || equalValues(sermon, engine.sermon));
   }, [holdingBoard, runNextUndo, sermon, engine.sermon]);
