@@ -12,6 +12,8 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { useTranslation } from '@locales/useTranslation';
 
+import { useSheetPull } from '../useSheetPull';
+
 import type { AnalysisDoor, AnalysisMode } from './AnalysisParts';
 
 /*
@@ -117,6 +119,9 @@ export function AnalysisMoreSheet({ onClose, allLinks, sermons, door, onEditVers
 }) {
   const { t } = useTranslation();
   const layer = useModalLayer({ onClose });
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLSpanElement>(null);
+  useSheetPull(sheetRef, barRef, onClose);
   // Over the analysis (z 120) by its number, not only by its place: the window that owns Escape, Back and the Tab ring is
   // the one with the highest z-index (`modalLayerRegistry.ts`; Codex, 07.11: at z 40 Escape closed the whole analysis).
   // Under a new sermon's form (z 130, `AnalysisSermons.tsx`), which opens from here.
@@ -125,8 +130,8 @@ export function AnalysisMoreSheet({ onClose, allLinks, sermons, door, onEditVers
   return createPortal(
     <div {...layer} role="dialog" aria-modal="true" aria-label={t('analysis.more')} className="fixed inset-0 z-[125] flex flex-col justify-end">
       <button type="button" tabIndex={-1} aria-label={t('common.close')} onClick={onClose} className="absolute inset-0 bg-black/50" />
-      <div className="relative max-h-[80dvh] overflow-y-auto overscroll-contain rounded-t-3xl border-t border-gray-200 bg-white px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-2 shadow-2xl dark:border-gray-700 dark:bg-gray-900">
-        <span aria-hidden="true" className="mx-auto mb-2 block h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-700" />
+      <div ref={sheetRef} className="relative max-h-[80dvh] overflow-y-auto overscroll-contain rounded-t-3xl border-t border-gray-200 bg-white px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-2 shadow-2xl dark:border-gray-700 dark:bg-gray-900">
+        <span ref={barRef} aria-hidden="true" className="mx-auto mb-2 block h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-700" />
         {allLinks ? (
           <div className="px-1 pb-1">
             <Switch checked={allLinks.on} onClick={allLinks.onToggle} label={t('analysis.view.allLinks')} className="w-full justify-between [&>span:first-child]:text-base [&>span:first-child]:text-gray-800 dark:[&>span:first-child]:text-gray-100" />

@@ -1,13 +1,14 @@
 'use client';
 
 import { XMarkIcon } from '@heroicons/react/24/outline';
+import { useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { BIBLE_READER_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
-import type { ReactNode } from 'react';
+import { useSheetPull } from './useSheetPull';
 
 /*
  * A WINDOW OVER THE READER — the cross references of a verse, the verse as marked in another Bible.
@@ -50,18 +51,22 @@ export function ReaderSheet({ titleId, onClose, layerClassName = 'z-[120]', dept
       ? 'flex max-h-[85dvh] flex-col overflow-hidden md:max-w-3xl xl:mr-6 xl:mt-24 xl:max-h-[calc(100dvh-12rem)] xl:w-[31rem]'
       : 'max-h-[85dvh] overflow-y-auto md:max-w-3xl xl:mr-6 xl:mt-24 xl:max-h-[calc(100dvh-8rem)] xl:w-[31rem]';
   const layer = useModalLayer({ onClose, active: true });
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useSheetPull(sheetRef, barRef, onClose);
 
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div {...layer} className={`fixed inset-0 ${layerClassName} flex items-end justify-center xl:items-start xl:justify-end`}>
       <button type="button" aria-hidden="true" tabIndex={-1} onClick={onClose} className={`absolute inset-0 cursor-default ${stacked ? 'bg-black/20' : 'bg-black/30'}`} />
       <div
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         className={`relative w-full rounded-t-3xl px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-2 shadow-2xl xl:rounded-3xl xl:pb-5 xl:pt-4 ${BIBLE_READER_COLORS.surface} ${frame}`}
       >
-        <div aria-hidden="true" className="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-gray-300 xl:hidden dark:bg-gray-600" />
+        <div ref={barRef} aria-hidden="true" className="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-gray-300 xl:hidden dark:bg-gray-600" />
         {children}
       </div>
     </div>,

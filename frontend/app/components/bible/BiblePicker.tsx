@@ -21,6 +21,7 @@ import { ChapterChoice, type ChapterChoiceProps, type ChosenVerses } from './Cha
 import { GroupBooks } from './GroupBooks';
 import { BibleSearch } from './search/BibleSearch';
 import { useBookTexts, useBookTextsState } from './useBookTexts';
+import { useSheetPull } from './useSheetPull';
 
 import type { FoundByThought, FoundWordsSearch } from './search/foundInBible';
 import type { FoundSearch } from './search/foundInBible';
@@ -114,6 +115,9 @@ export function PickerWindow({ open, onClose, anchorRef, anchorLayoutHeight, ali
     return () => window.removeEventListener('resize', resized);
   }, [open, wide, centered]);
   const layer = useModalLayer({ onClose, active: open, returnFocusTo });
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLSpanElement>(null);
+  useSheetPull(sheetRef, barRef, onClose, open);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -154,6 +158,7 @@ export function PickerWindow({ open, onClose, anchorRef, anchorLayoutHeight, ali
         className="absolute inset-0 h-full w-full cursor-default bg-gray-950/30 dark:bg-gray-950/50"
       />
       <div
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-label={label}
@@ -162,7 +167,7 @@ export function PickerWindow({ open, onClose, anchorRef, anchorLayoutHeight, ali
           ? 'absolute overflow-y-auto rounded-2xl border border-gray-200 bg-white p-4 shadow-2xl sm:p-5 dark:border-gray-700 dark:bg-gray-900'
           : `absolute inset-x-0 bottom-0 ${tall ? 'h-[85dvh]' : 'max-h-[80dvh]'} overflow-y-auto rounded-t-3xl border-t border-gray-200 bg-white px-4 pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-2.5 shadow-2xl dark:border-gray-700 dark:bg-gray-900`}
       >
-        {wide ? null : <span aria-hidden="true" className="mx-auto mb-3 block h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" />}
+        {wide ? null : <span ref={barRef} aria-hidden="true" className="mx-auto mb-3 block h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" />}
         {children}
       </div>
     </div>,

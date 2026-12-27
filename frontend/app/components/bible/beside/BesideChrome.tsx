@@ -12,8 +12,12 @@ import { useTranslation } from '@locales/useTranslation';
 import { BesideCloseButton } from './BesideCloseButton';
 import { askPage, hrefForPage, insideBeside, isBiblePath } from './frame';
 import { keepScrollInFrame } from './frameScroll';
+import { keepTouchInFrame } from './frameTouch';
 
-if (insideBeside()) keepScrollInFrame();
+if (insideBeside()) {
+  keepScrollInFrame();
+  keepTouchInFrame();
+}
 
 /** A narrow reader lends its controls to the bar above it, as to the app's bar on a phone (`shellHeader.tsx`). */
 function BesideBar() {

@@ -436,6 +436,11 @@ body:has([aria-modal="true"]:not([data-note-sheet])) [data-note-sheet-scroll] {
   inset: 0;
   background: linear-gradient(to right, rgb(0 0 0 / 0.5) var(--page-left), transparent var(--page-left) calc(100% - var(--page-right)), rgb(0 0 0 / 0.5) calc(100% - var(--page-right)));
 }
+/* Two halves share the window: the page scrolls in it, and its spring past the edge would take the app's bar along, over the Bible. Pulled
+   past its edge the page stands. */
+[data-page-under] {
+  overscroll-behavior: none;
+}
 /* The wheel at the end of the Bible's text must not go on with the page beside it. */
 [data-inside-beside] {
   overscroll-behavior: contain;

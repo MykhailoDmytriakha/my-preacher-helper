@@ -24,6 +24,7 @@ import { readTranslation } from './translation';
 import { useBookCrossRefs } from './useBookCrossRefs';
 import { chapterAtLine, useChapterWindow } from './useChapterWindow';
 import { usePassageRest } from './usePassageRest';
+import { useSheetPull } from './useSheetPull';
 import { useVisibleBookText } from './useVisibleBookText';
 import { passageAway, passageKeys, type PassageBox, type SheetReference } from './verseSheetGeometry';
 
@@ -125,6 +126,9 @@ function Sheet({ reference, onClose, keepVisible, related, openInBible }: { refe
     setShowRelated(false);
     textTabRef.current?.focus({ preventScroll: true });
   };
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  useSheetPull(sheetRef, barRef, onClose);
   const paneRef = useRef<HTMLDivElement | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
   // What the text scrolls in: the window's own pane.
@@ -317,12 +321,13 @@ function Sheet({ reference, onClose, keepVisible, related, openInBible }: { refe
     <div {...layer} className="fixed inset-x-0 z-[250]" style={{ top: insets.top, bottom: insets.bottom }}>
       <button type="button" tabIndex={-1} aria-label={t('bible.sheet.close')} onClick={onClose} className="absolute inset-0 h-full w-full cursor-default bg-gray-950/50" />
       <div
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-label={label}
         className={`absolute inset-x-0 bottom-0 top-6 flex flex-col overflow-hidden rounded-t-3xl border border-b-0 border-gray-200 shadow-2xl dark:border-gray-700 sm:inset-x-auto sm:bottom-4 sm:left-1/2 sm:top-4 sm:w-[min(48rem,calc(100%-3rem))] sm:-translate-x-1/2 sm:rounded-2xl sm:border-b ${BIBLE_READER_COLORS.surface}`}
       >
-        <div aria-hidden="true" className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-gray-300 dark:bg-gray-600 sm:hidden" />
+        <div ref={barRef} aria-hidden="true" className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-gray-300 dark:bg-gray-600 sm:hidden" />
         <div className="flex shrink-0 items-center gap-3 border-b border-gray-200 py-3 pl-5 pr-3 dark:border-gray-700 sm:pl-6">
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-lg font-bold text-gray-900 dark:text-gray-50">{label}</h2>
