@@ -147,8 +147,8 @@ export function useFoundVerses(found: FoundSearch | null, bible: BibleId): Found
     if (!found || !active) return null;
     if (found.words && told) return { ...verseWordsFound(JSON.parse(told) as ToldWord[], found.words.close, bible, order, index, thought, phrase ? versesOf(found.words) : []), loading: index.loading, preparationFailed: Boolean(index.wordFormsError), retryPreparation };
     if (found.byThought) {
-      const { verses, matchers } = found.byThought;
-      return { verses: [...verses], piecesOf: (text) => litPieces(text, matchers), windowOrder: verses.map(({ key }) => key), loading: false };
+      const { verses, windowOrder, matchers } = found.byThought;
+      return { verses: [...verses], piecesOf: (text) => litPieces(text, matchers), windowOrder: [...windowOrder], loading: false };
     }
     const { reading, answer } = chooseReading(found.line, { bible, books, asWords: found.asWords }, answeringOf(index.index, index.indexed, books, index.wordFormsReady));
     if (reading.kind !== 'search' || !answer) return { verses: [], piecesOf: (text) => [{ text, lit: false }], windowOrder: [], loading: index.loading, preparationFailed: Boolean(index.wordFormsError), retryPreparation };

@@ -726,6 +726,41 @@ describe('verses like the line, and the line by its thought', () => {
     expect(screen.queryByRole('button', { name: 'bible.search.meaning.widen' })).not.toBeInTheDocument();
   });
 
+  // BUG-20261226-all-in-bible-leaves-out-similar: the button counted and opened only the verses with the words themselves.
+  it.each(['головня из огня', 'звезда бога вашего римфана'])('«All N in the Bible» opens the verses like the line too: %s', async (typed) => {
+    const onOpenFound = jest.fn();
+    const { line } = renderLine({ onOpenFound });
+    fireEvent.change(line, { target: { value: typed } });
+    await screen.findByText(/^bible\.search\.similar\.head/, {}, { timeout: 5000 });
+    const listed = options().map((row) => row.id.replace(/^.*-option-/, ''));
+    // One number everywhere: over the list as on the button.
+    if (typed === 'головня из огня') expect(screen.getByText(`bible.search.verses{"count":${listed.length}}`)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: `bible.search.allInBible{"count":${listed.length}}` }));
+    const [search, first] = onOpenFound.mock.calls[0];
+    const opened: string[] = search.byThought.verses.map(({ key }: { key: string }) => key);
+    const idOf = (key: string) => key.replace(/[^a-zA-Z0-9-]/g, '-');
+    // The same verses, in the Bible's order beside the text and in the window's order for the way back to it.
+    expect(opened.map(idOf).sort()).toEqual([...listed].sort());
+    expect(search.byThought.windowOrder.map(idOf)).toEqual(listed);
+    expect(`${first.bookId} ${first.chapter}:${first.verse}`).toBe(opened[0]);
+  });
+
+  it('inside a part of the Bible the wider places stand without the counts of the exact words alone', async () => {
+    const { line } = renderLine({ onOpenFound: jest.fn() });
+    fireEvent.change(line, { target: { value: 'ВЗ свет великий просветил' } });
+    await screen.findByText(/^bible\.search\.similar\.head/, {}, { timeout: 5000 });
+    expect(screen.getByText(`bible.search.verses{"count":${options().length}}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^bible\.search\.widerBible/ }).textContent).not.toMatch(/\d/);
+  });
+
+  it('a search with nothing beside its own verses stays a search of its line, not a list handed over', async () => {
+    const onOpenFound = jest.fn();
+    const { line } = renderLine({ onOpenFound });
+    fireEvent.change(line, { target: { value: '"хлеб жизни"' } });
+    await userEvent.click(await screen.findByRole('button', { name: 'bible.search.allInBible{"count":2}' }));
+    expect(onOpenFound.mock.calls[0][0]).toEqual({ line: '"хлеб жизни"', asWords: false });
+  });
+
   const found = () => verses().map((text) => /^\S+ \d+:\d+/.exec(text)?.[0]).filter(Boolean);
   const history = () => (JSON.parse(window.localStorage.getItem('bible:search-history') ?? '{"entries":[]}') as { entries: unknown[] }).entries;
 

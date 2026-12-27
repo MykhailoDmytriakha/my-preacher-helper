@@ -344,7 +344,7 @@ function SearchHeadView({ head, chipHeight, onRun, onToggleBooks }: { head: NonN
             {head.wider.map((step) => (
               <button key={step.label} type="button" onClick={() => onRun(step.run)} className={`${CHIP} ${chipHeight}`}>
                 {step.label}
-                <span className={`tabular-nums ${NEUTRAL_CAPTION}`}>{step.count}</span>
+                {step.count === null ? null : <span className={`tabular-nums ${NEUTRAL_CAPTION}`}>{step.count}</span>}
               </button>
             ))}
           </div>

@@ -87,7 +87,8 @@ export type SearchHead = {
   formsLabel: string | null;
   forms: string[];
   widerLabel: string;
-  wider: Array<{ label: string; count: number; run: Intent }>;
+  /** `count` — null when the list has more than the verses with the words themselves: only those are counted wider, and «13 here, 3 in the Bible» would lie. */
+  wider: Array<{ label: string; count: number | null; run: Intent }>;
   asWordsLink: { label: string; run: Intent } | null;
   books: Array<{ label: string; count: number; run: Intent }>;
   booksToggle: string | null;
@@ -101,7 +102,10 @@ export type SearchModel = {
   layout: string | null;
   /** How the line is searched, for the switch over the results; null — no words to search, no switch. */
   /** Whether the search can be widened by the thought: offered, being asked, or how it was not answered; none — it is, or there is nothing to widen. */
-  /** The verses found by the thought, those in sight of the circle chosen, for the list beside the text; null — found by the words alone. */
+  /**
+   * All the verses the rows list, in their order, for the list beside the text: by the thought, those in sight of the circle chosen; by
+   * the words, with those like the line and those by the dictionary. Null — only what the line itself finds, so it can be searched again.
+   */
   found?: { verses: readonly VerseAt[]; matchers: readonly WordMatcher[] } | null;
   widen: 'offer' | 'asking' | 'refused' | 'offline' | null;
 };
@@ -457,18 +461,19 @@ function asWordsLinkOf(input: ModelInput, scope: SearchScope | null): SearchHead
 }
 
 /** Where it looked, how many, the forms found, the wider places — the head of a search that found something. */
-function searchHead(input: ModelInput, query: SearchQuery, answer: SearchAnswer, coverage: Coverage): SearchHead {
+/** `listed` — how many verses the list has in all its groups, those like the line and those by the dictionary among them. */
+function searchHead(input: ModelInput, query: SearchQuery, answer: SearchAnswer, coverage: Coverage, listed: number): SearchHead {
   const { t, wide, asWords, allBooks, locale } = input;
   const words = vocabulary(input);
   const head: SearchHead = {
     scope: query.scope ? scopeLabel(query.scope, locale, t) : null,
-    count: words.verses(answer.hits.length),
+    count: words.verses(listed),
     where: whereOf(input, query.scope, coverage),
     formsLabel: formsLabelOf(input, query, answer),
     forms: asWords ? query.terms : answer.forms.slice(0, wide ? 7 : 4),
     widerLabel: t(coverage === 'saved' ? 'bible.search.widerSaved' : coverage === 'loaded' ? 'bible.search.widerLoaded' : 'bible.search.wider'),
     // While books still arrive the wider counts would grow under the eye: they wait for the whole index.
-    wider: coverage === 'loading' ? [] : answer.wider.map((step) => ({ label: widerLabel(step, coverage, t), count: step.count, run: step.kind === 'bible' ? words.widen(step.line) : words.write(step.line) })),
+    wider: coverage === 'loading' ? [] : answer.wider.map((step) => ({ label: widerLabel(step, coverage, t), count: listed > answer.hits.length ? null : step.count, run: step.kind === 'bible' ? words.widen(step.line) : words.write(step.line) })),
     asWordsLink: asWordsLinkOf(input, query.scope),
     books: [],
     booksToggle: null,
@@ -787,7 +792,7 @@ function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, 
   return { ...empty, rows, found: inSight.length && !waits ? { verses: inSight, matchers } : null, offline: offline ? t('bible.search.meaning.offlineTitle') : null };
 }
 
-/** Not read for the thought, the farther ones say it less and less. */
+/** Not read for the thought, the farther ones say it less and less: so many are listed, counted and opened beside the text. */
 const SHOWN_BY_DICTIONARY = 20;
 
 function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 'search' }>, empty: SearchModel): SearchModel {
@@ -834,15 +839,17 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
     like.hits.forEach((hit) => rows.push(verseRow(input, hit, like.matchers)));
   }
   const shown = new Set([...answer.hits, ...(like?.hits ?? [])].map((hit) => placeKey(hit.book, hit.chapter, hit.verse)));
-  const byDictionary = (input.byDictionary?.hits ?? []).filter(({ key, hit }) => !shown.has(key) && inScope(hit, query.scope));
+  const byDictionary = (input.byDictionary?.hits ?? []).filter(({ key, hit }) => !shown.has(key) && inScope(hit, query.scope)).slice(0, SHOWN_BY_DICTIONARY);
   if (byDictionary.length) {
     rows.push({ type: 'head', key: 'dictionary-head', title: t('bible.search.meaning.byDictionary', { count: byDictionary.length }) });
-    byDictionary.slice(0, SHOWN_BY_DICTIONARY).forEach(({ hit }) => rows.push(verseRow(input, hit, input.byDictionary?.matchers ?? [])));
+    byDictionary.forEach(({ hit }) => rows.push(verseRow(input, hit, input.byDictionary?.matchers ?? [])));
   }
+  const beside = [...(like?.hits ?? []), ...byDictionary.map(({ hit }) => hit)];
   return {
     rows,
+    found: beside.length ? { verses: [...answer.hits, ...beside], matchers: [...highlightMatchers, ...(like?.matchers ?? []), ...(byDictionary.length ? input.byDictionary?.matchers ?? [] : [])] } : null,
     widen: input.canAsk !== false && hasThought(reading) ? (input.offline ? 'offline' : 'offer') : null,
-    head: answer.hits.length ? searchHead(input, query, answer, coverage) : null,
+    head: answer.hits.length ? searchHead(input, query, answer, coverage, answer.hits.length + beside.length) : null,
     offline: coverage === 'saved' || coverage === 'loaded' ? offlineNote(input, query.scope, coverage) : null,
     layout: input.layoutFixed,
   };

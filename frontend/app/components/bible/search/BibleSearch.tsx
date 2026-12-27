@@ -26,7 +26,7 @@ import { booksOf, bookSequence } from '../bookOrder';
 import { clearSearchHistory, rememberSearch, rememberWords, restoreSearchHistory, useSearchHistory, type SearchHistoryEntry } from '../searchHistoryStore';
 import { copyNamesOf } from '../verseCopy/useVerseCopy';
 
-import { foundInOrder, foundPlaceOf, type FoundByThought, type FoundWordsSearch } from './foundInBible';
+import { foundInOrder, foundKey, foundPlaceOf, type FoundByThought, type FoundWordsSearch } from './foundInBible';
 import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
@@ -401,7 +401,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
         if (intent.fromSearch) {
           keepLine(from, asWords);
           rememberOpened(bible, from, asWords, `${intent.target.bookId} ${intent.target.chapter}:${intent.target.verse}`, limitFor(typed));
-          if (intent.withFound && onOpenFound) { onOpenFound({ line: from, asWords, ...(model.found && { byThought: { verses: foundInOrder(model.found.verses, order), matchers: model.found.matchers } }) }, intent.target); break; }
+          if (intent.withFound && onOpenFound) { onOpenFound({ line: from, asWords, ...(model.found && { byThought: { verses: foundInOrder(model.found.verses, order), windowOrder: model.found.verses.map((hit) => foundKey(hit.book, hit.chapter, hit.verse)), matchers: model.found.matchers } }) }, intent.target); break; }
           if (keepsLine) onOpen(intent.target, { line: from, asWords }, { line: from, asWords });
           else onOpen(intent.target, { line: from, asWords });
           break;
@@ -643,7 +643,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const onResultHowTo = useStableHandler(() => setPanel('help'));
   const onResultToggleBooks = useStableHandler(() => setAllBooks((now) => !now));
   // «Все 9 — в Библии»: the found verses beside the text, the first of them in the Bible's order the one opened.
-  // Widened by the thought, it is all that was found so, or the circle chosen (the owner, 2026-12-26: the button was gone there).
+  // It counts every verse the results list, those like the line too, or the circle chosen of a search by the thought (the owner, 2026-12-26).
   const foundHere = model.found?.verses ?? (model.head ? hits : []);
   const openAllFound = useStableHandler(() => {
     const first = foundInOrder(foundHere, order)[0];

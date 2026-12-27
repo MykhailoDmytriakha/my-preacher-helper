@@ -196,3 +196,13 @@ describe('the text a place shows before it is opened or inserted', () => {
     expect(placeOf('ин 3').text).toBe('John 3:1 words');
   });
 });
+
+// BUG-20261226-all-in-bible-leaves-out-similar: twenty verses by the dictionary were listed, the rest counted and opened, never in sight.
+it('the verses by the dictionary are listed, counted and handed over beside the text in the same number', () => {
+  const hits = Array.from({ length: 25 }, (_, at) => ({ key: `John 1:${at + 1}`, hit: { book: 'John', chapter: 1, verse: at + 1, text: `words ${at + 1}` } }));
+  const shown = model('хлеб жизни', {}, false, { byDictionary: { hits, matchers: [] } as unknown as ModelInput['byDictionary'] });
+  const listed = shown.rows.filter((row) => row.type === 'verse').length;
+  expect(shown.rows).toContainEqual({ type: 'head', key: 'dictionary-head', title: 'bible.search.meaning.byDictionary{"count":20}' });
+  expect(shown.found?.verses).toHaveLength(listed);
+  expect(shown.head?.count).toBe(`bible.search.verses{"count":${listed}}`);
+});

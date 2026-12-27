@@ -33,8 +33,11 @@ export type FoundWordsSearch = {
 export type OfferedWord = { term: string; shown: string; verse: string };
 /** A search shown in the Bible: its line, as typed, and whether its first word was searched as a word. */
 export type FoundSearch = { bible: BibleId; line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought };
-/** Found by the thought of the line: its words alone would find others, so the verses go with the search as they stood in it. */
-export type FoundByThought = { verses: readonly FoundVerse[]; matchers: readonly WordMatcher[] };
+/**
+ * Found by more than the words of the line — by its thought, or as verses like it: its words alone would find others, so the verses go
+ * with the search, in the Bible's order; `windowOrder` — their keys as the search window listed them.
+ */
+export type FoundByThought = { verses: readonly FoundVerse[]; windowOrder: readonly string[]; matchers: readonly WordMatcher[] };
 /** A found verse in Bible order: `key` as the search window keys it, «John 6:35». */
 export type FoundVerse = { key: string; bookId: string; chapter: number; verse: number; text: string };
 
