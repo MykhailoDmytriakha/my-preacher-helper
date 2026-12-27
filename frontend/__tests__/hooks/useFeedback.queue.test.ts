@@ -54,14 +54,15 @@ beforeEach(() => {
 });
 afterEach(() => { jest.useRealTimers(); });
 
-it('closes with thanks after a short moment while offline, keeping the feedback to send later', async () => {
+it('closes after a short moment while offline and says the feedback is still on this device', async () => {
   inReach.mockReturnValue(false);
   const { result } = renderHook(() => useFeedback());
   act(() => { result.current.handleFeedbackClick(); });
   const sent = await press(result, 500);
   expect(sent.value()).toBe(true);
   expect(result.current.showFeedbackModal).toBe(false);
-  expect(toast.success).toHaveBeenCalledWith('feedback.successMessage');
+  expect(toast.success).toHaveBeenCalledTimes(1);
+  expect(toast.success).toHaveBeenCalledWith('feedback.keptOnDevice', expect.anything());
   expect(send).not.toHaveBeenCalled();
   expect(mockRows.size).toBe(1);
 });
@@ -77,6 +78,17 @@ it('does not hold the window open for a slow server: delivery goes on behind it'
   expect(result.current.showFeedbackModal).toBe(false);
   expect(send).toHaveBeenCalledTimes(1);
   expect(mockRows.size).toBe(1);
+  expect(toast.success).toHaveBeenCalledWith('feedback.keptOnDevice', expect.anything());
+});
+
+it('says the feedback is still on this device when the server is too busy to take it', async () => {
+  send.mockRejectedValue(Object.assign(new Error('Busy'), { status: 503 }));
+  const { result } = renderHook(() => useFeedback());
+  act(() => { result.current.handleFeedbackClick(); });
+  const sent = await press(result, 500);
+  expect(sent.value()).toBe(true);
+  expect(mockRows.size).toBe(1);
+  expect(toast.success).toHaveBeenCalledWith('feedback.keptOnDevice', expect.anything());
 });
 
 it('sends at once when online, under the feedback’s own name, and lets the kept copy go', async () => {
@@ -87,6 +99,7 @@ it('sends at once when online, under the feedback’s own name, and lets the kep
   const id = send.mock.calls[0][5];
   expect(typeof id).toBe('string');
   expect(mockRows.size).toBe(0);
+  expect(toast.success).toHaveBeenCalledWith('feedback.successMessage');
 });
 
 it('keeps a refusal that came in time in the open form, with the words', async () => {

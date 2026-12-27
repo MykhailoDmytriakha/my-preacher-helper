@@ -3027,6 +3027,7 @@
     "sendingButton": "Sending...",
     "cancelButton": "Cancel",
     "successMessage": "Thank you for your feedback!",
+    "keptOnDevice": "Thank you! Your feedback is still on this device. It will be sent by itself when there is a connection and the app is open.",
     "errorMessage": "Sorry, there was a problem sending your feedback. Please try again.",
     "deliveryRefused": "Your feedback could not be delivered: the server refused it. Please send it again.",
     "tooManySubmissions": "Too many messages in a short time. Your text is still here — send it a little later.",

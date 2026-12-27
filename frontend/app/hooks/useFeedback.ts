@@ -11,6 +11,8 @@ import { submitFeedback } from '@services/feedback.service';
 const SEND_ANIMATION_MS = 400;
 /** How long the form waits for the server's answer before leaving delivery to the background. */
 const SEND_WINDOW_MS = 1500;
+/** «Still on this device» is a sentence to act on, so it stays longer than a word of thanks. */
+const KEPT_NOTICE_MS = 8000;
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, Math.max(0, ms)));
 
 /** Queues the feedback; null when the device cannot keep it, and the form sends it directly. */
@@ -27,12 +29,20 @@ async function keepOnDevice(input: Parameters<typeof queueFeedback>[0]): Promise
  * Kept on the device: the window closes after a short moment, and delivery goes on in the background
  * (owner, 2026-11-17). An answer that comes within that moment is still said in the form — a refusal
  * keeps the words in the open form, as before; one that comes later is announced, not dropped.
+ * Returns whether the server has taken it by then: only that may be thanked for as sent.
  */
-async function sendFromDevice(queued: QueuedFeedback): Promise<void> {
+async function sendFromDevice(queued: QueuedFeedback): Promise<boolean> {
   const delivery = deliverFeedback(queued);
   const outcome = await Promise.race([delivery, wait(SEND_WINDOW_MS).then(() => null)]);
   if (outcome?.kind === 'refused') throw outcome.error;
   if (!outcome) void delivery.then(late => { if (late.kind === 'refused') announceFeedbackRefused(late.error); });
+  return outcome?.kind === 'delivered';
+}
+
+/** Thanks for what the server has taken; anything else is said to be still here, so the app is not closed on it. */
+function sayWhereItIs(delivered: boolean, t: (key: string) => string): void {
+  if (delivered) toast.success(t('feedback.successMessage'));
+  else toast.success(t('feedback.keptOnDevice'), { duration: KEPT_NOTICE_MS });
 }
 
 export function useFeedback() {
@@ -75,7 +85,8 @@ export function useFeedback() {
       // A signed-in sender's feedback is named; an anonymous one keeps the old unnamed contract.
       const name = userId === 'anonymous' ? undefined : nameFor(JSON.stringify([feedbackText, feedbackType, images]));
       const queued = name ? await keepOnDevice({ id: name, ownerId: userId, feedbackText, feedbackType, images, ...(diagnostics ? { diagnostics } : {}) }) : null;
-      if (queued) await sendFromDevice(queued);
+      let delivered = true;
+      if (queued) delivered = await sendFromDevice(queued);
       else if (name) await submitFeedback(feedbackText, feedbackType, images, userId, diagnostics, name);
       else if (diagnostics) await submitFeedback(feedbackText, feedbackType, images, userId, diagnostics);
       else await submitFeedback(feedbackText, feedbackType, images, userId);
@@ -87,7 +98,7 @@ export function useFeedback() {
       setShowFeedbackModal(false);
       
       // Use toast instead of browser alert
-      toast.success(t('feedback.successMessage'));
+      sayWhereItIs(delivered, t);
       
       return true;
     } catch (error) {
