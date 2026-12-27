@@ -45,18 +45,15 @@ interface OutlineNote {
   captureSave?: () => SaveSermonNoteText;
 }
 
-/** A sketch without a point is a card of its own, to be read at a glance and taken with a finger. */
-const LOOSE_CARD = 'mt-2 rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-800';
-
-function SketchRow({ id, onBoard, card, ...noteProps }: React.ComponentProps<typeof PointNote> & { id: string; onBoard: boolean; card: boolean }) {
+function SketchRow({ id, onBoard, ...noteProps }: React.ComponentProps<typeof PointNote> & { id: string; onBoard: boolean }) {
   const [editing, setEditing] = useState(false);
   const { props } = useMoverItem(sketchItemId(id), SKETCH_KIND, { disabled: editing || noteProps.isReadOnly, cardKinds: SKETCH_KIND });
-  // Under a point the wrapper stays a plain block, so the page at rest stands exactly as without the mover: the note's top margin
+  // The wrapper stays a plain block, so the page at rest stands exactly as without the mover: the note's top margin
   // passes through it as before. The gap carries the same margin (`gapBefore`), and lifting a row moves nothing.
   return (
-    <div data-testid={`node-sketch-${id}`} {...(onBoard && props)} className={card ? LOOSE_CARD : undefined}
+    <div data-testid={`node-sketch-${id}`} {...(onBoard && props)}
       data-gesture-ignore={onBoard && props.onPointerDown ? true : undefined}>
-      <PointNote {...noteProps} appearance={card ? 'body' : undefined} onEditingChange={onBoard ? setEditing : undefined} />
+      <PointNote {...noteProps} onEditingChange={onBoard ? setEditing : undefined} />
     </div>
   );
 }
@@ -75,9 +72,8 @@ function useSketchList(isReadOnly: boolean) {
 }
 
 /** The ordinary sketches of one list, each with the open gap before it. */
-function SketchRows({ notes, list, indentClass, addRevealClass, cards = false, gapBefore }: {
+function SketchRows({ notes, list, indentClass, addRevealClass, gapBefore }: {
   notes: readonly ScratchNote[]; list: ReturnType<typeof useSketchList>; indentClass?: string; addRevealClass?: string;
-  cards?: boolean;
   gapBefore: (id: string | null) => React.ReactNode;
 }) {
   const { onMoveSketch, holdWhileEditing } = useContext(PlacedSketchesContext);
@@ -85,7 +81,7 @@ function SketchRows({ notes, list, indentClass, addRevealClass, cards = false, g
   return notes.map(note => (
     <React.Fragment key={note.id}>
       {gapBefore(sketchItemId(note.id))}
-      <SketchRow id={note.id} onBoard={onBoard} card={cards} note={note.text} isReadOnly={!canWrite} indentClass={indentClass}
+      <SketchRow id={note.id} onBoard={onBoard} note={note.text} isReadOnly={!canWrite} indentClass={indentClass}
         addRevealClass={addRevealClass} labels={labels} onMove={onMoveSketch && (() => onMoveSketch(note.id))} holdWhileEditing={holdWhileEditing}
         onChange={(text) => { void (text ? writer.editSketch?.(note, text) : writer.deleteSketch?.(note))?.catch(() => undefined); }}
         captureSave={writer.captureSketchEdit && (() => {
@@ -97,6 +93,9 @@ function SketchRows({ notes, list, indentClass, addRevealClass, cards = false, g
   ));
 }
 
+/** The bulbs of a part's own sketches stand in from their heading, as a point's stand in from its title. */
+const LOOSE_INDENT = 'ml-3';
+
 /** How many sketches lie in this part without a point. */
 export const useLooseSketchCount = (section: string): number =>
   useContext(PlacedSketchesContext).loose[section as SectionKey]?.length ?? 0;
@@ -104,7 +103,8 @@ export const useLooseSketchCount = (section: string): number =>
 /**
  * The sketches of a part that have no point yet, above its points as on the scratch board. They were filed in the
  * part, and the structure page used to leave them out without a word (owner, 2026-12-26: «разложенные должны тут
- * показываться»). They are carried under a point, and back, like any other sketch.
+ * показываться»). They look like the sketches under a point — the same bulb, the same words — and are carried under
+ * a point, and back, like any other sketch.
  */
 export function SectionSketches({ section, isReadOnly = false }: { section: SectionKey; isReadOnly?: boolean }) {
   const notes = useContext(PlacedSketchesContext).loose[section] ?? NOTHING_LOOSE.main;
@@ -113,8 +113,8 @@ export function SectionSketches({ section, isReadOnly = false }: { section: Sect
   const container = sketchListId({ kind: 'section', id: section });
   const { gap } = useMoverList(container, SKETCH_KIND, notes.map(note => sketchItemId(note.id)));
   const carryingSketch = useMoverCarried()?.kind === SKETCH_KIND;
-  const gapBefore = (id: string | null) => accepts && gap?.before === id ? <MoverGap height={gap.height} className="mt-2" /> : null;
-  const rows = <><SketchRows notes={notes} list={list} cards gapBefore={gapBefore} />{gapBefore(null)}</>;
+  const gapBefore = (id: string | null) => accepts && gap?.before === id ? <MoverGap height={gap.height} className={`${LOOSE_INDENT} mt-1`} /> : null;
+  const rows = <><SketchRows notes={notes} list={list} indentClass={LOOSE_INDENT} gapBefore={gapBefore} />{gapBefore(null)}</>;
   // With nothing in it the list takes no room; while a sketch is in the hand it is a strip above the points.
   if (!notes.length) {
     return onBoard && accepts
