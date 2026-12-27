@@ -176,7 +176,7 @@ describe('the sticker let go', () => {
     settled();
     const button = document.body.appendChild(document.createElement('button'));
     button.getBoundingClientRect = () => ({ left: 900, right: 1008, top: 180, bottom: 220, width: 108, height: 40 }) as DOMRect;
-    document.elementsFromPoint = () => [button];
+    document.elementsFromPoint = (_x, y) => (y >= 180 && y <= 220 ? [button] : []);
     try {
       drag(sticker(), [1000, 400], [1000, 210]);
       const inHand = top();

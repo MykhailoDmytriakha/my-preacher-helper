@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { takesMove } from '@/components/bible/beside/frameTouch';
 import { ReaderSheet } from '@/components/bible/ReaderSheet';
+import { registerModalLayer } from '@/utils/modalLayerRegistry';
 
 jest.mock('@locales/useTranslation', () => ({ useTranslation: () => ({ t: (key: string) => key, language: 'en' }) }));
 
@@ -71,4 +72,67 @@ it('a move belongs to what can still scroll that way, never past a fixed window'
   expect(takesMove(on('page'), 0, -50)).toBe(true);
   expect(takesMove(on('page'), 0, 50)).toBe(false);
   expect(takesMove(on('head'), 0, -50)).toBe(false);
+});
+
+it('a second finger ends the pull and the sheet is back in its place', () => {
+  open();
+  const head = screen.getByText('found');
+  finger(head, 100, 155);
+  fireEvent.touchStart(head, { touches: [{ clientX: 100, clientY: 155 }, { clientX: 200, clientY: 200 }] });
+  lift(head);
+  expect(sheet().style.transform).toBe('');
+  expect(close).not.toHaveBeenCalled();
+});
+
+it('a touch that shook by a pixel after a quick pull closes nothing', () => {
+  open();
+  const head = screen.getByText('found');
+  finger(head, 100, 120, 190);
+  fireEvent.touchCancel(head, { touches: [] });
+  finger(head, 100, 101);
+  lift(head);
+  act(() => { jest.advanceTimersByTime(300); });
+  expect(close).not.toHaveBeenCalled();
+});
+
+it('words being chosen keep the sheet still', () => {
+  open();
+  window.getSelection()?.selectAllChildren(screen.getByText('verse'));
+  finger(screen.getByText('verse'), 100, 300);
+  expect(sheet().style.transform).toBe('');
+  window.getSelection()?.removeAllRanges();
+});
+
+it('is not closed from under a window opened over it', () => {
+  open();
+  finger(screen.getByText('found'), 100, 300);
+  const over = document.body.appendChild(document.createElement('div'));
+  const release = registerModalLayer(over, null, null);
+  lift(screen.getByText('found'));
+  act(() => { jest.advanceTimersByTime(1000); });
+  expect(close).not.toHaveBeenCalled();
+  expect(sheet().style.transform).toBe('');
+  act(() => release());
+  over.remove();
+});
+
+it('is shown again when it was not let go', () => {
+  jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(500);
+  open();
+  finger(screen.getByText('found'), 100, 300);
+  lift(screen.getByText('found'));
+  act(() => { jest.advanceTimersByTime(200); });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(sheet().style.transform).toBe('translateY(500px)');
+  act(() => { jest.advanceTimersByTime(1000); });
+  expect(sheet().style.transform).toBe('');
+});
+
+it('a first move that is not clear yet is left to a strip scrolled sideways', () => {
+  document.body.innerHTML = '<div id="strip" style="overflow-x: auto"><p id="chip">chip</p></div>';
+  const strip = document.getElementById('strip') as HTMLElement;
+  Object.defineProperties(strip, { scrollWidth: { value: 900 }, clientWidth: { value: 300 } });
+  const chip = document.getElementById('chip') as HTMLElement;
+  expect(takesMove(chip, -1, 2)).toBe(true);
+  expect(takesMove(chip, -1, 9)).toBe(false);
 });

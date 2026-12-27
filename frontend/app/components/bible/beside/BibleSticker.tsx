@@ -10,7 +10,7 @@ import { BibleIcon } from '../BibleIcon';
 
 import styles from './BibleSticker.module.css';
 import { onlyOurs } from './onlyOurs';
-import { findSpot, scrollbarAt, stickerBox, underneath, type Box } from './stickerSize';
+import { findSpot, pressedUnder, scrollbarAt, seenUnder, stickerBox, type Box } from './stickerSize';
 
 import type { StickerPlace } from './geometry';
 
@@ -97,8 +97,11 @@ function useSpot(place: StickerPlace, area: { width: number; height: number; top
     const look = () => {
       if (inPageSpring()) return;
       const scrollbar = edge === 'side' ? scrollbarAt(side, top + height * ty, own) : 0;
-      const spot = findSpot({ edge, side, tx, ty }, { width, height }, (box) => underneath(inWindow(box), own) !== 'button', scrollbar);
-      const next = { of, seen: true, over: underneath(inWindow(spot), own) !== null, roomy: underneath(inWindow(spot, REACH), own) !== 'button' };
+      const spot = findSpot({ edge, side, tx, ty }, { width, height }, (box) => {
+        const thing = pressedUnder(inWindow(box), own);
+        return thing && { ...thing, top: thing.top - top, bottom: thing.bottom - top };
+      }, scrollbar);
+      const next = { of, seen: true, over: seenUnder(inWindow(spot), own), roomy: !pressedUnder(inWindow(spot, REACH), own) };
       setPassing(false);
       setFound((was) => (was.spot && was.of === of && was.spot.left === spot.left && was.spot.top === spot.top && was.over === next.over && was.roomy === next.roomy
         ? was : { ...next, spot, glides: was.seen }));

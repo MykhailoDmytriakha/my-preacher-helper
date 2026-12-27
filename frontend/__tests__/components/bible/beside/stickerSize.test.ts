@@ -1,11 +1,14 @@
-import { findSpot, stickerBox, underneath, type Box } from '@/components/bible/beside/stickerSize';
+import { findSpot, pressedUnder, seenUnder, stickerBox, type Box } from '@/components/bible/beside/stickerSize';
 
 const AREA = { width: 1000, height: 800 };
 const at = (edge: 'side' | 'top' | 'bottom', side: 'left' | 'right' = 'right', tx = 1, ty = 0.5) => ({ edge, side, tx, ty });
 
 describe('where the sticker stands', () => {
-  const clear = (...things: Box[]) => (box: Box) => !things.some((thing) => thing.left < box.left + box.width && thing.left + thing.width > box.left
-    && thing.top < box.top + box.height && thing.top + thing.height > box.top);
+  const things = (...all: Box[]) => (box: Box) => {
+    const thing = all.find((one) => one.left < box.left + box.width + 2 && one.left + one.width > box.left - 2
+      && one.top < box.top + box.height + 2 && one.top + one.height > box.top - 2);
+    return thing ? { left: thing.left, right: thing.left + thing.width, top: thing.top, bottom: thing.top + thing.height } : null;
+  };
 
   it('is its edge, off a scroll bar there and inside the window, one size everywhere', () => {
     expect(stickerBox(at('side'), AREA)).toEqual({ left: 972, top: 336, width: 28, height: 128 });
@@ -17,20 +20,28 @@ describe('where the sticker stands', () => {
   });
 
   it('is the place the person gave it, whole however narrow the margin', () => {
-    expect(findSpot(at('side'), AREA, () => true)).toMatchObject({ top: 336, width: 28 });
+    expect(findSpot(at('side'), AREA, things())).toMatchObject({ top: 336, width: 28 });
   });
 
   it('is the nearest place along the edge with nothing to press, and its own again once that is free', () => {
     const button = { left: 440, top: 0, width: 120, height: 60 };
-    const spot = findSpot(at('top', 'right', 0.5), AREA, clear(button));
+    const spot = findSpot(at('top', 'right', 0.5), AREA, things(button));
     expect(spot).toMatchObject({ width: 32, height: 58 });
     expect(spot.left + spot.width <= 440 || spot.left >= 560).toBe(true);
     expect(Math.abs(spot.left + spot.width / 2 - 500)).toBeLessThan(90);
-    expect(findSpot(at('top', 'right', 0.5), AREA, clear())).toEqual(stickerBox(at('top', 'right', 0.5), AREA));
+    expect(findSpot(at('top', 'right', 0.5), AREA, things())).toEqual(stickerBox(at('top', 'right', 0.5), AREA));
   });
 
   it('is its own place where there is something to press along the whole edge', () => {
-    expect(findSpot(at('bottom'), AREA, () => false)).toEqual(stickerBox(at('bottom'), AREA));
+    expect(findSpot(at('bottom'), AREA, things({ left: 0, top: 700, width: 1000, height: 100 }))).toEqual(stickerBox(at('bottom'), AREA));
+  });
+});
+
+describe('a gap hardly wider than it', () => {
+  it('is found', () => {
+    const blocks = (box: Box) => (box.top - 2 < 203 ? { left: 900, right: 1000, top: 0, bottom: 203 }
+      : box.top + 130 > 337 ? { left: 900, right: 1000, top: 337, bottom: 768 } : null);
+    expect(findSpot(at('side', 'right', 1, 0.6), { width: 1000, height: 768 }, blocks)).toMatchObject({ top: 207, height: 128 });
   });
 });
 
@@ -41,31 +52,38 @@ describe('what is under it', () => {
     document.body.innerHTML = html;
     const element = document.body.firstElementChild as HTMLElement;
     element.getBoundingClientRect = () => where;
-    document.elementsFromPoint = () => [element];
+    document.elementsFromPoint = (x, y) => (x >= where.left && x <= where.right && y >= where.top && y <= where.bottom ? [element] : []);
     return element;
   };
   afterEach(() => { delete (document as unknown as Record<string, unknown>).elementsFromPoint; });
 
   it('is a button or a field under it, not one beside it and not an empty margin', () => {
     under('<button></button>', rect(860, 120, 905, 160));
-    expect(underneath(box, null)).toBe('button');
+    expect(pressedUnder(box, null)).toEqual({ left: 860, right: 905, top: 120, bottom: 160 });
     under('<button></button>', rect(860, 120, 890, 160));
-    expect(underneath(box, null)).toBeNull();
+    expect(pressedUnder(box, null)).toBeNull();
     under('<div></div>', rect(0, 0, 1000, 800));
-    expect(underneath(box, null)).toBeNull();
+    expect(pressedUnder(box, null)).toBeNull();
+    expect(seenUnder(box, null)).toBe(false);
+  });
+
+  it('is a button whose press reaches past its own edge', () => {
+    const chip = under('<button></button>', rect(860, 60, 960, 90));
+    document.elementsFromPoint = (_x, y) => (y <= 99 ? [chip] : []);
+    expect(pressedUnder(box, null)).toMatchObject({ top: 60, bottom: 98 });
   });
 
   it('is a card or a line too, not the page’s own ground', () => {
     under('<div style="background-color: rgb(1, 2, 3)"></div>', rect(860, 120, 905, 160));
-    expect(underneath(box, null)).toBe('content');
+    expect(seenUnder(box, null)).toBe(true);
     under('<div style="border-bottom: 1px solid rgb(1, 2, 3)"></div>', rect(860, 120, 905, 160));
-    expect(underneath(box, null)).toBe('content');
+    expect(seenUnder(box, null)).toBe(true);
     under('<div style="background-color: rgb(1, 2, 3)"></div>', rect(0, 0, 4000, 800));
-    expect(underneath(box, null)).toBeNull();
+    expect(seenUnder(box, null)).toBe(false);
   });
 
   it('is never the Bible’s own controls', () => {
     const own = under('<button></button>', rect(860, 120, 905, 160));
-    expect(underneath(box, own)).toBeNull();
+    expect(pressedUnder(box, own)).toBeNull();
   });
 });

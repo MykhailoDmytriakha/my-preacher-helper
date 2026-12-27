@@ -11,32 +11,42 @@ export type Area = { width: number; height: number };
 const SIZE = { side: [28, 128], ribbon: [32, 58] } as const;
 /** The page's things keep this much air. */
 const AIR = 2;
-const STEP = 12;
 
-/** The sticker at its place, moved along its edge by `shift`. `scrollbar` — what stands at that side and is not to be covered. */
-export function stickerBox({ edge, side, tx, ty }: StickerPlace, area: Area, scrollbar = 0, shift = 0): Box {
+/** What a thing of the page takes in the same pixels as the box. */
+export type Span = { left: number; right: number; top: number; bottom: number };
+
+/** The sticker at its place. `scrollbar` — what stands at that side and is not to be covered. */
+export function stickerBox({ edge, side, tx, ty }: StickerPlace, area: Area, scrollbar = 0): Box {
   const [width, height] = SIZE[edge === 'side' ? 'side' : 'ribbon'];
   const within = (at: number, most: number) => Math.max(0, Math.min(most, Math.round(at)));
   if (edge !== 'side') {
-    return { left: within(RIBBON_INSET + (area.width - 2 * RIBBON_INSET) * tx - width / 2 + shift, area.width - width), top: edge === 'top' ? 0 : area.height - height, width, height };
+    return { left: within(RIBBON_INSET + (area.width - 2 * RIBBON_INSET) * tx - width / 2, area.width - width), top: edge === 'top' ? 0 : area.height - height, width, height };
   }
-  return { left: side === 'left' ? 0 : area.width - width - scrollbar, top: within(area.height * ty - height / 2 + shift, area.height - height), width, height };
+  return { left: side === 'left' ? 0 : area.width - width - scrollbar, top: within(area.height * ty - height / 2, area.height - height), width, height };
 }
 
-/** Its own place, or the nearest along the edge that is `free`; its own when none is. */
-export function findSpot(place: StickerPlace, area: Area, free: (box: Box) => boolean, scrollbar = 0): Box {
+/** Its own place, or the nearest along the edge that nothing `blocks`; its own when there is none. */
+export function findSpot(place: StickerPlace, area: Area, blocks: (box: Box) => Span | null, scrollbar = 0): Box {
   const own = stickerBox(place, area, scrollbar);
-  if (free(own)) return own;
-  const length = place.edge === 'side' ? area.height : area.width;
-  const start = place.edge === 'side' ? length * place.ty : length * place.tx;
-  for (let shift = STEP; shift < length + STEP; shift += STEP) {
-    for (const by of [-shift, shift]) {
-      if (start + by < -STEP || start + by > length + STEP) continue;
-      const box = stickerBox(place, area, scrollbar, by);
-      if (free(box)) return box;
+  const upright = place.edge === 'side';
+  const ends = (box: Box) => (upright ? [box.top, box.top + box.height, area.height] : [box.left, box.left + box.width, area.width]);
+  // From one blocking thing to just past it, and so on: the narrowest gap that holds the sticker is found.
+  const along = (way: 1 | -1): { box: Box; by: number } | null => {
+    let shift = 0;
+    let box = own;
+    for (let thing = blocks(box); thing; thing = blocks(box)) {
+      const [from, to, length] = ends(box);
+      const past = way > 0 ? Math.ceil((upright ? thing.bottom : thing.right) + AIR - from) : Math.ceil(to - (upright ? thing.top : thing.left) + AIR);
+      const step = Math.max(1, past);
+      if (way > 0 ? to + step > length : from - step < 0) return null;
+      shift += way * step;
+      box = upright ? { ...own, top: own.top + shift } : { ...own, left: own.left + shift };
     }
-  }
-  return own;
+    return { box, by: Math.abs(shift) };
+  };
+  const [back, on] = [along(-1), along(1)];
+  if (back && on) return back.by <= on.by ? back.box : on.box;
+  return (back ?? on)?.box ?? own;
 }
 
 /** What a person presses or types in: the sticker makes way for it. */
@@ -67,28 +77,40 @@ function drawnThing(element: Element): boolean {
   return (['Top', 'Right', 'Bottom', 'Left'] as const).some((side) => parseFloat(style[`border${side}Width`]) > 0 && seen(style[`border${side}Color`]));
 }
 
-/** What of the page lies under the box (in the window's pixels): something to press, something to see, or nothing. `own` — the Bible's own controls. */
-export function underneath(box: Box, own: Element | null): 'button' | 'content' | null {
+/** The page's elements under the box (in the window's pixels), each once, with a point of it. `own` — the Bible's own controls. */
+function* thingsUnder(box: Box, own: Element | null): Generator<{ element: Element; x: number; y: number }> {
   const looked = new Set<Element>();
   const across = Math.max(1, Math.ceil(box.width / 8));
   const down = Math.max(1, Math.ceil(box.height / 8));
-  let content = false;
   for (let i = 0; i <= across; i += 1) {
     for (let j = 0; j <= down; j += 1) {
       const x = box.left - AIR + ((box.width + 2 * AIR) * i) / across;
-      const y = box.top + ((box.height + AIR) * j) / down;
+      const y = box.top - AIR + ((box.height + 2 * AIR) * j) / down;
       for (const element of document.elementsFromPoint?.(x, y) ?? []) {
         if (looked.has(element) || own?.contains(element)) continue;
         looked.add(element);
         // The app's bar is over the sticker, never under it.
-        if (element.closest('[data-whole-window]')) continue;
-        const control = element.closest(PRESSED);
-        if (control && touches(box, control.getBoundingClientRect())) return 'button';
-        content ||= element.matches(PICTURE) || wordsUnder(element, box) || (touches(box, element.getBoundingClientRect()) && drawnThing(element));
+        if (!element.closest('[data-whole-window]')) yield { element, x, y };
       }
     }
   }
-  return content ? 'content' : null;
+}
+
+/** Something to press under the box, and the room it takes: a button may answer a finger past its own edge, where it was found is its too. */
+export function pressedUnder(box: Box, own: Element | null): Span | null {
+  for (const { element, x, y } of thingsUnder(box, own)) {
+    const rect = element.closest(PRESSED)?.getBoundingClientRect();
+    if (rect) return { left: Math.min(rect.left, x), right: Math.max(rect.right, x), top: Math.min(rect.top, y), bottom: Math.max(rect.bottom, y) };
+  }
+  return null;
+}
+
+/** Whether the page has something to see under the box. */
+export function seenUnder(box: Box, own: Element | null): boolean {
+  for (const { element } of thingsUnder(box, own)) {
+    if (element.closest(PRESSED) || element.matches(PICTURE) || wordsUnder(element, box) || (touches(box, element.getBoundingClientRect()) && drawnThing(element))) return true;
+  }
+  return false;
 }
 
 /** The width of a scroll bar drawn at that side of the window by a pane of the page; one laid over the page has none. */

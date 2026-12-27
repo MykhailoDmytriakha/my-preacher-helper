@@ -5,9 +5,17 @@
  * nothing in the frame can take is taken here, and goes nowhere.
  */
 
-/** Whether something under the finger, up to the frame's window, can scroll by this move. `dy` > 0 — the finger goes down. */
+/**
+ * Whether something under the finger, up to the frame's window, can scroll by this move. `dy` > 0 — the finger goes down. The first move is a
+ * pixel or two: where it does not say yet which way the finger goes, a strip scrolled sideways may be what it is after.
+ */
 export function takesMove(from: Element, dx: number, dy: number): boolean {
   const upright = Math.abs(dy) >= Math.abs(dx);
+  const unclear = Math.min(Math.abs(dx), Math.abs(dy)) * 2 >= Math.max(Math.abs(dx), Math.abs(dy));
+  return takesWay(from, dx, dy, upright) || unclear && takesWay(from, dx, dy, !upright);
+}
+
+function takesWay(from: Element, dx: number, dy: number, upright: boolean): boolean {
   const by = upright ? dy : dx;
   const root = document.documentElement;
   for (let pane: Element | null = from; pane; pane = pane.parentElement) {
