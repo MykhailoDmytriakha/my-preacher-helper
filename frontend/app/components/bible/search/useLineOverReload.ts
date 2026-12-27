@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 
-import { keepOverReload, takeOverReload } from './overReload';
+import { keepOverReload, takeOverReload, whenOwnerChanges } from './overReload';
 
+import type { Circle } from './searchModel';
 import type { BibleId } from '@/utils/bibles';
 
 /** The line as it stood: its results as many as were shown, the verse chosen in them, and how far they were scrolled. */
-export type LineNow = { bible: BibleId; line: string; asWords: boolean; limit: number; chosen: string | null; top: number };
+export type LineNow = { bible: BibleId; line: string; asWords: boolean; limit: number; chosen: string | null; circle: Circle | null; unread: number; top: number };
 
 const WRITE_AFTER_MS = 200;
 const HANDS = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
@@ -25,13 +26,15 @@ function scrollerOf(root: HTMLElement | null): Element | null {
  * the place scrolled to is taken as soon as they reach it and held until they are `settled` — or until the person moves them himself.
  * `forgotten` — he took this search out of the history: a reload does not bring it back either.
  */
-export function useLineOverReload(part: 'line' | 'window' | null, root: RefObject<HTMLElement | null>, now: Omit<LineNow, 'top'>, settled: boolean, rows: number, forgotten: boolean, onBack: (was: LineNow) => void): void {
+export function useLineOverReload(part: 'line' | 'window' | null, root: RefObject<HTMLElement | null>, now: Omit<LineNow, 'top'>, settled: boolean, rows: number, forgotten: boolean, onBack: (was: LineNow) => void, onForget: () => void): void {
   const latest = useRef(now);
   latest.current = now;
   const unkept = useRef(forgotten);
   unkept.current = forgotten;
   const back = useRef(onBack);
   back.current = onBack;
+  const forget = useRef(onForget);
+  forget.current = onForget;
   const wanted = useRef<number | null>(null);
 
   const keep = useCallback(() => {
@@ -49,6 +52,7 @@ export function useLineOverReload(part: 'line' | 'window' | null, root: RefObjec
       wanted.current = was.top;
       back.current(was);
     }
+    const stopForgetting = whenOwnerChanges(() => forget.current());
     let timer: ReturnType<typeof setTimeout> | undefined;
     const scrolled = () => { timer ??= setTimeout(() => { timer = undefined; keep(); }, WRITE_AFTER_MS); };
     const leaving = () => keep();
@@ -58,6 +62,7 @@ export function useLineOverReload(part: 'line' | 'window' | null, root: RefObjec
     HANDS.forEach((name) => window.addEventListener(name, byHand, { passive: true, capture: true }));
     return () => {
       clearTimeout(timer);
+      stopForgetting();
       window.removeEventListener('scroll', scrolled, { capture: true });
       window.removeEventListener('pagehide', leaving);
       HANDS.forEach((name) => window.removeEventListener(name, byHand, { capture: true }));
@@ -66,13 +71,13 @@ export function useLineOverReload(part: 'line' | 'window' | null, root: RefObjec
     };
   }, [keep, part]);
 
-  const { line, asWords, limit, chosen } = now;
+  const { line, asWords, limit, chosen, circle, unread } = now;
   const first = useRef(true);
   useEffect(() => {
     // The line written back is not in this first pass yet.
     if (first.current) first.current = false;
     else keep();
-  }, [keep, line, asWords, limit, chosen, forgotten]);
+  }, [keep, line, asWords, limit, chosen, circle, unread, forgotten]);
 
   useEffect(() => {
     if (wanted.current === null || !rows) return;

@@ -74,5 +74,7 @@ export function useSearchKeeping(keep: SearchToKeep | null, bible: BibleId, inSi
   }, [typed, keepKey, inSight, keepShown]);
 
   useVisibleRest(keep?.byRest && !isDeclined ? `${keepKey}#${typed}#${keep.meaning}` : null, inSight, KEEP_AFTER_MS, keepShown);
-  return { keepLine, keepShown, forgetEntry, declineAll, launched, isDeclined };
+  // All of them cleared, a line that found nothing is let go too: it has no key of its own.
+  const isForgotten = isDeclined || declined !== null && declined.typed === typed && declined.keys === 'all';
+  return { keepLine, keepShown, forgetEntry, declineAll, launched, isForgotten };
 }

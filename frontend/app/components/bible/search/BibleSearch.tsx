@@ -297,7 +297,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // The history keeps a search worked with (`searchKeeping.ts`).
   // An IME's word being composed is not yet the line: no clock, no keys (Codex review, 2026-10-27).
   const [composing, setComposing] = useState(false);
-  const { keepLine, keepShown, forgetEntry, declineAll, launched, isDeclined } = useSearchKeeping(keep, bible, line.trim() !== '' && panel === 'none' && deferred === line && !composing, line);
+  const { keepLine, keepShown, forgetEntry, declineAll, launched, isForgotten } = useSearchKeeping(keep, bible, line.trim() !== '' && panel === 'none' && deferred === line && !composing, line);
 
   const pickable = model.rows.filter((row) => row.type === 'place' || row.type === 'book' || row.type === 'verse' || row.type === 'showMore');
   // Nothing chosen yet: the first row. A chosen row that left the list (beyond those shown) chooses
@@ -629,13 +629,18 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // over the page from inside the line's part of it (a book of the list below): portalled, its keys still
   // bubble here through React, and this took Escape from that window (Codex review, 2026-10-23).
   const rootRef = useRef<HTMLDivElement | null>(null);
-  useLineOverReload(overReload ?? null, rootRef, { bible, line, asWords, limit: limitFor(line), chosen: chosenKey }, !index.loading && !thought?.judging, panel === 'none' ? model.rows.length : 0, isDeclined, (was) => {
+  const unread = unreadOn?.line === lineOf(bible, line, asWords) ? unreadOn.limit : 0;
+  // Part of the Bible is not on the device: the place in a longer list waits for the rest.
+  const isWhole = !index.loading && index.indexed >= index.total && !thought?.judging;
+  useLineOverReload(overReload ?? null, rootRef, { bible, line, asWords, limit: limitFor(line), chosen: chosenKey, circle, unread }, isWhole, panel === 'none' ? model.rows.length : 0, isForgotten, (was) => {
     writeKept(was.line, was.asWords);
     setMore({ line: lineKey(was.line), asWords: was.asWords, limit: was.limit });
+    setCircle(was.circle ?? null);
+    if (was.unread) setUnreadOn({ line: lineOf(bible, was.line, was.asWords), limit: was.unread });
     awaitedInSight.current = null;
     setChosenKey(was.chosen);
     setSelectedKey(was.chosen);
-  });
+  }, () => clear());
   const onEscape = (event: React.KeyboardEvent) => {
     if (event.key !== 'Escape' || !rootRef.current?.contains(event.target as Node)) return;
     // The reader's search window opens on its kept searches: with the line empty they are the window itself,

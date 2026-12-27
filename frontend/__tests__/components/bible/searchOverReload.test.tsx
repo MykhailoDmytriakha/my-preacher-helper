@@ -87,6 +87,22 @@ it('is shown only to the account it belongs to, and only by a reload', () => {
   expect(shownBy(foundModule()).search).toMatchObject({ line: 'bread' });
 });
 
+it('another account without a sign-out between finds nothing of the one before, on the screen or kept', () => {
+  let forgetAll = () => undefined as void;
+  const found = reloaded(() => {
+    const over = require('@/components/bible/search/overReload') as typeof import('@/components/bible/search/overReload');
+    forgetAll = over.forgetSearches;
+    return ownModule<Found>('@/components/bible/search/foundInBible');
+  });
+  const seen = shownBy(found);
+  act(() => found.showFound({ bible: 'kjv', line: 'bread', asWords: false }));
+  account = 'other';
+  act(() => forgetAll());
+  act(() => { jest.advanceTimersByTime(300); });
+  expect(seen.search).toBeNull();
+  expect(kept('found')).toBeNull();
+});
+
 it('a list scrolled writes its place, not its verses again', () => {
   const found = foundModule();
   found.showFound({ bible: 'kjv', line: 'bread', asWords: false });
@@ -126,7 +142,7 @@ describe('the line', () => {
     const root = mockReact.useRef<HTMLDivElement>(null);
     const [line, setLine] = mockReact.useState('');
     const shown = typed ?? line;
-    use('window', root, { bible, line: shown, asWords: false, limit: 40, chosen: null }, settled, rows, forgotten, (was) => setLine(was.line));
+    use('window', root, { bible, line: shown, asWords: false, limit: 40, chosen: null, circle: null, unread: 0 }, settled, rows, forgotten, (was) => setLine(was.line), () => setLine(''));
     return <div data-testid="pane" style={{ overflowY: 'auto' }}><div ref={root}>{shown}</div></div>;
   };
 

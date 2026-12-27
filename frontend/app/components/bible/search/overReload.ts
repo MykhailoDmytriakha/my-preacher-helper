@@ -21,6 +21,17 @@ export function bindSearchOwner(read: () => string | undefined): void {
   owner = read;
 }
 
+const forgetting = new Set<() => void>();
+/** What holds a search in the page's memory lets it go as another account comes. Returns the way to stop. */
+export function whenOwnerChanges(forget: () => void): () => void {
+  forgetting.add(forget);
+  return () => { forgetting.delete(forget); };
+}
+/** Another account has come to this page without a sign-out between: nothing of the one before is shown to it, or kept as its own. */
+export function forgetSearches(): void {
+  forgetting.forEach((forget) => forget());
+}
+
 /** The page the person reloads: the one around, for the Bible in its frame. */
 function reloadedJustNow(): boolean {
   let page: Window = window;

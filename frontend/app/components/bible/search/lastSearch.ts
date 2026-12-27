@@ -1,7 +1,7 @@
 import { lineKey } from '@/utils/bibleSearch/words';
 import { forgetBetweenVisits } from '@/utils/guestVisit';
 
-import { keepOverReload, takeOverReload } from './overReload';
+import { keepOverReload, takeOverReload, whenOwnerChanges } from './overReload';
 
 import type { BibleId } from '@/utils/bibles';
 
@@ -27,10 +27,12 @@ function lastNow(): Kept | null {
   return last;
 }
 const keep = () => keepOverReload('last', last && { ...last, opened: [...last.opened] });
-forgetBetweenVisits(() => {
+const forget = () => {
   last = null;
   keep();
-});
+};
+forgetBetweenVisits(forget);
+whenOwnerChanges(forget);
 
 /** The search of this visit when it is this one (`line` as typed or kept: `lineKey` decides). */
 export function lastSearchOf(bible: BibleId, line: string, asWords: boolean, now = Date.now()): LastSearch | null {

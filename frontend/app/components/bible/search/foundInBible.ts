@@ -8,7 +8,7 @@ import { forgetBetweenVisits } from '@/utils/guestVisit';
 
 import { rememberWords } from '../searchHistoryStore';
 
-import { keepOverReload, takeOverReload } from './overReload';
+import { keepOverReload, takeOverReload, whenOwnerChanges } from './overReload';
 
 import type { BibleId } from '@/utils/bibles';
 import type { VerseHit } from '@/utils/bibleSearch/searchIndex';
@@ -199,10 +199,12 @@ export function closeFound(): void {
   tell();
 }
 
-forgetBetweenVisits(() => {
+const forget = () => {
   listAsked = false;
   closeFound();
-});
+};
+forgetBetweenVisits(forget);
+whenOwnerChanges(forget);
 
 /** One search, one list: its Bible, its line and whether its first word was searched as a word. */
 export const foundListKey = (search: FoundSearch) => (search.words
