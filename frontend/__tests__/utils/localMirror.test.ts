@@ -10,7 +10,7 @@ function database(): MirrorCopy & { held: Map<string, MirrorRecord> } {
   };
 }
 let mirror: LocalMirror | null = null;
-const native = { set: Storage.prototype.setItem };
+const native = { set: Storage.prototype.setItem, get: Storage.prototype.getItem, remove: Storage.prototype.removeItem };
 const open = async (copy: MirrorCopy) => {
   mirror?.uninstall();
   mirror = installLocalMirror(copy);
@@ -361,5 +361,107 @@ describe('what a second reader found', () => {
     copy.held.set('fresh', { text: null, at: Date.now() - 1000 });
     await open({ ...copy, drop: async (keys) => { dropped.push(...keys); } });
     expect(dropped).toEqual(['sent']);
+  });
+});
+
+describe('what the last reader found', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('a storage that holds again is read again: what a window of an earlier version sent does not come back', async () => {
+    const copy = database();
+    await open(copy);
+    const old = snapshot();
+    localStorage.setItem('queue', 'one letter');
+    await leave();
+    rollBack(old);
+    expect(await open(copy)).toBe('rolled-back');
+    expect(mirror?.refusing()).toBe(true);
+    await jest.advanceTimersByTimeAsync(1300);
+    expect(mirror?.refusing()).toBe(false);
+    // The earlier version sends the letter, takes it out and tells nobody.
+    native.remove.call(localStorage, 'queue');
+    localStorage.setItem('side', 'left');
+    expect(native.get.call(localStorage, 'queue')).toBeNull();
+    expect(localStorage.getItem('queue')).toBeNull();
+  });
+
+  it('a storage that goes on losing is not read again', async () => {
+    const copy = database();
+    await open(copy);
+    const old = snapshot();
+    localStorage.setItem('trail', 'long');
+    await leave();
+    rollBack(old);
+    await open(copy);
+    // Safari takes it back again, past the page.
+    native.remove.call(localStorage, 'trail');
+    native.set.call(localStorage, 'device:written', old['device:written'] ?? '0');
+    await jest.advanceTimersByTimeAsync(1300);
+    expect(mirror?.refusing()).toBe(true);
+    expect(localStorage.getItem('trail')).toBe('long');
+  });
+
+  it('what is written while the database is still silent goes there, once each, and only as the person’s', async () => {
+    const copy = database();
+    let answer = () => undefined as void;
+    const slow: MirrorCopy = { read: () => new Promise((resolve) => { answer = () => resolve(new Map(copy.held)); }), write: jest.fn(copy.write) };
+    mirror = installLocalMirror(slow);
+    localStorage.setItem('default', 'made by the app');
+    await jest.advanceTimersByTimeAsync(200);
+    expect(slow.write).not.toHaveBeenCalled();
+    mirror.draw();
+    localStorage.setItem('draft', 'a word');
+    await jest.advanceTimersByTimeAsync(200);
+    expect(copy.held.get('draft')?.text).toBe('a word');
+    localStorage.setItem('draft', 'a word more');
+    await jest.advanceTimersByTimeAsync(200);
+    expect(copy.held.get('draft')?.text).toBe('a word more');
+    expect(jest.mocked(slow.write).mock.calls[1][0].size).toBe(1);
+    answer();
+    await mirror.settled;
+    await mirror.flush();
+    expect(localStorage.getItem('draft')).toBe('a word more');
+    expect(copy.held.get('draft')?.text).toBe('a word more');
+  });
+
+  it('a default of the app’s own start is not sent as the person’s once the pages are drawn without the answer', async () => {
+    const copy = database();
+    await open(copy);
+    const old = snapshot();
+    localStorage.setItem('side', 'left');
+    await leave();
+    rollBack(old);
+    let answer = () => undefined as void;
+    const slow: MirrorCopy = { read: () => new Promise((resolve) => { const held = new Map(copy.held); answer = () => resolve(held); }), write: copy.write };
+    mirror = installLocalMirror(slow);
+    localStorage.setItem('side', 'right');
+    mirror.draw();
+    await mirror.flush();
+    expect(copy.held.get('side')?.text).toBe('left');
+    answer();
+    await mirror.settled;
+    await mirror.flush();
+    expect(localStorage.getItem('side')).toBe('left');
+    expect(copy.held.get('side')?.text).toBe('left');
+  });
+
+  it('a full storage says so, as it did', async () => {
+    const copy = database();
+    await open(copy);
+    mirror?.uninstall();
+    const proto = Storage.prototype;
+    const set = proto.setItem;
+    proto.setItem = function setItem() { throw new DOMException('full', 'QuotaExceededError'); };
+    try {
+      mirror = installLocalMirror(copy);
+      await mirror.settled;
+      expect(() => localStorage.setItem('draft', 'words')).toThrow();
+      expect(localStorage.getItem('draft')).toBeNull();
+    } finally {
+      mirror?.uninstall();
+      mirror = null;
+      proto.setItem = set;
+    }
   });
 });

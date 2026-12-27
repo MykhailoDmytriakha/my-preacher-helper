@@ -15,7 +15,7 @@ import { DEVICE_RECORDS, watchedStore } from '@/utils/deviceStorage';
  *
  * Each write takes a number, later than any before it, goes with it to the database, and is signed: `NUMBER_KEY` holds the last number, in
  * the same storage. A storage whose number is behind does not hold what it is given. From then on this page reads its records from
- * its own copy, not from the storage (`refusing`). When the app opens, what the database has after the storage's number is put back, a
+ * its own copy, not from the storage (`refusing`), until the storage has kept them all for a while. When the app opens, what the database has after the storage's number is put back, a
  * removal as a removal. A storage that is not behind is the truth, and the database is brought up to it: so a page of an earlier
  * version, or one killed before its last copy, loses nothing and brings nothing back.
  *
@@ -121,6 +121,8 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
   const written = new Map<string, number>();
   /** The person's pages are drawn: what is written from now on is theirs, not the app's own start. */
   let drawn = false;
+  /** Written by the app's own start, while the database had not answered. */
+  const atStart = new Set<string>();
   /** Records the storage had no room for: signed, it would pass for one the person removed them from. */
   let unplaced = false;
   let losses = 0;
@@ -162,6 +164,20 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     }
     return refusing;
   };
+  /**
+   * Some time after the last write: a storage that still has it, and has lost nothing since the page opened, is read again. A page that went
+   * on reading its own copy would not hear what a window of an earlier version, which tells nobody, sent and removed, and would write it back.
+   */
+  const settled = () => {
+    if (!refusing || unplaced || losses || !signed || numberNow() < signed) {
+      check();
+      return;
+    }
+    refusing = false;
+    kept.clear();
+    listed = null;
+    keysHeld().filter(ours).forEach((key) => kept.set(key, get(key) as string));
+  };
   const sign = () => {
     if (!known) return;
     // A storage that lost its records is given them again and signed: one that holds now is whole at the next opening. One that loses
@@ -174,17 +190,26 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     try {
       native.set.call(storage, NUMBER_KEY, String(last));
       signed = last;
-      if (refusing) return;
       // After the last write, not the first: each may be taken back.
       clearTimeout(checking);
-      checking = setTimeout(check, HOLDS_AFTER_MS);
+      checking = setTimeout(settled, HOLDS_AFTER_MS);
     } catch { /* A full storage: the copy is ahead, and gives back what it has. */ }
   };
-  /** `leaving` — the page may not live to hear the database first: what it wrote goes there as it is. */
-  const flush = async (leaving = false) => {
+  /** The last of what went to the database before it had answered. */
+  let sentAhead = 0;
+  const flush = async () => {
     clearTimeout(timer);
     timer = undefined;
-    if (!waiting.size || !known && !(leaving && drawn)) return;
+    if (!known) {
+      // The person already writes, and the page may not live to hear the database: what is theirs goes there as it is, after the reading
+      // asked for before it, and stays here to be weighed against the answer.
+      const ahead = drawn ? new Map([...waiting].filter(([key, { at }]) => at > sentAhead && !atStart.has(key))) : new Map<string, MirrorRecord>();
+      if (!ahead.size) return;
+      sentAhead = Math.max(...[...ahead.values()].map(({ at }) => at));
+      await copy.write(ahead).catch(() => undefined);
+      return;
+    }
+    if (!waiting.size) return;
     const batch = waiting;
     waiting = new Map();
     try {
@@ -198,6 +223,8 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
   const changed = (key: string, text: string | null) => {
     keep(key, text);
     check();
+    if (drawn) atStart.delete(key);
+    else if (!known) atStart.add(key);
     const record = { text, at: next() };
     written.set(key, record.at);
     waiting.set(key, record);
@@ -220,6 +247,8 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
       return;
     }
     const [key, value] = [String(args[0]), String(args[1])];
+    // Without room it throws, and the app says the record was not kept. Kept in the database alone it would be behind the number another
+    // window signs over the old one, and go under it.
     native.set.call(this, key, value);
     if (ours(key)) changed(key, value);
   };
@@ -263,9 +292,13 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     const back: string[] = [];
     // What was written before the answer came. The app's own start, over a storage that had lost its records, wrote defaults: the
     // database's record stands. The person's word stands, unless another window has written a later one since.
+    const dropped: string[] = [];
     waiting.forEach((record, key) => {
       const other = held.get(key);
-      if (other && behind && !drawn || !behind && get(key) !== record.text || other && other.at > record.at && get(key) !== record.text) waiting.delete(key);
+      if (other && behind && atStart.has(key) || !behind && get(key) !== record.text || other && other.at > record.at && get(key) !== record.text) {
+        waiting.delete(key);
+        dropped.push(key);
+      }
     });
     if (behind) {
       held.forEach((record, key) => {
@@ -280,6 +313,8 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     last = Math.max(last, newest);
     const at = next();
     kept.forEach((text, key) => { if (!waiting.has(key) && held.get(key)?.text !== text) waiting.set(key, { text, at }); });
+    // Sent ahead of the answer, it is the newest there: what stands goes over it.
+    if (sentAhead) dropped.forEach((key) => waiting.set(key, { text: kept.get(key) ?? null, at }));
     // Gone from a storage that is not behind: removed, by a page that could not say so.
     held.forEach((record, key) => { if (record.text !== null && !kept.has(key) && !waiting.has(key)) waiting.set(key, { text: null, at }); });
     // What this page wrote meanwhile goes after everything the copy held.
@@ -299,7 +334,7 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     return !held.size ? 'first' : !behind ? 'whole' : opened ? 'rolled-back' : 'lost';
   };
 
-  const onHide = () => { void flush(true); };
+  const onHide = () => { void flush(); };
   // Heard before the app's own listeners: they read the storage in answer.
   const onStorage = (event: StorageEvent) => {
     if (!event.isTrusted || event.storageArea !== storage || event.key === null || !ours(event.key) || check()) return;
