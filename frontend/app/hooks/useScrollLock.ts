@@ -13,10 +13,13 @@ import { useLayoutEffect } from 'react';
  *
  * 2. `overflow: hidden` ON THE BODY DOES NOT HOLD iOS. Safari keeps scrolling the document
  *    behind the dialog, which is what the pastor saw: he scrolled the sermon list while the
- *    "New sermon" form stood in front of it. There the page has to be pinned — `position:
- *    fixed` with the scroll offset carried in `top` — and the person put back exactly where
- *    they were reading when it is released. Pinning is a heavier trick (it changes what the
- *    body IS), so it is used only where the lighter one is known not to work.
+ *    "New sermon" form stood in front of it (Safari 26.1 still does). There the page is pinned: the
+ *    body becomes a box of the window's height, scrolled to the same place, and the document has
+ *    nothing left to scroll — not by a finger, and not by Safari bringing a field above the keyboard.
+ *    The box scrolls, so what sticks to its top (the bar, a reader's line) goes on sticking and
+ *    nothing on the screen moves (SYNC-20261227-sticky-line-leaves-under-a-window: carried in `top`
+ *    instead, the page lost its sticky lines for as long as a window stood). It changes what the
+ *    body IS, so it is used only where the lighter way is known not to work.
  */
 
 type LockedPage = {
@@ -26,11 +29,13 @@ type LockedPage = {
   bodyOverflow: string;
   bodyPosition: string;
   bodyTop: string;
+  bodyLeft: string;
   bodyWidth: string;
+  bodyHeight: string;
   bodyPaddingRight: string;
   htmlOverflow: string;
-  /** Where the person was reading, for the pinned road. */
-  scrollY: number;
+  /** Where the person was reading, for the pinned road: a page grown shorter under the window (an iPad turned) scrolls back by itself. */
+  readAt: number;
   pinned: boolean;
 };
 
@@ -74,10 +79,12 @@ function acquire(): void {
     bodyOverflow: body.style.overflow,
     bodyPosition: body.style.position,
     bodyTop: body.style.top,
+    bodyLeft: body.style.left,
     bodyWidth: body.style.width,
+    bodyHeight: body.style.height,
     bodyPaddingRight: body.style.paddingRight,
     htmlOverflow: html.style.overflow,
-    scrollY: window.scrollY,
+    readAt: window.scrollY,
     pinned,
   };
 
@@ -90,25 +97,28 @@ function acquire(): void {
   if (gap > 0) body.style.paddingRight = `${gap}px`;
 
   if (pinned) {
-    // The pinned road keeps the hidden body it was proven with on the owner's iPad; releasing it
-    // puts the reader back by hand, so a scroll that happens while pinned does not stay.
     body.style.overflow = 'hidden';
     body.style.position = 'fixed';
-    body.style.top = `-${page.scrollY}px`;
+    body.style.top = '0px';
+    body.style.left = '0px';
     body.style.width = '100%';
+    body.style.height = '100%';
+    body.scrollTop = page.readAt;
+    // Safari keeps the document's old offset until its next frame, and would draw one with the page away.
+    window.scrollTo(0, 0);
   }
 }
 
-/** The page's reading offset while fixed positioning makes the browser report zero. */
+/** The page's reading offset while the pinned body carries it and the browser reports zero. */
 export function pinnedPageScrollTop(): number | null {
-  return page?.pinned ? page.scrollY : null;
+  return page?.pinned ? document.body.scrollTop : null;
 }
 
-/** Move the pinned reading anchor after content reflows; release uses this same offset. */
+/** Move the pinned page after content reflows; release puts the person back at the same offset. */
 export function scrollPinnedPageBy(deltaY: number): boolean {
   if (!page?.pinned || !Number.isFinite(deltaY)) return false;
-  page.scrollY = Math.max(0, page.scrollY + deltaY);
-  document.body.style.top = `-${page.scrollY}px`;
+  page.readAt = Math.max(0, document.body.scrollTop + deltaY);
+  document.body.scrollTop = page.readAt;
   return true;
 }
 
@@ -119,18 +129,20 @@ function release(): void {
 
   const body = document.body;
   const html = document.documentElement;
-  const { bodyOverflow, bodyPosition, bodyTop, bodyWidth, bodyPaddingRight, htmlOverflow, scrollY, pinned } = page;
+  const { bodyOverflow, bodyPosition, bodyTop, bodyLeft, bodyWidth, bodyHeight, bodyPaddingRight, htmlOverflow, readAt, pinned } = page;
   page = null;
 
   body.style.overflow = bodyOverflow;
   body.style.position = bodyPosition;
   body.style.top = bodyTop;
+  body.style.left = bodyLeft;
   body.style.width = bodyWidth;
+  body.style.height = bodyHeight;
   body.style.paddingRight = bodyPaddingRight;
   html.style.overflow = htmlOverflow;
 
   // Releasing a pinned page drops it back to the top unless the reader is put back by hand.
-  if (pinned) window.scrollTo(0, scrollY);
+  if (pinned) window.scrollTo(0, readAt);
 }
 
 /**

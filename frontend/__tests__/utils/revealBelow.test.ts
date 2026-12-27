@@ -17,7 +17,7 @@ it('retains the revealed reading anchor until an iOS modal releases its pinned p
   const locked = renderHook(() => useScrollLock(true));
   try {
     revealBelow(control, 137);
-    expect(document.body.style.top).toBe('-114px');
+    expect(document.body.scrollTop).toBe(114);
     expect(scrollBy).not.toHaveBeenCalled();
     locked.unmount();
     expect(scrollTo).toHaveBeenCalledWith(0, 114);

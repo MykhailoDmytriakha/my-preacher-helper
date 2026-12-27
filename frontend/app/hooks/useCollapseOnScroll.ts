@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 
+import { pinnedPageScrollTop } from '@/hooks/useScrollLock';
+
 /** Scrolled past this before anything is allowed to collapse. */
 const ENGAGE_AFTER = 90;
 /** Downward movement that counts as "reading on", not a stray pixel. */
@@ -39,6 +41,8 @@ export function useCollapseOnScroll(enabled: boolean, resetKey?: string): boolea
 
         const measure = () => {
             frame = 0;
+            // Held under a window, the page reports its top: nobody has gone there (`useScrollLock`).
+            if (pinnedPageScrollTop() !== null) return;
             const y = window.scrollY;
             const next = isCollapsed
                 ? // Back at the top, or a deliberate move upward.

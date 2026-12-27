@@ -114,17 +114,22 @@ describe('useScrollLock — more than one lock, and more than one platform', () 
             renderHook(() => useScrollLock(true));
 
             expect(document.body.style.position).toBe('fixed');
-            expect(document.body.style.top).toBe('-240px');
+            // A box of the window's height scrolled to the same place: what sticks to its top goes on sticking.
+            expect(document.body.style.top).toBe('0px');
+            expect(document.body.style.height).toBe('100%');
+            expect(document.body.style.overflow).toBe('hidden');
+            expect(document.body.scrollTop).toBe(240);
+            expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
         });
 
         it('keeps a corrected reading anchor until the last nested dialog closes', () => {
             const first = renderHook(() => useScrollLock(true));
             const second = renderHook(() => useScrollLock(true));
             expect(scrollPinnedPageBy(60)).toBe(true);
-            expect(document.body.style.top).toBe('-300px');
+            expect(document.body.scrollTop).toBe(300);
             first.unmount();
             expect(document.body.style.position).toBe('fixed');
-            expect(window.scrollTo).not.toHaveBeenCalled();
+            expect(window.scrollTo).toHaveBeenCalledTimes(1);
             second.unmount();
             expect(window.scrollTo).toHaveBeenCalledWith(0, 300);
         });
@@ -137,8 +142,8 @@ describe('useScrollLock — more than one lock, and more than one platform', () 
                 expect(surface.top()).toBe(240);
                 surface.scrollTo(320);
                 expect(surface.top()).toBe(320);
-                expect(document.body.style.top).toBe('-320px');
-                expect(window.scrollTo).not.toHaveBeenCalled();
+                expect(document.body.scrollTop).toBe(320);
+                expect(window.scrollTo).toHaveBeenCalledTimes(1);
             } finally {
                 unmount();
             }
@@ -148,11 +153,19 @@ describe('useScrollLock — more than one lock, and more than one platform', () 
         it('bounds a corrected anchor at the page start and ignores invalid offsets', () => {
             const { unmount } = renderHook(() => useScrollLock(true));
             expect(scrollPinnedPageBy(-400)).toBe(true);
-            expect(Math.abs(Number.parseFloat(document.body.style.top))).toBe(0);
+            expect(document.body.scrollTop).toBe(0);
             expect(scrollPinnedPageBy(Number.NaN)).toBe(false);
             expect(scrollPinnedPageBy(Number.POSITIVE_INFINITY)).toBe(false);
             unmount();
             expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+        });
+
+        it('remembers the place when the page grew shorter under the window and long again', () => {
+            const { unmount } = renderHook(() => useScrollLock(true));
+            // An iPad turned: the browser brings a page now too short to the end it has.
+            document.body.scrollTop = 90;
+            unmount();
+            expect(window.scrollTo).toHaveBeenLastCalledWith(0, 240);
         });
 
         it('puts the person back where they were reading', () => {
@@ -161,7 +174,8 @@ describe('useScrollLock — more than one lock, and more than one platform', () 
             unmount();
 
             expect(document.body.style.position).toBe('');
-            expect(window.scrollTo).toHaveBeenCalledWith(0, 240);
+            expect(document.body.style.height).toBe('');
+            expect(window.scrollTo).toHaveBeenLastCalledWith(0, 240);
         });
     });
 });

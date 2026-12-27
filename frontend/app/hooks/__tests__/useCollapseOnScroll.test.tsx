@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 
 import { useCollapseOnScroll } from '@/hooks/useCollapseOnScroll';
+import { useScrollLock } from '@/hooks/useScrollLock';
 
 /** jsdom has no layout, so scrolling is simulated: set the offset, fire the event. */
 function scrollTo(y: number) {
@@ -105,6 +106,24 @@ describe('useCollapseOnScroll', () => {
         rerender({ id: 'note-b' });
 
         expect(result.current).toBe(false);
+    });
+
+    // On an iPad the page held under a window reports its top: the controls unfolded, and all under them went down.
+    it('stays folded while a window holds the page, and after it', () => {
+        jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+        jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPad)');
+        const { result } = renderHook(() => useCollapseOnScroll(true));
+        scrollTo(400);
+        settle();
+        const held = renderHook(() => useScrollLock(true));
+        scrollTo(0);
+        settle();
+        expect(result.current).toBe(true);
+        Object.defineProperty(window, 'scrollY', { value: 400, writable: true, configurable: true });
+        held.unmount();
+        scrollTo(400);
+        settle();
+        expect(result.current).toBe(true);
     });
 
     it('does nothing when disabled — editing needs its controls', () => {

@@ -1,3 +1,5 @@
+import { pinnedPageScrollTop } from '@/hooks/useScrollLock';
+
 import { currentHistoryEntryId, HISTORY_ENTRY_KEY, HISTORY_VISIT_DATA_KEY, newHistoryEntryId } from './historyEntry';
 import { consumeModalHistoryPop, installModalHistory, isModalHistoryMutation } from './modalHistory.client';
 import { resolveOfflineShellRoute } from './offlineShellRoutes';
@@ -15,7 +17,7 @@ const entryId = (value: unknown): string | null => {
   const id = stateRecord(value)[HISTORY_ENTRY_KEY];
   return typeof id === 'string' ? id : null;
 };
-const measure = (): Position => ({ x: Math.max(0, window.scrollX), y: Math.max(0, window.scrollY) });
+const measure = (): Position => ({ x: Math.max(0, window.scrollX), y: Math.max(0, pinnedPageScrollTop() ?? window.scrollY) });
 const ownsWindowPosition = (href: string): boolean => resolveOfflineShellRoute(new URL(href).pathname) !== 'bible';
 
 function opensSermonAtBeginning(previousHref: string, href: string): boolean {

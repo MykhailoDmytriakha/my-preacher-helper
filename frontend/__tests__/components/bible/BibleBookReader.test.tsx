@@ -386,7 +386,7 @@ describe('BibleBookReader', () => {
       const topInDocument = documentTop(this);
       if (topInDocument === null) return realRect.call(this);
       const scale = Number(style.getPropertyValue('--text-scale') || 1);
-      const top = topInDocument + (pinned() ? Number.parseFloat(document.body.style.top) : -offset);
+      const top = topInDocument - (pinned() ? document.body.scrollTop : offset);
       return { top, bottom: top + 40 * scale, left: 0, right: 100, width: 100, height: 40 * scale, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
     };
     scrollIntoView.mockImplementation(function (this: HTMLElement) {
