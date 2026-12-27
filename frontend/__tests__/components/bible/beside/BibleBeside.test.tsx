@@ -262,24 +262,45 @@ describe('the sticker nobody needs', () => {
     expect(area()).toHaveAttribute('data-bible-beside', 'open');
   });
 
-  it('is a thin edge where the page has no room: presses go through it, and it grows for a pointer that stays', () => {
+  it('stays whole in its place over words, dimmed, and bright under the pointer', () => {
     render(screenOf());
-    const button = document.body.appendChild(document.createElement('button'));
-    button.getBoundingClientRect = () => ({ left: 900, right: 1008, top: 0, bottom: 800, width: 108, height: 800 }) as DOMRect;
-    document.elementsFromPoint = () => [button];
+    const words = document.body.appendChild(document.createElement('img'));
+    words.getBoundingClientRect = () => ({ left: 900, right: 1008, top: 0, bottom: 800, width: 108, height: 800 }) as DOMRect;
+    document.elementsFromPoint = () => [words];
     try {
       wait(2000);
-      expect(sticker()).toHaveAttribute('data-thin');
-      act(() => pointer(window, 'pointermove', 1005, 400));
+      expect(sticker().style.width).toBe('28px');
+      expect(sticker()).toHaveAttribute('data-over');
+      fireEvent.pointerEnter(sticker());
+      expect(sticker()).not.toHaveAttribute('data-over');
+    } finally {
+      words.remove();
+      delete (document as unknown as Record<string, unknown>).elementsFromPoint;
+    }
+  });
+
+  it('makes way for a button, goes back when the button has gone, and moves only once the scroll has stopped', () => {
+    render(screenOf());
+    wait(2000);
+    const own = sticker().style.top;
+    const button = document.body.appendChild(document.createElement('button'));
+    let at = 300;
+    button.getBoundingClientRect = () => ({ left: 900, right: 1008, top: at, bottom: at + 40, width: 108, height: 40 }) as DOMRect;
+    document.elementsFromPoint = (_x, y) => (y >= at && y <= at + 40 ? [button] : []);
+    const scroll = () => act(() => { window.dispatchEvent(new Event('scroll')); });
+    try {
+      at = 380;
+      scroll();
       wait(100);
-      act(() => pointer(window, 'pointermove', 960, 400));
-      wait(1000);
-      expect(sticker()).toHaveAttribute('data-thin');
-      act(() => pointer(window, 'pointermove', 1005, 400));
-      wait(160);
-      expect(sticker()).not.toHaveAttribute('data-thin');
-      act(() => pointer(window, 'pointermove', 900, 400));
-      expect(sticker()).toHaveAttribute('data-thin');
+      expect(sticker().style.top).toBe(own);
+      expect(sticker()).toHaveAttribute('data-over');
+      wait(200);
+      expect(sticker().style.top).not.toBe(own);
+      expect(sticker()).not.toHaveAttribute('data-over');
+      at = 5000;
+      scroll();
+      wait(300);
+      expect(sticker().style.top).toBe(own);
     } finally {
       button.remove();
       delete (document as unknown as Record<string, unknown>).elementsFromPoint;

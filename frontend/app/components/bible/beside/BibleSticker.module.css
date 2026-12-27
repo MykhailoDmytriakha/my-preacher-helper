@@ -11,9 +11,10 @@
 }
 /* Past the bar's own line. */
 .sticker[data-sticker="top"] { position: absolute; top: calc(100% + 1px); }
-.sticker[data-thin], .sticker[data-unmeasured] { pointer-events: none; }
-.glides { transition: left 0.18s, top 0.18s, width 0.18s, height 0.18s; }
-.carried { cursor: grabbing; transition: width 0.18s, height 0.18s; }
+.sticker[data-unmeasured] { pointer-events: none; }
+.sticker[data-roomy]::before { content: ""; position: absolute; inset: -8px; }
+.glides { transition: left 0.24s, top 0.24s; }
+.carried { cursor: grabbing; }
 .sticker[data-gone] { visibility: hidden; transition: none; }
 /* Not seen until its place is known, but there for the keyboard: closing the Bible gives the focus back to it. */
 .sticker[data-unmeasured] { opacity: 0; transition: none; }
@@ -34,30 +35,24 @@
   opacity: 1;
   transition: opacity 0.12s, background-color 0.12s;
 }
+/* Over the page's words: they show through it, and it is still found by the eye. */
+.sticker[data-over]:not(:focus-visible) .face { opacity: 0.55; transition: opacity 0.25s ease-out; }
+:global(.dark) .sticker[data-over]:not(:focus-visible) .face { opacity: 0.7; }
 /* Slowly out, at once back. Still found by the eye on either theme. */
-.sticker[data-faded]:not(:focus-visible) .face { opacity: 0.34; transition: opacity 1.6s ease-in-out; }
-:global(.dark) .sticker[data-faded]:not(:focus-visible) .face { opacity: 0.45; }
+.sticker[data-faded]:not(:focus-visible) .face { opacity: 0.4; transition: opacity 1.6s ease-in-out; }
+:global(.dark) .sticker[data-faded]:not(:focus-visible) .face { opacity: 0.5; }
 
 .icon { flex: none; width: 20px; height: 20px; }
 .word { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 14px; font-weight: 600; letter-spacing: 0.02em; }
-.sticker[data-size="slim"] .icon { width: 15px; height: 15px; }
-.sticker[data-size="slim"] .word { font-size: 12px; }
-.sticker[data-size="small"] .icon { width: 13px; height: 13px; }
-.sticker[data-size="edge"] :is(.icon, .word) { opacity: 0; }
 
 .sticker[data-sticker="left"] .face { border-radius: 0 10px 10px 0; }
 .sticker[data-sticker="right"] .face { border-radius: 10px 0 0 10px; }
-.sticker[data-size="small"]:is([data-sticker="left"], [data-sticker="right"]) .face { border-radius: 0 7px 7px 0; }
-.sticker[data-size="small"][data-sticker="right"] .face { border-radius: 7px 0 0 7px; }
 
 /* A ribbon: the sign, then the notch, both always whole. */
 .sticker { --notch: 13px; }
-.sticker[data-size="slim"] { --notch: 9px; }
-.sticker[data-size="small"] { --notch: 6px; }
-.sticker[data-size="edge"] { --notch: 2px; }
 .sticker[data-sticker="top"] .face { padding-bottom: var(--notch); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - var(--notch)), 0 100%); }
 .sticker[data-sticker="bottom"] .face { padding-top: var(--notch); clip-path: polygon(0 0, 50% var(--notch), 100% 0, 100% 100%, 0 100%); }
 
 @media (prefers-reduced-motion: reduce) {
-  .glides, .carried { transition: none; }
+  .glides { transition: none; }
 }
