@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 
-import { useLasting } from '@/hooks/useLasting';
+import { STATUS_SETTLE_MS, useLasting } from '@/hooks/useLasting';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useServerUnavailableNotice } from '@/hooks/useServerUnavailableNotice';
 import { useTranslation } from '@locales/useTranslation';
@@ -13,17 +13,15 @@ import type { CollectionState } from './collections';
 export const RECHECK_TROUBLE_MS = 120_000;
 
 /**
- * The rechecks fail one after another. Each new one clears the error while it runs, and a page hidden meanwhile drops it
- * without a word, so only the server's answer ends the trouble.
+ * The rechecks fail one after another, and the list itself remembers since when (`failingSince`): a person who goes from
+ * screen to screen, or whose connection blinks, does not start the count again. A screen just opened, or just back on the
+ * network, gives the check that starts now its moment to answer.
  */
-function useFailingRecheck(state: CollectionState | null | undefined): boolean {
-  const [failing, setFailing] = useState(false);
-  const failed = Boolean(state?.error), answered = !state?.complete || state.freshness === 'server';
-  useEffect(() => {
-    if (failed) setFailing(true);
-    else if (answered) setFailing(false);
-  }, [failed, answered]);
-  return failing;
+function useUncheckedTooLong(state: CollectionState | null | undefined, sayable: boolean): boolean {
+  const since = state?.failingSince;
+  const active = sayable && Boolean(state?.complete) && since !== undefined;
+  const wait = useMemo(() => active ? Math.max(since + RECHECK_TROUBLE_MS - Date.now(), STATUS_SETTLE_MS) : RECHECK_TROUBLE_MS, [active, since]);
+  return useLasting(active, false, wait);
 }
 
 /**
@@ -44,8 +42,7 @@ export function DataCollectionStatus({ state, coveredRequests }: { state: Collec
   const serverNoticeShown = useServerUnavailableNotice();
   const incomplete = useLasting(!state?.complete) && !serverNoticeShown;
   const online = useOnlineStatus();
-  const failing = useFailingRecheck(state);
-  const unchecked = useLasting(Boolean(state?.complete) && failing && online && !serverNoticeShown, false, RECHECK_TROUBLE_MS);
+  const unchecked = useUncheckedTooLong(state, online && !serverNoticeShown);
   if (!attention && !incomplete && !unchecked) return null;
   return <div role="status" className="mb-3 rounded-lg border border-amber-200 p-3 text-sm dark:border-amber-700">
     {attention && <p>{t('dataSync.collectionAttention')}</p>}

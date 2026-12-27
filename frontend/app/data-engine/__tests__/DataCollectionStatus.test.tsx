@@ -60,9 +60,10 @@ it('leaves an incomplete list to the app-wide line while the server cannot give 
 
 // BUG-20261223-failed-recheck-hides-known-totals: the totals stay, so a check that never succeeds has to be said by somebody.
 describe('a list known whole whose rechecks fail', () => {
-  const failed = { ...state, freshness: 'cache' as const, error: 'refused' }, asking = { ...state, freshness: 'cache' as const, checking: true };
+  const NOW = Date.UTC(2026, 11, 27);
+  const failed = { ...state, freshness: 'cache' as const, error: 'refused', failingSince: NOW }, asking = { ...state, freshness: 'cache' as const, checking: true, failingSince: NOW };
   const pass = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
-  beforeEach(() => { jest.useFakeTimers(); });
+  beforeEach(() => { jest.useFakeTimers({ now: NOW }); });
   afterEach(() => { jest.useRealTimers(); });
 
   it('is silent while the engine is still trying, and says it once when the failure has lasted through its retries', () => {
@@ -95,9 +96,30 @@ describe('a list known whole whose rechecks fail', () => {
     const { rerender } = render(<DataCollectionStatus state={failed} />);
     pass(RECHECK_TROUBLE_MS - 1);
     rerender(<DataCollectionStatus state={state} />);
-    rerender(<DataCollectionStatus state={failed} />);
+    rerender(<DataCollectionStatus state={{ ...failed, failingSince: Date.now() }} />);
     pass(RECHECK_TROUBLE_MS - 1);
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  // BUG-20261223-lasting-check-failure-counted-per-screen: every screen opened within two minutes began the count again.
+  it('counts from the first failure across screens and a connection that blinks, giving a check that starts now its moment', () => {
+    const first = render(<DataCollectionStatus state={failed} />);
+    pass(RECHECK_TROUBLE_MS - 1_000);
+    first.unmount();
+    const second = render(<DataCollectionStatus state={failed} />);
+    pass(STATUS_SETTLE_MS - 1);
+    expect(screen.queryByRole('status')).toBeNull();
+    pass(1);
+    expect(screen.getByRole('status')).toHaveTextContent('dataSync.readFailed');
+    jest.mocked(useOnlineStatus).mockReturnValue(false);
+    second.rerender(<DataCollectionStatus state={{ ...failed }} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    jest.mocked(useOnlineStatus).mockReturnValue(true);
+    second.rerender(<DataCollectionStatus state={asking} />);
+    pass(STATUS_SETTLE_MS - 1);
+    expect(screen.queryByRole('status')).toBeNull();
+    pass(1);
+    expect(screen.getByRole('status')).toHaveTextContent('dataSync.readFailed');
   });
 
   it('leaves it to the app-wide lines while there is no connection or the server cannot give data', () => {

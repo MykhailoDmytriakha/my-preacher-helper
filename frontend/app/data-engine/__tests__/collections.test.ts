@@ -322,6 +322,28 @@ describe('CollectionReader durable read lifecycle', () => {
     stop(); s.reader.dispose();
   });
 
+  // BUG-20261223-lasting-check-failure-counted-per-screen
+  it('remembers since when the list could not be checked, through a new screen and a blink of the network, until the server answers', async () => {
+    const s = setup(); s.seed(row('one'));
+    await s.reader.read(collection);
+    jest.mocked(s.transport.changes).mockRejectedValue(new Error('refused'));
+    const first = jest.fn(), since = Date.now();
+    const leave = s.reader.watch(collection, first);
+    await settle();
+    s.change(row('two')); s.head(); await settle();
+    expect(first.mock.lastCall![0]).toMatchObject({ complete: true, error: 'refused', failingSince: since });
+    leave();
+    jest.advanceTimersByTime(60_000);
+    const second = jest.fn();
+    s.reader.watch(collection, second); await settle();
+    s.reader.setOnline(false); s.reader.setOnline(true); await settle();
+    expect(second.mock.lastCall![0].failingSince).toBe(since);
+    jest.mocked(s.transport.changes).mockImplementation(async (_owner, _name, after) => ({ snapshots: after ? [] : [row('two')], cursor: 1, version: 1, hasMore: false }));
+    const answered = await s.reader.refresh(collection);
+    expect(answered.freshness).toBe('server');
+    expect(answered.failingSince).toBeUndefined();
+  });
+
   it('retries a failing feed only every half hour while nobody is at the screen, and resumes on return', async () => {
     const s = setup(); s.seed(row('a'));
     const stop = s.reader.watch(collection, jest.fn()); await settle();

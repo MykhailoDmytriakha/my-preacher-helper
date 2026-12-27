@@ -46,6 +46,8 @@ export interface CollectionState {
   error: string | null;
   /** Offline before a complete cache was available for this collection. */
   errorCode?: typeof COLLECTION_CACHE_UNAVAILABLE;
+  /** When reading this list from the server first failed (ms); absent once the server has answered again. */
+  failingSince?: number;
 }
 
 export interface CollectionReaderOptions {
@@ -452,7 +454,7 @@ export class CollectionReader {
           await this.reloadRows(entry, generation);
           this.assertCurrent(entry, generation);
           entry.asked = true;
-          entry.state = { ...entry.state, complete: true, freshness: 'server', checking: false, version: entry.cursor!.version, error: null, errorCode: undefined };
+          entry.state = { ...entry.state, complete: true, freshness: 'server', checking: false, version: entry.cursor!.version, error: null, errorCode: undefined, failingSince: undefined };
           if (entry.headVersion !== null && entry.headVersion > entry.state.version) entry.state.freshness = 'cache';
           this.emit(entry);
           return { state: copy(entry.state), fromServer: true };
@@ -786,7 +788,9 @@ export class CollectionReader {
     const cacheUnavailable = errorCode(error) === COLLECTION_CACHE_UNAVAILABLE;
     entry.state = { ...entry.state, checking: false, freshness: entry.state.snapshots.length || entry.state.complete ? 'cache' : 'unknown',
       error: error instanceof Error ? error.message : 'Collection synchronization failed',
-      errorCode: cacheUnavailable ? COLLECTION_CACHE_UNAVAILABLE : undefined };
+      errorCode: cacheUnavailable ? COLLECTION_CACHE_UNAVAILABLE : undefined,
+      // Without a network nothing was asked, so there is no failure to count from.
+      failingSince: cacheUnavailable ? entry.state.failingSince : entry.state.failingSince ?? Date.now() };
     this.emit(entry);
     // An offline list with no stored rows is incomplete, and the UI still says so.
     // The device cache was read successfully, so there is no storage fault to report.
