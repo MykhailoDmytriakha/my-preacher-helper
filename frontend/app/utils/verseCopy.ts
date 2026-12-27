@@ -51,7 +51,7 @@ const inOrder = <T extends { chapter: number; verse: number }>(verses: readonly 
 export type ChapterLength = (chapter: number) => number | undefined;
 
 /** Verses that follow each other make one run; without `chapterLength` a run stays within its chapter. */
-function runsOf<T extends { chapter: number; verse: number }>(verses: readonly T[], chapterLength?: ChapterLength): T[][] {
+export function verseRuns<T extends { chapter: number; verse: number }>(verses: readonly T[], chapterLength?: ChapterLength): T[][] {
   const runs: T[][] = [];
   for (const verse of inOrder(verses)) {
     const run = runs[runs.length - 1];
@@ -71,7 +71,7 @@ export function copiedPlace(book: string, verses: readonly { chapter: number; ve
   let chapter: number | null = null;
   let parts: string[] = [];
   const close = () => { if (chapter !== null) chapters.push(`${chapter}:${parts.join(', ')}`); };
-  for (const run of runsOf(verses)) {
+  for (const run of verseRuns(verses)) {
     const first = run[0];
     if (first.chapter !== chapter) {
       close();
@@ -115,7 +115,7 @@ export function copiedPassageLine(passage: CopiedPassage, names: CopyNames, bibl
 }
 
 export function verseCopyText(verses: readonly VerseForCopy[], format: CopyFormat, names: CopyNames, chapterLength?: ChapterLength, passageLine?: string): string {
-  const runs = runsOf(verses, chapterLength);
+  const runs = verseRuns(verses, chapterLength);
   if (runs.length === 0) return '';
   const place = passageLine ?? copiedPlaceLine(verses, names);
   if (format === 'quote') {

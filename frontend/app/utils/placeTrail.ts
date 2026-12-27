@@ -1,3 +1,4 @@
+import { verseRuns, type ChapterLength } from '@/utils/verseCopy';
 import { placesIn } from '@/utils/versification';
 
 import type { BibleId } from '@/utils/bibles';
@@ -90,26 +91,14 @@ export function leaveAt(trail: Trail, place: TrailPlace, limits: TrailLimits): T
 export function actedVerses<T extends { chapter: number; verse: number }>(
   verses: readonly T[],
   /** How many verses a chapter has: a chapter's last verse and the next one's first are one run (Ruth 1:22–2:1). */
-  chapterLength?: (chapter: number) => number | undefined
+  chapterLength?: ChapterLength
 ): T[] {
   const firstChosen = new Map<string, number>();
   verses.forEach((verse, index) => {
     const key = `${verse.chapter}:${verse.verse}`;
     if (!firstChosen.has(key)) firstChosen.set(key, index);
   });
-  const ordered = [...verses]
-    .filter((verse, index) => firstChosen.get(`${verse.chapter}:${verse.verse}`) === index)
-    .sort((a, b) => a.chapter - b.chapter || a.verse - b.verse);
-  const runs: T[][] = [];
-  for (const verse of ordered) {
-    const run = runs[runs.length - 1];
-    const last = run?.[run.length - 1];
-    const follows = last && (last.chapter === verse.chapter
-      ? last.verse + 1 === verse.verse
-      : last.chapter + 1 === verse.chapter && verse.verse === 1 && chapterLength?.(last.chapter) === last.verse);
-    if (follows) run.push(verse);
-    else runs.push([verse]);
-  }
+  const runs = verseRuns(verses.filter((verse, index) => firstChosen.get(`${verse.chapter}:${verse.verse}`) === index), chapterLength);
   const chosenAt = (run: T[]) => Math.min(...run.map((verse) => firstChosen.get(`${verse.chapter}:${verse.verse}`) ?? 0));
   return runs.sort((a, b) => chosenAt(a) - chosenAt(b)).map((run) => run[0]);
 }
