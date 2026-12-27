@@ -63,6 +63,7 @@ import { VerseHoldSurface } from './verseCopy/VerseHoldSurface';
 import { VerseMenu } from './verseCopy/VerseMenu';
 import { passageKeys as scripturePassageKeys } from './verseSheetGeometry';
 import { ScriptureLinksInWindow } from './VerseWindow';
+import { PhoneWayBack, WayBack } from './WayBack';
 import { canPickWords, useWordPick } from './wordPick/useWordPick';
 import { WordPickBar } from './wordPick/WordPickBar';
 
@@ -100,24 +101,6 @@ type BibleBookReaderProps = {
 /** How long the verse stays lit before it starts to fade (the owner, 2026-10-15: five seconds). */
 const ARRIVAL_LIT_MS = 5000;
 const ARRIVAL_FADE_MS = 3600;
-
-/** "← Rom 5": back to the place in the book this one was opened from. */
-function WayBack({ label, phone = false, onClick }: { label: string; phone?: boolean; onClick: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={t('bible.backToLabel', { place: label })}
-      className={phone
-        ? 'inline-flex min-h-9 min-w-4 max-w-[4.5rem] items-center truncate whitespace-nowrap text-xs font-semibold text-indigo-700 dark:text-indigo-300'
-        : 'mr-3 inline-flex h-9 min-w-11 shrink-[999] flex-wrap justify-center gap-x-1 overflow-hidden whitespace-nowrap rounded-full border border-gray-200 bg-white px-3 text-[13px] font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-50 dark:border-gray-700 dark:bg-gray-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40'}
-    >
-      {/* A label without room for the whole of it goes to a second row, which is cut off: the arrow alone is left. */}
-      {phone ? t('bible.backTo', { place: label }) : <><span className="leading-[calc(2.25rem-2px)]">←</span><span className="leading-[calc(2.25rem-2px)]">{label}</span></>}
-    </button>
-  );
-}
 
 /** The end of the book leads on in the translation's order: after Jude comes Romans in the Synodal. */
 function BookEnd({ bookId, bible, locale, wide, onOpen }: { bookId: string; bible: BibleId; locale: AppLocale; wide: boolean; onOpen: (bookId: string) => void }) {
@@ -246,7 +229,7 @@ function PhoneHeader({ wayBack, onWayBack, trailButton, bookId, bible, currentCh
 }) {
   return (
     <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-      {wayBack ? <WayBack label={wayBack} phone onClick={onWayBack} /> : null}
+      {wayBack ? <PhoneWayBack label={wayBack} onClick={onWayBack} /> : null}
       {text
         ? <ReadingPill bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={text} locale={locale} onOpen={onOpen} look="header" />
         : <BookPicker bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={null} locale={locale} wide={false} onOpen={onOpen} />}
@@ -299,7 +282,7 @@ function useKeepPlaceOnPresentation(placeRef: { current: Place | null }, jumpTo:
  * (`useSearchPicker` `folded`; variant 6 on the canvas, the owner: «работает как и раньше, только кнопка поиск уменьшается»). The
  * widest line — a way back, the trail, «1 Фессалоникийцам», its place, the folded search, the pencil's six colours, the tools,
  * the translation — measures about 1 000 px, and the page's margins take 64; what is wider still leaves the way back its arrow
- * alone, then wraps the book's name between its words; the row stays one. The threshold is 67 rem, 1072 px at the usual 16 px: a larger system font raises
+ * alone (`WayBack.tsx`), then wraps the book's name between its words; the row stays one. The threshold is 67 rem, 1072 px at the usual 16 px: a larger system font raises
  * it with the words it widens (Codex review, 18.12); an arbitrary media query, as Tailwind drops `min-[…rem]` beside the px screens.
  * NARROWER IT IS STILL ONE ROW (the owner, 2026-12-26, on the Bible beside a sermon: «либо они помещаются наверх, либо вниз
  * уходят, как на мобильном»): the search is its magnifier alone and the colours hang under the tools, over the text
@@ -317,7 +300,7 @@ function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, translation
   searchTrigger: ReactNode;
 }) {
   return (
-    <header ref={lineRef} className="relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 [@media(min-width:42rem)]:flex-nowrap bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90">
+    <header ref={lineRef} className="relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 data-[tight]:gap-x-0 [&[data-tight]>button:first-child]:mr-1 [&[data-tight]>button:first-child+button]:mr-2 [@media(min-width:42rem)]:flex-nowrap bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90">
       {wayBack ? <WayBack label={wayBack} onClick={onWayBack} /> : null}
       {trailButton}
       <BookPicker bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={text} locale={locale} wide onOpen={onOpen} />

@@ -179,7 +179,7 @@ export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onM
   const armed = marking && tool.inHand !== null;
   return {
     toolsRoom: canMark && Boolean(owner),
-    tools: showTools ? <MarkToolbar tool={tool} hanging className="ml-auto" /> : null,
+    tools: showTools ? <MarkToolbar tool={tool} hanging className="ml-auto pl-1.5" /> : null,
     phoneTool: showTools ? tool : null,
     // The "T" card puts its rule above what it is given: a rule of the legend's own drew a second one.
     legend: marking ? <MarkLegend /> : null,
