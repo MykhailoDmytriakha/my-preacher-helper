@@ -85,6 +85,9 @@ Before you write a rule of your own, find the module that already owns it: `grep
 
 ## Map: the Bible reader and the analysis
 - Библия рядом со страницей, ширина страницы, а не окна — what stands beside a page and how wide the page is → `components/bible/beside/BibleBeside.tsx`, `utils/pageWidth.ts` · put-something-beside-a-page
+- записи браузера пережили обновление, Safari теряет localStorage — every `localStorage` write has a copy in a database, the newer one wins → `utils/localMirror.client.ts` · keep-a-device-choice
+- лист Библии тянется пальцем вниз, касание в рамке — a pulled sheet; a finger in the frame moves only it → `components/bible/useSheetPull.ts`, `beside/frameTouch.ts` · put-something-beside-a-page
+- поиск после обновления страницы — the search on the screen comes back after a reload, for its account only → `components/bible/search/overReload.ts` · put-something-beside-a-page
 
 - поиск, формы слова — word forms of Russian and Ukrainian → `utils/bibleSearch/wordFormLexicon.ts` · search-the-bible
 - поиск, однокоренные — words of one family («ревность» finds «возревновал») → `utils/bibleSearch/wordFamilies.ts` · search-the-bible
