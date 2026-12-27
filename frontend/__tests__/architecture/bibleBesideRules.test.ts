@@ -53,6 +53,10 @@ describe('3 · one place for the state', () => {
     expect(using(/\bsetPageInsets\(/)).toEqual([`${BESIDE}BibleBeside.tsx`, 'utils/pageWidth.ts']);
     expect(using(/(?:=|\() ?['"`]data-page-under['"`]/)).toEqual(['utils/pageWidth.ts']);
   });
+  it('the live search is kept by one module and told by the line and its reader alone', () => {
+    expect(using(/['"`]live['"`]/).filter((name) => name.startsWith('components/bible/search/'))).toEqual(['components/bible/search/liveSearch.ts', 'components/bible/search/overReload.ts']);
+    expect(using(/\bleaveSearch\(/)).toEqual(['components/bible/search/liveSearch.ts', 'components/bible/search/useLineOverReload.ts']);
+  });
   it('the search kept over a reload goes through one module', () => {
     expect(using(/bible:search-now/)).toEqual(['components/bible/search/overReload.ts']);
   });

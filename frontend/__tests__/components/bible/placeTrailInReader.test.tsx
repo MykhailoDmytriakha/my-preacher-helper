@@ -8,6 +8,7 @@ import { BibleBookReader } from '@/components/bible/BibleBookReader';
 import { resetCrossReferencePrefsForTests } from '@/components/bible/crossReferencePrefs';
 import { arriveOnTrail, readPlaceTrail, resetPlaceTrailForTests, stepOnTrail } from '@/components/bible/placeTrailStore';
 import { chooseFound, closeFound, showFound } from '@/components/bible/search/foundInBible';
+import { resetLiveSearchForTests } from '@/components/bible/search/liveSearch';
 import { bibleCrossRefsBase } from '@/utils/bibleCrossRefsCache';
 import { crossReferenceLabel, crossReferencesAt, forgetLoadedCrossRefs, isMainReference, type CrossRefsBook } from '@/utils/crossReferences';
 
@@ -105,6 +106,7 @@ beforeEach(() => {
   resetCrossReferencePrefsForTests();
   resetPlaceTrailForTests();
   closeFound();
+  resetLiveSearchForTests();
   forgetLoadedCrossRefs();
   global.fetch = jest.fn(async (url: string) => answer(publicFile(url.slice(1)))) as unknown as typeof fetch;
   Element.prototype.scrollIntoView = jest.fn();
@@ -500,7 +502,8 @@ it('keeps the open search, its text and selected verse across both reader layout
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   await waitFor(() => expect(opener()).toHaveFocus());
   await user.click(opener());
-  expect(screen.getByRole('combobox')).toHaveValue('');
+  // The owner, 2026-12-27: put away, the search is only folded.
+  expect(screen.getByRole('combobox')).toHaveValue('моавитянка');
 }, 30000);
 
 it('returns focus to the existing results button after reopening its search', async () => {
@@ -572,8 +575,10 @@ describe('the trail as a column on a wide screen', () => {
     await waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument());
     expect(screen.queryByRole('navigation', { name: '«моавитянка»' })).not.toBeInTheDocument();
 
-    await search();
-    await userEvent.click(screen.getByRole('button', { name: 'bible.search.allInBible' }));
+    // The magnifier opens the same search again.
+    await userEvent.click(screen.getByRole('button', { name: 'bible.search.openSearch' }));
+    expect(screen.getByRole('combobox')).toHaveValue('моавитянка');
+    await userEvent.click(await screen.findByRole('button', { name: 'bible.search.allInBible' }, { timeout: 15000 }));
     expect(await screen.findByRole('navigation', { name: '«моавитянка»' })).toBeInTheDocument();
   }, 30000);
 

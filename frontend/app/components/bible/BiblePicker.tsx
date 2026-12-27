@@ -20,13 +20,13 @@ import { booksOf } from './bookOrder';
 import { ChapterChoice, type ChapterChoiceProps, type ChosenVerses } from './ChapterChoice';
 import { GroupBooks } from './GroupBooks';
 import { BibleSearch } from './search/BibleSearch';
+import { liveSearch, searchAsked, type LineNow } from './search/liveSearch';
 import { heldOverReload } from './search/overReload';
 import { useBookTexts, useBookTextsState } from './useBookTexts';
 import { useSheetPull } from './useSheetPull';
 
 import type { FoundByThought, FoundWordsSearch } from './search/foundInBible';
 import type { FoundSearch } from './search/foundInBible';
-import type { LineNow } from './search/useLineOverReload';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BibleSearchPlace as Place } from '@/utils/bibleSearch/place';
 
@@ -166,8 +166,8 @@ export function PickerWindow({ open, onClose, anchorRef, anchorLayoutHeight, ali
         aria-label={label}
         style={placed}
         className={wide
-          ? 'absolute overflow-y-auto rounded-2xl border border-gray-200 bg-white p-4 shadow-2xl sm:p-5 dark:border-gray-700 dark:bg-gray-900'
-          : `absolute inset-x-0 bottom-0 ${tall ? 'h-[85dvh]' : 'max-h-[80dvh]'} overflow-y-auto rounded-t-3xl border-t border-gray-200 bg-white px-4 pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-2.5 shadow-2xl dark:border-gray-700 dark:bg-gray-900`}
+          ? 'absolute overflow-y-auto outline-none rounded-2xl border border-gray-200 bg-white p-4 shadow-2xl sm:p-5 dark:border-gray-700 dark:bg-gray-900'
+          : `absolute inset-x-0 bottom-0 ${tall ? 'h-[85dvh]' : 'max-h-[80dvh]'} overflow-y-auto outline-none rounded-t-3xl border-t border-gray-200 bg-white px-4 pb-[calc(1.75rem+env(safe-area-inset-bottom))] pt-2.5 shadow-2xl dark:border-gray-700 dark:bg-gray-900`}
       >
         {wide ? null : <span ref={barRef} aria-hidden="true" className="mx-auto mb-3 block h-1 w-10 rounded-full bg-gray-300 dark:bg-gray-600" />}
         {children}
@@ -702,6 +702,7 @@ export function BookNavigator({ start, bookId, bible, currentChapter, currentVer
         actionLabel={actionLabel}
         readLabels={readsChapter ? { verse: t('bible.choose.openInChapter'), chapter: t('bible.choose.readChapter') } : undefined}
         keepsLine={readsChapter}
+        livesOn={!choosing}
         startSearch={search.start}
         onOpen={({ bookId: chosen, ...place }, fromSearch, fromLine) => openFromLine(chosen, place, fromSearch, fromLine)}
       >
@@ -934,13 +935,13 @@ type SearchPickerProps = {
 /**
  * The search while reading (the owner, 2026-10-23: «кнопку поиска нужно, когда книгу читаешь, чтобы было
  * видно»): in the book's line — «Поиск» by its magnifier on a computer, the magnifier alone on a phone —
- * and in the phone's bar under the thumb once that line has gone. It opens the one line, empty, with the
- * searches kept under it; «8:28» there opens in this book.
+ * and in the phone's bar under the thumb once that line has gone. It opens the live search as it stands (`search/liveSearch.ts`),
+ * without one the empty line with the searches kept under it; «8:28» there opens in this book.
  */
 export function useSearchPicker({ bookId, bible, locale, wide, look, folded = false, anchorLayoutHeight, onOpen, onOpenFound, request = null, onRequestTaken }: SearchPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [start, setStart] = useState<{ line: string; asWords: boolean } | null>(null);
+  const [start, setStart] = useState<LineNow | null>(null);
   // The shell publishes its phone header separately from the wide reader line.
   // The old trigger can unmount after the new trigger mounts.
   const headerTrigger = useRef<HTMLButtonElement | null>(null);
@@ -948,13 +949,18 @@ export function useSearchPicker({ bookId, bible, locale, wide, look, folded = fa
   const triggerRef = look === 'header' ? headerTrigger : lineTrigger;
   const label = t('bible.search.openSearch');
   // Open as the page was reloaded, it is open again on the same search; the line itself takes it back.
-  useEffect(() => { if (heldOverReload<LineNow>('window')?.bible === bible) setOpen(true); }, [bible]);
+  useEffect(() => {
+    const held = heldOverReload<LineNow>('window');
+    if (held?.bible !== bible) return;
+    setStart(held);
+    setOpen(true);
+  }, [bible]);
   useEffect(() => {
     if (!request) return;
-    setStart(request);
+    setStart(searchAsked({ bible, ...request }));
     setOpen(true);
     onRequestTaken?.();
-  }, [request, onRequestTaken]);
+  }, [bible, request, onRequestTaken]);
 
   const close = () => {
     setOpen(false);
@@ -976,7 +982,14 @@ export function useSearchPicker({ bookId, bible, locale, wide, look, folded = fa
         aria-expanded={open}
         aria-label={label}
         title={label}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => {
+          if (open) {
+            close();
+            return;
+          }
+          setStart(liveSearch(bible));
+          setOpen(true);
+        }}
         className={`inline-flex shrink-0 items-center border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${shape}`}
       >
         <MagnifyingGlassIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -991,12 +1004,13 @@ export function useSearchPicker({ bookId, bible, locale, wide, look, folded = fa
           wide={wide}
           surface="window"
           overReload="window"
+          livesOn
           hereBook={bookId}
           autoFocus
           openWithRecent
           onOpen={({ bookId: chosen, ...place }, fromSearch) => { close(); onOpen(chosen, place, fromSearch); }}
           onOpenFound={onOpenFound ? (search, { bookId: chosen, chapter, verse }) => { close(); onOpenFound(search, chosen, { chapter, verse }); } : undefined}
-          startSearch={start}
+          live={start}
         />
       </PickerWindow>
     ),

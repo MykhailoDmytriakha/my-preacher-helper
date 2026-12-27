@@ -9,8 +9,8 @@ import type { BibleId } from '@/utils/bibles';
  * THE SEARCH OF THIS VISIT: the line a verse was last opened from (and whether its first word was searched
  * as a word), which verses were opened from it, and the last of them. The opened verses are marked
  * «Открывали», and that search, chosen again from the history, opens with the arrows on the last of them.
- * The line itself always opens empty: the window of the books is for the books, and a search brought back
- * there unasked came back even after it was cleared (the owner, 2026-10-23). It lives in the page's memory,
+ * The line of the Bible's page always opens empty: that page is for the books, and a search brought back there unasked came back
+ * even after it was cleared (the owner, 2026-10-23); the reader's window opens on the live search (`liveSearch.ts`). It lives in the page's memory,
  * and over a reload of it (`overReload.ts`), only for half an hour.
  */
 const RESUME_MS = 30 * 60 * 1000;

@@ -188,6 +188,16 @@ export function takeListAsked(): boolean {
   return asked;
 }
 
+/** The search shown beside the text, for whoever is not drawn by it. */
+export const foundNow = (): FoundSearch | null => shown;
+
+/** The verse the search window stands on when it opens again, and how many verses it must show for it. */
+let stand: { of: FoundSearch; key: string; limit: number } | null = null;
+export function standOn(key: string, limit: number): void {
+  stand = shown && { of: shown, key, limit };
+}
+export const foundStand = (): { key: string; limit: number } | null => (stand && stand.of === shown ? stand : null);
+
 /** The found verses closed: the trail is back beside the text. */
 export function closeFound(): void {
   if (!shown) return;

@@ -142,7 +142,7 @@ describe('the line', () => {
     const root = mockReact.useRef<HTMLDivElement>(null);
     const [line, setLine] = mockReact.useState('');
     const shown = typed ?? line;
-    use('window', root, { bible, line: shown, asWords: false, limit: 40, chosen: null, circle: null, unread: 0 }, settled, rows, forgotten, (was) => setLine(was.line), () => setLine(''));
+    use('window', root, { bible, line: shown, asWords: false, limit: 40, chosen: null, circle: null, unread: 0 }, settled, rows, forgotten, null, (was) => setLine(was.line), () => setLine(''));
     return <div data-testid="pane" style={{ overflowY: 'auto' }}><div ref={root}>{shown}</div></div>;
   };
 
@@ -171,6 +171,31 @@ describe('the line', () => {
     expect(render(<Line use={load()} />).container).not.toHaveTextContent('хлеб');
     window.sessionStorage.setItem('bible:search-now:page:window', JSON.stringify({ owner: 'one', value: { bible: 'rst', line: 'хлеб', asWords: false, limit: 40, chosen: null, top: 0 } }));
     expect(render(<Line use={load()} bible="rst" />).container).toHaveTextContent('хлеб');
+  });
+
+  it('of the account before is not left as the next one’s', () => {
+    let over!: typeof import('@/components/bible/search/overReload');
+    let live!: typeof import('@/components/bible/search/liveSearch');
+    const use = reloaded(() => {
+      over = require('@/components/bible/search/overReload') as typeof over;
+      const hook = ownModule<typeof import('@/components/bible/search/useLineOverReload')>('@/components/bible/search/useLineOverReload').useLineOverReload;
+      live = jest.requireActual('@/components/bible/search/liveSearch');
+      return hook;
+    });
+    const Living = ({ line }: { line: string }) => {
+      const root = mockReact.useRef<HTMLDivElement>(null);
+      use('window', root, { bible: 'kjv', line, asWords: false, limit: 40, chosen: null, circle: null, unread: 0 }, true, 5, false, { found: true, start: null }, () => undefined, () => undefined);
+      return <div ref={root} />;
+    };
+    const first = render(<Living line="bread" />);
+    first.unmount();
+    expect(live.liveSearch('kjv')).toMatchObject({ line: 'bread' });
+    const second = render(<Living line="bread" />);
+    account = 'other';
+    act(() => over.forgetSearches());
+    second.unmount();
+    expect(live.liveSearch('kjv')).toBeNull();
+    expect(kept('live')).toBeNull();
   });
 
   it('taken out of the history, is not kept', () => {

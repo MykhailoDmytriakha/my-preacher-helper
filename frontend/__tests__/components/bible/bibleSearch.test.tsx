@@ -14,6 +14,7 @@ import { BookNavigator, SearchPicker } from '@/components/bible/BiblePicker';
 import { BibleSearch } from '@/components/bible/search/BibleSearch';
 import { closeFound, showFound, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { rememberOpened, resetLastSearchForTests } from '@/components/bible/search/lastSearch';
+import { endSearch, resetLiveSearchForTests } from '@/components/bible/search/liveSearch';
 import { isByMeaning, lineOf, resetThoughtsForTests } from '@/components/bible/search/thoughts';
 import { rememberSearch, resetSearchHistoryForTests } from '@/components/bible/searchHistoryStore';
 import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
@@ -72,6 +73,7 @@ beforeEach(() => {
   resetSearchIndexesForTests();
   resetSearchHistoryForTests();
   resetLastSearchForTests();
+  resetLiveSearchForTests();
   resetThoughtsForTests();
   mockKept.documents = [];
   mockAuth.now = { user: { uid: 'owner' } };
@@ -1317,4 +1319,177 @@ it('folds the book line\'s search to its magnifier while a tool\'s colours are o
   expect(screen.getByRole('button', { name: 'bible.search.openSearch' })).not.toHaveTextContent('bible.search.searchButton');
   await userEvent.click(screen.getByRole('button', { name: 'bible.search.openSearch' }));
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
+});
+
+/*
+ * The owner, 2026-12-27: «если я его где-то закрыл, он сворачивается, он должен остаться, пока я его в поиске не закрою явно… я хоть по
+ * Библии хожу, но состояние поиска сохраняется».
+ */
+describe('the search lives until it is closed', () => {
+  const LINE = '"хлеб жизни"';
+  type ReaderProps = { bookId?: string; bible?: 'rst' | 'kjv'; onOpen?: jest.Mock };
+  const reader = ({ bookId = 'Ruth', bible = 'rst', onOpen = jest.fn() }: ReaderProps = {}) => (
+    <SearchPicker key={bookId} bookId={bookId} bible={bible} locale="ru" wide look="line" onOpen={onOpen} onOpenFound={jest.fn()} />
+  );
+  const magnifier = () => userEvent.click(screen.getByRole('button', { name: 'bible.search.openSearch' }));
+  const field = () => screen.getByRole('combobox');
+  const search = async (line = LINE) => {
+    await magnifier();
+    await userEvent.clear(field());
+    await userEvent.type(field(), line);
+    await waitFor(() => expect(screen.getAllByRole('option').length).toBeGreaterThan(1), { timeout: 15000 });
+  };
+  const gone = () => waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument());
+  const openVerse = async (at: number) => {
+    const row = screen.getAllByRole('option')[at];
+    await userEvent.click(row);
+    await userEvent.click(within(row).getByRole('button', { name: /bible\.search\.openInBible/, hidden: true }));
+    await gone();
+  };
+
+  it('a verse opened from it, and the magnifier again: the same line and results, on that verse', async () => {
+    render(reader());
+    await search();
+    const chosen = screen.getAllByRole('option')[1].id.split('option-')[1];
+    await openVerse(1);
+    await magnifier();
+    expect(field()).toHaveValue(LINE);
+    await waitFor(() => expect(field().getAttribute('aria-activedescendant')).toContain(chosen));
+  });
+
+  it.each([
+    ['✕ of the window', () => userEvent.click(screen.getByRole('button', { name: 'bible.closePicker' }))],
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+    ['the magnifier', () => userEvent.click(screen.getByRole('button', { name: 'bible.search.openSearch', hidden: true }))],
+  ])('is folded, not closed, by %s', async (_, putAway) => {
+    render(reader());
+    await search();
+    await putAway();
+    await gone();
+    await magnifier();
+    expect(field()).toHaveValue(LINE);
+  });
+
+  it('goes with him into another book', async () => {
+    const { rerender } = render(reader());
+    await search();
+    await openVerse(1);
+    rerender(reader({ bookId: 'John' }));
+    await magnifier();
+    expect(field()).toHaveValue(LINE);
+  });
+
+  it('ends with its words erased: the magnifier opens the empty line with the searches kept', async () => {
+    render(reader());
+    await search();
+    await openVerse(1);
+    await magnifier();
+    await userEvent.click(screen.getByRole('button', { name: 'bible.search.clear' }));
+    await userEvent.keyboard('{Escape}');
+    await gone();
+    await magnifier();
+    expect(field()).toHaveValue('');
+    expect(screen.getByRole('region', { name: 'bible.search.history' })).toBeInTheDocument();
+  });
+
+  it('ends by the ✕ of its found verses', async () => {
+    render(reader());
+    await search();
+    await openVerse(1);
+    act(() => endSearch('rst'));
+    await magnifier();
+    expect(field()).toHaveValue('');
+  });
+
+  it('stays through a place typed, and gives way to another search', async () => {
+    render(reader());
+    await search();
+    await openVerse(1);
+    await magnifier();
+    fireEvent.change(field(), { target: { value: 'Ин 3:16' } });
+    await userEvent.keyboard('{Enter}');
+    await gone();
+    await magnifier();
+    expect(field()).toHaveValue(LINE);
+    fireEvent.change(field(), { target: { value: '"свет миру"' } });
+    await waitFor(() => expect(screen.getAllByRole('option').length).toBeGreaterThan(0));
+    await screen.findByText(/bible\.search\.verses/);
+    await userEvent.click(screen.getByRole('button', { name: 'bible.closePicker' }));
+    await gone();
+    await magnifier();
+    expect(field()).toHaveValue('"свет миру"');
+  });
+
+  it('a verse read in its chapter over it changes nothing: one Escape puts the chapter away, the next folds the search', async () => {
+    render(reader());
+    await search();
+    const row = screen.getAllByRole('option')[1];
+    const chosen = row.id.split('option-')[1];
+    await userEvent.click(row);
+    await userEvent.click(within(row).getByRole('button', { name: /bible\.search\.inContext/, hidden: true }));
+    await waitFor(() => expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(2));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(1));
+    expect(field()).toHaveValue(LINE);
+    await userEvent.keyboard('{Escape}');
+    await gone();
+    await magnifier();
+    expect(field()).toHaveValue(LINE);
+    await waitFor(() => expect(field().getAttribute('aria-activedescendant')).toContain(chosen));
+  });
+
+  it('is of its own Bible, and there again when he is back in it', async () => {
+    const { rerender } = render(reader());
+    await search();
+    await openVerse(1);
+    rerender(reader({ bible: 'kjv' }));
+    await magnifier();
+    expect(field()).toHaveValue('');
+    fireEvent.change(field(), { target: { value: '"bread of life"' } });
+    await screen.findByText(/bible\.search\.verses/, undefined, { timeout: 15000 });
+    await userEvent.keyboard('{Escape}');
+    await gone();
+    await magnifier();
+    expect(field()).toHaveValue('"bread of life"');
+    await userEvent.keyboard('{Escape}');
+    await gone();
+    rerender(reader());
+    await magnifier();
+    expect(field()).toHaveValue(LINE);
+  });
+
+  it('a search of the found verses beside the text opens by the magnifier too, on the verse chosen there', async () => {
+    render(reader());
+    act(() => showFound({ bible: 'rst', line: LINE, asWords: false }, 'John 6:48'));
+    await magnifier();
+    expect(field()).toHaveValue(LINE);
+  });
+
+  it('a window that chooses a place for something neither shows it nor changes it', async () => {
+    const { unmount } = render(reader());
+    await search();
+    await openVerse(1);
+    unmount();
+    const choosing = render(<BookNavigator start="books" choosing="verse" bookId="Ruth" bible="rst" currentChapter={1} currentVerse={1} text={null} locale="ru" wide anchorRef={{ current: null }} onClose={jest.fn()} onOpen={jest.fn()} />);
+    expect(field()).toHaveValue('');
+    fireEvent.change(field(), { target: { value: '"свет миру"' } });
+    await screen.findByText(/bible\.search\.verses/);
+    choosing.unmount();
+    render(reader());
+    await magnifier();
+    expect(field()).toHaveValue(LINE);
+  });
+
+  it('opens on its results without the keyboard of a touch screen, until the line itself is pressed', async () => {
+    const media = jest.mocked(window.matchMedia).getMockImplementation()!;
+    jest.mocked(window.matchMedia).mockImplementation((query) => ({ ...media(query), matches: query === '(pointer: coarse)' }));
+    render(reader());
+    await search();
+    await openVerse(1);
+    await magnifier();
+    expect(field()).toHaveValue(LINE);
+    expect(field()).not.toHaveFocus();
+    await userEvent.click(field());
+    expect(field()).toHaveFocus();
+  });
 });

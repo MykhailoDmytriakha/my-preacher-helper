@@ -83,6 +83,7 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible, view = 
         wide={wide}
         surface="page"
         overReload="line"
+        livesOn
         autoFocus={wide}
         onOpen={({ bookId, ...place }, fromSearch) => {
           // A verse of a search opens alone from here: a search kept beside the text in the reader is put away.

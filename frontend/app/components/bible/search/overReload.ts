@@ -7,7 +7,7 @@ import { BESIDE_FRAME } from '../beside/frame';
  * a reload is the same visit going on. A copy is its owner's — signed out meanwhile, or another account come, nothing of it is shown.
  * The Bible beside a page and the Bible's own page in the same tab are two Bibles, each with its own search.
  */
-type Part = 'line' | 'window' | 'found' | 'place' | 'last';
+type Part = 'line' | 'window' | 'live' | 'found' | 'place' | 'last';
 
 /** A copy not taken soon after the load belongs to a screen that did not come back: later it would open unasked. */
 const TAKEN_WITHIN_MS = 30_000;

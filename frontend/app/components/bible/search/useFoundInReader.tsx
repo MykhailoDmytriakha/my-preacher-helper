@@ -12,11 +12,12 @@ import { useFollowAfterClose } from '../useFollowAfterClose';
 import { useVerseWordSenses } from '../wordPick/useVerseWordSenses';
 
 import { FoundBar } from './FoundBar';
-import { askForList, chooseFound, closeFound, foundAt, foundKey, foundListKey, foundListPlace, foundSteps, type FoundVerse, type FoundByThought, type FoundWordsSearch, heldOrder, listSteps, setFoundSheet, sheetPlaceOf, showFound, shownFor, takeListAsked, takeSheetBack, useChosenFound, useFoundSearch } from './foundInBible';
+import { askForList, chooseFound, foundAt, foundKey, foundListKey, foundListPlace, foundSteps, type FoundVerse, type FoundByThought, type FoundWordsSearch, heldOrder, listSteps, setFoundSheet, standOn, sheetPlaceOf, showFound, shownFor, takeListAsked, takeSheetBack, useChosenFound, useFoundSearch } from './foundInBible';
 import { foundOrder } from './foundOrder';
 import { FoundPanel, type FoundOfWords } from './FoundPanel';
 import { FoundWordChips, FoundWordsLead } from './FoundWords';
 import { rememberOpened } from './lastSearch';
+import { endSearch } from './liveSearch';
 import { SHOWN_VERSES } from './searchModel';
 import { useWordsThought } from './thoughts';
 import { useFoundVerses } from './useFoundVerses';
@@ -128,12 +129,13 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   }, [openPlace]);
   const takeSearchRequest = useCallback(() => setSearchRequest(null), []);
   // The search window opens with its arrows on the verse chosen, else on the one stood at, as a search of the history does (`lastSearch.ts`).
+  const back = chosen ?? at?.key;
+  useEffect(() => { if (shown && back && verses) standOn(back, shownFor(verses.windowOrder, back, SHOWN_VERSES)); }, [back, shown, verses]);
   const backToSearch = useCallback(() => {
     if (!shown) return;
-    const back = chosen ?? at?.key;
     if (back && verses) rememberOpened(bible, shown.line, shown.asWords, back, shownFor(verses.windowOrder, back, SHOWN_VERSES));
     setSearchRequest({ line: shown.line, asWords: shown.asWords });
-  }, [at, bible, chosen, shown, verses]);
+  }, [back, bible, shown, verses]);
 
   // The narrow screen's list: a sheet over the text, opened by the bar's middle. Each opening is its own, so the list
   // brings the verse stood at into its middle (`arrived`). A verse pressed, «К поиску» or ✕ close the sheet first and act a
@@ -150,7 +152,8 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   }, [listOpened]);
   const goFromList = useFollowAfterClose(Boolean(listOpened), closeList, onGo);
   const backFromList = useFollowAfterClose(Boolean(listOpened), closeList, backToSearch);
-  const closeFromList = useFollowAfterClose(Boolean(listOpened), closeList, closeFound);
+  const endHere = useCallback(() => endSearch(bible), [bible]);
+  const closeFromList = useFollowAfterClose(Boolean(listOpened), closeList, endHere);
   const listTitleId = useId();
   useEffect(() => { if (column || !shown) closeList(); }, [closeList, column, shown]);
   // Words opened from the history: the list opens as at their first search, in the reader of their book.
@@ -216,7 +219,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
       keepAs={awaited ? undefined : placeKey}
       onGo={onGo}
       onBack={backToSearch}
-      onClose={closeFound}
+      onClose={endHere}
     />
   ) : null;
 
@@ -233,7 +236,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
       onPrev={() => step('prev')}
       onNext={() => step('next')}
       onList={() => setListOpened({})}
-      onClose={closeFound}
+      onClose={endHere}
     />
   ) : null;
 

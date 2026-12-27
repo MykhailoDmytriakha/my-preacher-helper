@@ -18,6 +18,7 @@ import { onlyItself, searchVerseWords } from '@/utils/bibleSearch/verseWords';
 import { lineKey, wordsOfText } from '@/utils/bibleSearch/words';
 import { isBrowserOffline } from '@/utils/connectivity';
 import { withModifier } from '@/utils/keyboardModifier';
+import { pageMatches } from '@/utils/pageWidth';
 import { verseCopyText } from '@/utils/verseCopy';
 import { withinDeadline } from '@/utils/withinDeadline';
 import { useTranslation } from '@locales/useTranslation';
@@ -43,6 +44,7 @@ import { useSearchKeeping } from './useSearchKeeping';
 import { useSimilar } from './useSimilar';
 import { useWordsRead } from './useWordsRead';
 
+import type { LineNow } from './liveSearch';
 import type { AppLocale } from '@/utils/appLocale';
 import type { LineReading, SearchQuery } from '@/utils/bibleSearch/query';
 
@@ -84,6 +86,10 @@ export type BibleSearchProps = {
   startSearch?: { line: string; asWords: boolean } | null;
   /** Whose line it is, to be there again after a reload (`overReload.ts`); absent — it is not kept. */
   overReload?: 'line' | 'window';
+  /** A search made here is the live one from then on; a window that chooses a place for something is not reading. */
+  livesOn?: boolean;
+  /** The live search the reader's window opens on (`liveSearch.ts`). */
+  live?: LineNow | null;
   /** What stands under an empty line: the books, the trail, the chapters. */
   children?: ReactNode;
   /** The word on a found place's button where pressing it does not open it (a comment moved: «Сюда»). */
@@ -140,7 +146,7 @@ function AllInBibleButton({ allInBible }: { allInBible: { label: string; count: 
   );
 }
 
-export function BibleSearch({ bible, locale, wide, surface, hereBook = null, autoFocus = false, openWithRecent = false, onOpen, onOpenFound, startSearch = null, children, actionLabel, readLabels, keepsLine = false, overReload }: BibleSearchProps) {
+export function BibleSearch({ bible, locale, wide, surface, hereBook = null, autoFocus = false, openWithRecent = false, onOpen, onOpenFound, startSearch = null, children, actionLabel, readLabels, keepsLine = false, overReload, livesOn = false, live = null }: BibleSearchProps) {
   const { t, i18n } = useTranslation();
   // The search by the thought asks a model and is kept in the account: a guest searches by the words alone.
   const guest = useGuestVisit();
@@ -150,9 +156,9 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const optionId = useCallback((key: string) => `${baseId}-option-${key.replace(/[^a-zA-Z0-9-]/g, '-')}`, [baseId]);
   // Words taken from a verse are shown beside the text: a window that cannot open it there does not offer them.
   const history = useSearchHistory().filter((entry) => entry.bible === bible && (!entry.words || onOpenFound)).slice(0, 10);
-  const [line, setLine] = useState('');
-  const [panel, setPanel] = useState<Panel>(() => (openWithRecent ? (history.length ? 'history' : 'help') : 'none'));
-  const [asWords, setAsWords] = useState(false);
+  const [line, setLine] = useState(live?.line ?? '');
+  const [panel, setPanel] = useState<Panel>(() => (openWithRecent && !live ? (history.length ? 'history' : 'help') : 'none'));
+  const [asWords, setAsWords] = useState(live?.asWords ?? false);
   // The line searched by its thought (`thoughts.ts`): the very line it was asked of; another one is searched by its words again.
   const [meaningOf, setMeaningOf] = useState<string | null>(null);
   /** The circle he chose to see whole; none for another line. */
@@ -334,7 +340,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     input.setSelectionRange(input.value.length, input.value.length);
   });
 
-  const write = (next: string, wordsOn = false) => {
+  const write = (next: string, wordsOn = false, focuses = true) => {
     setLine(next);
     setMeaningOf(null);
     setAsWords(wordsOn);
@@ -342,15 +348,15 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     setAllBooks(false);
     setFixChapters(false);
     setPanel('none');
-    focusLine();
+    if (focuses) focusLine();
   };
 
   /**
    * A search of the history, again: back on the verse last opened from it in this visit, when it was one —
    * with as many verses shown as then, so a verse found after «Показать ещё» is there to stand on.
    */
-  const writeKept = (kept: string, wordsOn: boolean) => {
-    write(kept, wordsOn);
+  const writeKept = (kept: string, wordsOn: boolean, focuses = true) => {
+    write(kept, wordsOn, focuses);
     // Left by its thought, it comes back so: the answer is on the device.
     const of = lineOf(bible, kept, wordsOn);
     if (isByMeaning(of)) setMeaningOf(of);
@@ -629,15 +635,20 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // over the page from inside the line's part of it (a book of the list below): portalled, its keys still
   // bubble here through React, and this took Escape from that window (Codex review, 2026-10-23).
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // Opened on its results: on a touch screen the keyboard would cover them until the line itself is pressed.
+  const showsResultsFirst = overReload !== undefined && pageMatches('(pointer: coarse)');
+  const takesFocus = autoFocus && !(live && showsResultsFirst);
   const unread = unreadOn?.line === lineOf(bible, line, asWords) ? unreadOn.limit : 0;
+  // «Показать ещё» pressed is no verse: the first of those it brought is stood on.
+  const standing = chosenKey === null || /\d:\d+$/.test(chosenKey) ? chosenKey : selectedKey;
   // Part of the Bible is not on the device: the place in a longer list waits for the rest.
   const isWhole = !index.loading && index.indexed >= index.total && !thought?.judging;
-  useLineOverReload(overReload ?? null, rootRef, { bible, line, asWords, limit: limitFor(line), chosen: chosenKey, circle, unread }, isWhole, panel === 'none' ? model.rows.length : 0, isForgotten, (was) => {
-    writeKept(was.line, was.asWords);
+  useLineOverReload(overReload ?? null, rootRef, { bible, line, asWords, limit: limitFor(line), chosen: standing, circle, unread }, isWhole, panel === 'none' ? model.rows.length : 0, isForgotten, livesOn ? { found: deferred === line && model.rows.some((row) => row.type === 'verse'), start: live } : null, (was) => {
+    writeKept(was.line, was.asWords, !showsResultsFirst);
     setMore({ line: lineKey(was.line), asWords: was.asWords, limit: was.limit });
     setCircle(was.circle ?? null);
     if (was.unread) setUnreadOn({ line: lineOf(bible, was.line, was.asWords), limit: was.unread });
-    awaitedInSight.current = null;
+    awaitedInSight.current = was.top === null ? was.chosen : null;
     setChosenKey(was.chosen);
     setSelectedKey(was.chosen);
   }, () => clear());
@@ -650,7 +661,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       event.stopPropagation();
       setPanel('none');
       focusLine();
-    } else if (line) {
+    } else if (line && overReload !== 'window') {
+      // The reader's window is folded with its search in it; the ✕ of the line erases it.
       event.stopPropagation();
       clear();
     }
@@ -675,11 +687,11 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // then, once, unless the person is already somewhere else on the page.
   const focusedOnce = useRef(false);
   useEffect(() => {
-    if (!autoFocus || focusedOnce.current) return;
+    if (!takesFocus || focusedOnce.current) return;
     focusedOnce.current = true;
     const elsewhere = document.activeElement && document.activeElement !== document.body;
     if (!elsewhere) inputRef.current?.focus();
-  }, [autoFocus]);
+  }, [takesFocus]);
 
   const typed = line.trim() !== '';
   // A phone: «?» and the clock sit in the line while it is empty; while typing, «Как искать» is in the
@@ -716,7 +728,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const showKeys = !touch && pickable.length > 1;
   const keysCopy = activeRow?.type === 'verse' ? withModifier('C') : null;
   const keysContext = showsContext && activeRow?.type === 'verse';
-  const keysHint = useMemo(() => (showKeys ? { esc: t('bible.search.keysClear'), copy: keysCopy, context: keysContext } : null), [showKeys, keysCopy, keysContext, t]);
+  const keysHint = useMemo(() => (showKeys ? { esc: t(overReload === 'window' ? 'bible.search.keysClose' : 'bible.search.keysClear'), copy: keysCopy, context: keysContext } : null), [showKeys, keysCopy, keysContext, overReload, t]);
   const card = surface === 'page'
     ? 'mt-2 w-full overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-900'
     : 'mt-2';
@@ -764,7 +776,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}
             onBlur={() => blurAfterPress(inputRef.current, setFocused)}
-            autoFocus={autoFocus}
+            autoFocus={takesFocus}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
