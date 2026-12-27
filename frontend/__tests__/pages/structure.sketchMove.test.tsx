@@ -501,6 +501,8 @@ describe('sketches carried by hand', () => {
     expect(moving).not.toHaveAttribute('hidden');
     moveTo(175);
     expect(moving).toHaveAttribute('hidden');
+    // The copy in the hand has a ground of its own: bare text would lie over the words below it.
+    expect(document.querySelector('[data-mover-copy]')).toHaveClass('before:bg-white', 'dark:before:bg-gray-700');
     // The gap keeps the row's own top margin, so the neighbours do not move when the row is lifted.
     expect(gapIn(home())).toHaveClass('mt-1');
     expect(gapIn(home())?.nextElementSibling).toBe(card('source-next'));

@@ -45,13 +45,19 @@ interface OutlineNote {
   captureSave?: () => SaveSermonNoteText;
 }
 
+/**
+ * In the hand a sketch has its own ground: as bare text it lay over the words it passed and neither could be read. One
+ * layer behind the words, 8 px wider than they are (they start 4 px down, by the note's own top margin).
+ */
+const CARRIED_SKETCH_CLASS = "before:absolute before:-inset-x-2 before:-top-1 before:-bottom-3 before:-z-10 before:rounded-lg before:border before:border-gray-300 before:bg-white before:shadow-lg before:content-[''] dark:before:border-gray-500 dark:before:bg-gray-700";
+
 function SketchRow({ id, onBoard, ...noteProps }: React.ComponentProps<typeof PointNote> & { id: string; onBoard: boolean }) {
   const [editing, setEditing] = useState(false);
   const { props } = useMoverItem(sketchItemId(id), SKETCH_KIND, { disabled: editing || noteProps.isReadOnly, cardKinds: SKETCH_KIND });
   // The wrapper stays a plain block, so the page at rest stands exactly as without the mover: the note's top margin
   // passes through it as before. The gap carries the same margin (`gapBefore`), and lifting a row moves nothing.
   return (
-    <div data-testid={`node-sketch-${id}`} {...(onBoard && props)}
+    <div data-testid={`node-sketch-${id}`} {...(onBoard && props)} data-mover-copy-class={onBoard ? CARRIED_SKETCH_CLASS : undefined}
       data-gesture-ignore={onBoard && props.onPointerDown ? true : undefined}>
       <PointNote {...noteProps} onEditingChange={onBoard ? setEditing : undefined} />
     </div>
