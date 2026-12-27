@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { deviceChoice } from '@/utils/deviceChoice';
+import { spareChoice } from '@/utils/spareChoice';
 
 import { allowed, type BesideSide, type StickerEdge, type StickerPlace } from './geometry';
 
@@ -29,7 +29,7 @@ export function parseBesideChoice(raw: string | null): BesideChoice {
   }
 }
 
-export const besideChoice = deviceChoice<BesideChoice>({ key: 'bible:beside', parse: parseBesideChoice, fallback: BESIDE_DEFAULTS });
+export const besideChoice = spareChoice<BesideChoice>({ key: 'bible:beside', parse: parseBesideChoice, fallback: BESIDE_DEFAULTS });
 
 const OPEN_KEY = 'bible:beside-open';
 let open: boolean | null = null;

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 
 import { besideChoice, resetBesideForTests } from '@/components/bible/beside/besideStore';
@@ -58,6 +58,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   window.localStorage.clear();
   window.sessionStorage.clear();
+  document.cookie = 'bible-beside=; path=/; max-age=0';
   resetBesideForTests();
   mockPush.mockReset();
   mounts.mockReset();
@@ -344,6 +345,18 @@ describe('the divider', () => {
     fireEvent.pointerLeave(swap);
     act(() => { jest.advanceTimersByTime(900); });
     expect(awake()).toBe(false);
+  });
+
+  it('stands on the side it was put to after a reload that lost the device’s storage', () => {
+    opened();
+    fireEvent.click(screen.getByRole('button', { name: 'bible.beside.swap' }));
+    expect(kept().side).toBe('left');
+    window.localStorage.clear();
+    resetBesideForTests();
+    cleanup();
+    render(screenOf());
+    expect(area()).toHaveAttribute('data-bible-beside', 'open');
+    expect(document.documentElement.style.getPropertyValue('--page-left')).toBe('508px');
   });
 
   it('swaps the sides with the width kept, and the sticker then stands where the Bible was', () => {
