@@ -7,6 +7,9 @@
  * reads or moves it: the reader, its room under the book, the place it keeps, the minimap.
  */
 import { pinnedPageScrollTop, scrollPinnedPageBy } from '@/hooks/useScrollLock';
+import { pageWidth } from '@/utils/pageWidth';
+
+import { insideBeside } from './beside/frame';
 
 export type ReadingSurface = {
   /** Where its scroll events come from. */
@@ -32,6 +35,16 @@ export type ReadingSurface = {
    */
   stopGlide: () => void;
 };
+
+/**
+ * Both axes: with either left `auto`, Safari keeps the pane a scroller of its own, and its glide. For two frames: the browser
+ * must draw it once without one.
+ */
+function holdStill(scroller: HTMLElement): void {
+  if (scroller.style.overflow === 'hidden') return;
+  scroller.style.overflow = 'hidden';
+  window.requestAnimationFrame(() => window.requestAnimationFrame(() => { scroller.style.overflow = ''; }));
+}
 
 /**
  * The pane when the text has one, else the page. `pageMoved` hears of each move the reader makes of the
@@ -60,7 +73,10 @@ export function readingSurface(pane: HTMLElement | null, pageMoved?: () => void)
         document.documentElement.style.overflowAnchor = on ? '' : 'none';
       },
       // The page is only put back: Chrome ends its fling at that, and an iPad or iPhone ends a page's glide at the press itself.
-      stopGlide: () => undefined,
+      // The Bible beside a page glides on under a press outside its frame.
+      stopGlide: () => {
+        if (insideBeside() && pageWidth() === document.documentElement.clientWidth) holdStill(document.documentElement);
+      },
     };
   }
   return {
@@ -78,11 +94,8 @@ export function readingSurface(pane: HTMLElement | null, pageMoved?: () => void)
     },
     stopGlide: () => {
       // A scrollbar that takes room would leave for that moment and wrap the text anew: there the page is only put back.
-      if (pane.offsetWidth !== pane.clientWidth || pane.style.overflow === 'hidden') return;
-      // Both axes: with either left `auto`, Safari keeps the pane a scroller of its own, and its glide. For two frames: the
-      // browser must draw the pane once without one.
-      pane.style.overflow = 'hidden';
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => { pane.style.overflow = ''; }));
+      if (pane.offsetWidth !== pane.clientWidth) return;
+      holdStill(pane);
     },
   };
 }

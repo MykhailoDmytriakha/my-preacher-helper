@@ -84,6 +84,22 @@ describe('the pane\'s own glide ended', () => {
     expect(pane.style.overflow).toBe('');
   });
 
+  // The window of an ordinary page ends its glide at the press; the Bible's, in its frame, is not the one pressed.
+  it('holds the window itself only where the Bible stands beside a page', () => {
+    const root = document.documentElement;
+    Object.defineProperty(root, 'clientWidth', { configurable: true, value: window.innerWidth });
+    readingSurface(null).stopGlide();
+    expect(root.style.overflow).toBe('');
+    root.setAttribute('data-inside-beside', '');
+    readingSurface(null).stopGlide();
+    expect(root.style.overflow).toBe('hidden');
+    nextFrame();
+    nextFrame();
+    expect(root.style.overflow).toBe('');
+    root.removeAttribute('data-inside-beside');
+    Reflect.deleteProperty(root, 'clientWidth');
+  });
+
   it('leaves a pane whose scrollbar takes room: without it the lines would wrap anew', () => {
     const pane = paneOf(680, 665);
     readingSurface(pane).stopGlide();

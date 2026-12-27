@@ -17,7 +17,7 @@ import { besideChoice, setBesideOpen, useBesideOpen } from './besideStore';
 import styles from './BibleBeside.module.css';
 import { BibleSticker } from './BibleSticker';
 import { keepFieldInSight } from './fieldInSight';
-import { besideAddress, BESIDE_FRAME, heardFromFrame } from './frame';
+import { besideAddress, BESIDE_FRAME, heardFromFrame, tellDividerHeld } from './frame';
 import { allowed, bibleWidth, DIVIDER, LAYOUTS, LEAST, LEAST_WINDOW, otherSide, sameLayout, steppedRatio, willClose } from './geometry';
 import { onlyOurs } from './onlyOurs';
 import { SheetWaiting } from './SheetWaiting';
@@ -280,7 +280,10 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
             aria-label={t('bible.beside.divider', { bible: percent, page: 100 - percent })}
             aria-haspopup="true"
             aria-expanded={menu !== null}
-            onPointerDown={(event) => begin(event, 'divider')}
+            onPointerDown={(event) => {
+              tellDividerHeld(frameRef.current?.contentWindow);
+              begin(event, 'divider');
+            }}
             onPointerEnter={() => stir(NAP.resting)}
             onPointerMove={() => stir(NAP.resting)}
             onPointerLeave={() => rest(NAP.left)}

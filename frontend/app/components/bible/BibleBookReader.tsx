@@ -29,7 +29,7 @@ import { useTranslation } from '@locales/useTranslation';
 import { type AnalysisOpening } from './analysis/AnalysisEditor';
 import { ReaderAnalysis } from './analysis/ReaderAnalysis';
 import { BesideCloseButton } from './beside/BesideCloseButton';
-import { insideBeside, openScreen } from './beside/frame';
+import { insideBeside, onDividerHeld, openScreen } from './beside/frame';
 import { BibleMinimap, MAP_WIDTH, visibleVerseRange } from './BibleMinimap';
 import { BookPicker, ChapterPicker, ReadingPill, TranslationPicker, useSearchPicker } from './BiblePicker';
 import { BibleSettingsLink } from './BibleSettingsLink';
@@ -939,6 +939,22 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       note();
     };
     surface.target.addEventListener('scroll', onScroll, { passive: true });
+    // The divider taken while the text still glides from a finger's throw: the text stops where it is seen, and that verse is
+    // the place. It had glided on ahead of the place, and the first new width took it back two verses or more
+    // (BUG-20261227-divider-takes-gliding-text-back).
+    let settling: number | null = null;
+    const leaveDivider = onDividerHeld(() => {
+      // What the page knows now, in case the new width comes before the frame.
+      note();
+      if (settling !== null || performance.now() - thrownRef.current >= SCROLL_ECHO_MS) return;
+      // With the frame: Safari glides apart from the page and tells it how far with each one. Stopped at once, the text stepped
+      // back to where the page last knew it.
+      settling = window.requestAnimationFrame(() => {
+        settling = null;
+        surface.stopGlide();
+        note();
+      });
+    });
     // The person's own input: from it on, a move of the page is theirs (`echoedPosition`).
     const touched = (event: Event) => {
       // A finger drawn over the text throws it; a wheel or a key after it ends the throw. A finger put down does not: where the
@@ -952,6 +968,8 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     return () => {
       for (const input of inputs) surface.target.removeEventListener(input, touched, { capture: true });
       surface.target.removeEventListener('scroll', onScroll);
+      leaveDivider();
+      if (settling !== null) window.cancelAnimationFrame(settling);
       surface.anchoring(true);
       if (timer !== null) store();
       flushPlaceRef.current = () => undefined;

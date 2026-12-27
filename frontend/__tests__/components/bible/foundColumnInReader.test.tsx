@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useState } from 'react';
 
+import { tellDividerHeld } from '@/components/bible/beside/frame';
 import { BibleBookReader } from '@/components/bible/BibleBookReader';
 import { arriveOnTrail, resetPlaceTrailForTests } from '@/components/bible/placeTrailStore';
 import { closeFound, showFound } from '@/components/bible/search/foundInBible';
@@ -265,6 +266,21 @@ describe('the found verses beside the text, as a person presses them', () => {
     fireEvent.click(row(third));
     for (const step of [52, 48, 40]) glide(step);
     expect(standsAt()).toBe(INSET);
+  }, 30000);
+
+  // The iPad's Safari glides on ahead of what the page was told; the first new width then took the text back to the older place.
+  it('the divider taken while the text glides stops it there, and the verse seen is the place (BUG-20261227-divider-takes-gliding-text-back)', async () => {
+    await openFound();
+    const placeSaid = () => screen.getAllByRole('button').map((button) => button.textContent ?? '').find((text) => /^\d+:\d+$/.test(text));
+    act(() => { pane().dispatchEvent(new Event('touchstart')); pane().dispatchEvent(new Event('touchmove')); });
+    glide(3 * ROW);
+    const told = placeSaid();
+    // On by itself, with no report to the page yet.
+    pane().scrollTop += 6 * ROW;
+    act(() => tellDividerHeld(window));
+    await waitFor(() => expect(placeSaid()).not.toBe(told));
+    const seen = Array.from(document.querySelectorAll<HTMLElement>('[data-verse]')).find((one) => one.getBoundingClientRect().bottom > INSET + 4);
+    expect(placeSaid()).toBe(seen?.dataset.verse);
   }, 30000);
 
   // Codex review: any recent scroll armed the rule, a wheel's too, and find in page was pulled back.

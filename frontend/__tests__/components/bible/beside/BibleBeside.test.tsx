@@ -330,6 +330,15 @@ describe('the divider', () => {
     expect(kept().ratio).toBeCloseTo(1 / 3);
   });
 
+  it('tells the Bible at the press that its width is about to change', () => {
+    opened();
+    const heard = jest.fn();
+    (frame().contentWindow as Window).addEventListener('beside:divider-held', heard);
+    pointer(divider(), 'pointerdown', 500, 300);
+    expect(heard).toHaveBeenCalledTimes(1);
+    drop();
+  });
+
   it('dragged under 13 % closes the Bible, and it opens next time at the width it had', () => {
     opened();
     drag(divider(), [500, 300], [600, 300], [900, 300]);

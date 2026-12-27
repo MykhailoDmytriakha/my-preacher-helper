@@ -72,6 +72,19 @@ export function heardFromFrame(event: MessageEvent, frame: Window | null | undef
   return href ? { ask: 'open', href } : null;
 }
 
+const DIVIDER_HELD = 'beside:divider-held';
+
+/** From the page to the frame, at once: the divider is under the hand, and the next thing is a new width. */
+export function tellDividerHeld(frame: Window | null | undefined): void {
+  frame?.dispatchEvent(new Event(DIVIDER_HELD));
+}
+
+/** Hears it in the frame; returns the way to stop. */
+export function onDividerHeld(listener: () => void): () => void {
+  window.addEventListener(DIVIDER_HELD, listener);
+  return () => window.removeEventListener(DIVIDER_HELD, listener);
+}
+
 /** Goes to a screen of the app from the Bible: the page goes, when the Bible stands beside one — the frame has no way back from there. */
 export function openScreen(href: string, push: (href: string) => void): void {
   if (insideBeside()) askPage({ ask: 'open', href });
