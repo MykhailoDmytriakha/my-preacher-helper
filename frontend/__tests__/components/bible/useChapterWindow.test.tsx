@@ -205,6 +205,42 @@ describe('the chapters of a big book around the place read', () => {
     expect(parseFloat(section(5).style.height)).toBeGreaterThan(before * 1.5);
     expect(onReflow).toHaveBeenCalledTimes(1);
   });
+  /** A width pulled: the text narrower by a pixel a step; at 97 px and less its verses take two lines. */
+  const pull = (...widths: number[]) => widths.forEach((width) => {
+    textWidth = width;
+    act(() => { jest.advanceTimersByTime(16); observed?.(); });
+  });
+  const farBox = () => sectionsOf()[25].style.height;
+
+  it('while the width is pulled keeps the person at every step and guesses the boxes once it rests (BUG-20261227-divider-restyles-the-page)', () => {
+    render(<Reader jump={3} />);
+    pull(98);
+    const guessed = farBox();
+    onReflow.mockClear();
+    textWidth = 200;
+    pull(210, 220, 230);
+    expect(onReflow).toHaveBeenCalledTimes(3);
+    expect(farBox()).toBe(guessed);
+    // The place may be read again after each step: the width is known.
+    expect(windowNow.canReadPosition()).toBe(true);
+    act(() => { jest.advanceTimersByTime(200); });
+    expect(onReflow).toHaveBeenCalledTimes(4);
+    expect(farBox()).not.toBe(guessed);
+  });
+
+  it('guesses the boxes before the person moves the page, when the width had no time to rest', () => {
+    render(<Reader jump={3} />);
+    pull(98);
+    const guessed = farBox();
+    pull(210, 220);
+    expect(farBox()).toBe(guessed);
+    act(() => { window.dispatchEvent(new Event('wheel')); });
+    expect(farBox()).not.toBe(guessed);
+    onReflow.mockClear();
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(onReflow).not.toHaveBeenCalled();
+  });
+
   it('does not trust a height measured before the links\' chips changed the chapters: that chapter waits for the rest', () => {
     openAt(15);
     // Read down, so chapter 14 leaves the page with its height measured.

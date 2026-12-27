@@ -260,8 +260,12 @@ function ParagraphHeads({ heads, onEdit, chapter, verse }: { heads: readonly Par
   );
 }
 
-/** A verse of the reader's ribbon with what a paragraph sets around it: the headings above, the room after. */
-function RibbonVerse(props: { chapter: number; verse: number; raw: string; lang: string; crossRefs?: RibbonCrossRefs; signs?: RibbonSigns; mine?: RibbonMine; verseMenu?: RibbonVerseMenu }) {
+/**
+ * A verse of the reader's ribbon with what a paragraph sets around it: the headings above, the room after. Kept while its
+ * own words and signs are the same: at a new width only the boxes of the chapters not drawn change, and three hundred
+ * verses were drawn anew at each step of the divider.
+ */
+const RibbonVerse = memo(function RibbonVerse(props: { chapter: number; verse: number; raw: string; lang: string; crossRefs?: RibbonCrossRefs; signs?: RibbonSigns; mine?: RibbonMine; verseMenu?: RibbonVerseMenu }) {
   const { chapter, verse, mine } = props;
   const paragraphs = mine?.comments?.paragraphs;
   const heads = paragraphs?.heads.get(`${chapter}:${verse}`);
@@ -271,7 +275,7 @@ function RibbonVerse(props: { chapter: number; verse: number; raw: string; lang:
       <VerseRow {...props} room={paragraphs?.room.get(`${chapter}:${verse}`)} />
     </>
   );
-}
+});
 
 function VerseRow({ chapter, verse, raw, lang, crossRefs, signs, mine, detached = false, lit, room, verseMenu }: {
   chapter: number; verse: number; raw: string; lang: string; crossRefs?: RibbonCrossRefs; signs?: RibbonSigns; mine?: RibbonMine;

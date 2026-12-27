@@ -404,22 +404,25 @@ body:has([aria-modal="true"]:not([data-note-sheet])) [data-note-sheet-scroll] {
 /* THE BIBLE BESIDE A PAGE (components/bible/beside): the page stays where it is in the tree and goes on scrolling the
    window; only the room at the Bible's side is taken from it (utils/pageWidth.ts). The app's bar spans both halves. What is
    fixed to the window keeps to the page's half: its windows, its floating buttons; a thing placed by hand (`left` in its own
-   style) is already counted from where it belongs. */
+   style) is already counted from where it belongs. While the divider is held, those who use the numbers are told them themselves
+   (`-held`): said on the root, each step of the hand would style the whole page anew. */
+@property --page-start-held { syntax: "*"; inherits: false; }
+@property --page-end-held { syntax: "*"; inherits: false; }
 [data-page-under] #app-shell > [data-page-gesture] {
-  padding-left: var(--page-left);
-  padding-right: var(--page-right);
+  padding-left: var(--page-start-held, var(--page-left));
+  padding-right: var(--page-end-held, var(--page-right));
 }
 [data-page-under] #app-shell > [data-page-gesture] > [data-whole-window] {
-  margin-left: calc(-1 * var(--page-left));
-  margin-right: calc(-1 * var(--page-right));
+  margin-left: calc(-1 * var(--page-start-held, var(--page-left)));
+  margin-right: calc(-1 * var(--page-end-held, var(--page-right)));
 }
 [data-page-under] .fixed:not([style*="left"], [data-whole-window] *) {
-  margin-left: var(--page-left);
-  margin-right: var(--page-right);
+  margin-left: var(--page-start-held, var(--page-left));
+  margin-right: var(--page-end-held, var(--page-right));
 }
 /* Centred by hand: the middle of the page's half. */
 [data-page-under] .fixed.left-1\/2:not([style*="left"], [data-whole-window] *) {
-  margin-left: calc((var(--page-left) - var(--page-right)) / 2);
+  margin-left: calc((var(--page-start-held, var(--page-left)) - var(--page-end-held, var(--page-right))) / 2);
   margin-right: 0;
 }
 [data-page-under] .fixed.w-screen:not([data-whole-window] *) {
@@ -431,10 +434,12 @@ body:has([aria-modal="true"]:not([data-note-sheet])) [data-note-sheet-scroll] {
   pointer-events: none;
 }
 [data-page-under]:has([aria-modal="true"]:not(.absolute, [data-whole-window] *)) [data-whole-window]::after {
+  --page-start-held: inherit;
+  --page-end-held: inherit;
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(to right, rgb(0 0 0 / 0.5) var(--page-left), transparent var(--page-left) calc(100% - var(--page-right)), rgb(0 0 0 / 0.5) calc(100% - var(--page-right)));
+  background: linear-gradient(to right, rgb(0 0 0 / 0.5) var(--page-start-held, var(--page-left)), transparent var(--page-start-held, var(--page-left)) calc(100% - var(--page-end-held, var(--page-right))), rgb(0 0 0 / 0.5) calc(100% - var(--page-end-held, var(--page-right))));
 }
 /* Two halves share the window: the page scrolls in it, and its spring past the edge would take the app's bar along, over the Bible. Pulled
    past its edge the page stands. */

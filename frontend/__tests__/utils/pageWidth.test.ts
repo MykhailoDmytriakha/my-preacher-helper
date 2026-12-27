@@ -43,6 +43,44 @@ describe('the page’s own width', () => {
     expect(document.documentElement.style.getPropertyValue('--page-right')).toBe('');
   });
 
+  it('told under a held divider, leaves the root alone until the hand lets go (BUG-20261227-divider-restyles-the-page)', () => {
+    windowOf(1440);
+    document.body.innerHTML = '<div id="app-shell"><div data-page-gesture><nav data-whole-window></nav><p class="fixed"></p><b></b></div></div>';
+    const users = [...document.querySelectorAll<HTMLElement>('[data-page-gesture], [data-whole-window], .fixed')];
+    const root = document.documentElement.style;
+    setPageInsets({ left: 0, right: 600 });
+    // The root's variables are inherited by every element: a change of them is a change of the whole page's style.
+    const said = jest.spyOn(root, 'setProperty');
+    setPageInsets({ left: 0, right: 700 }, { held: true });
+    setPageInsets({ left: 0, right: 710 }, { held: true });
+    expect(said).not.toHaveBeenCalled();
+    expect(users.map((user) => user.style.getPropertyValue('--page-end-held'))).toEqual(['710px', '710px', '710px']);
+    // Not taken for things placed by hand, which the sheet leaves where they are (`globals.css`).
+    expect(document.body.querySelectorAll('[style*="left"]')).toHaveLength(0);
+    expect(document.querySelector('b')?.getAttribute('style')).toBeNull();
+    // What the page is told of its width is true at every step.
+    expect(pageWidth()).toBe(730);
+    expect(document.documentElement.getAttribute('data-page-under')?.split(' ')).toContain('768px');
+    setPageInsets({ left: 0, right: 710 });
+    expect(root.getPropertyValue('--page-right')).toBe('710px');
+    expect(users.map((user) => user.style.getPropertyValue('--page-end-held'))).toEqual(['', '', '']);
+    document.body.innerHTML = '';
+  });
+
+  it('brought out by a drag, or dragged away, leaves nothing told', () => {
+    windowOf(1440);
+    document.body.innerHTML = '<p class="fixed"></p>';
+    const user = document.querySelector('p') as HTMLElement;
+    setPageInsets({ left: 300, right: 0 }, { held: true });
+    expect(document.documentElement.style.getPropertyValue('--page-left')).toBe('300px');
+    setPageInsets({ left: 320, right: 0 }, { held: true });
+    expect(user.style.getPropertyValue('--page-start-held')).toBe('320px');
+    setPageInsets(NOTHING);
+    expect(user.style.getPropertyValue('--page-start-held')).toBe('');
+    expect(document.documentElement.style.getPropertyValue('--page-left')).toBe('');
+    document.body.innerHTML = '';
+  });
+
   it('counts a step reached at exactly its width', () => {
     expect(stepsAbove(768)).not.toContain('768px');
     expect(stepsAbove(767)).toContain('768px');

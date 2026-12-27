@@ -13,7 +13,16 @@ import PAGE_WIDTH_STEPS from './pageWidthSteps.json';
 export type PageInsets = { left: number; right: number };
 
 const NOTHING_BESIDE: PageInsets = { left: 0, right: 0 };
+/** On the root: the width steps the page is narrower than (`scripts/postcss-page-width.cjs`). */
+const UNDER = 'data-page-under';
 let insets = NOTHING_BESIDE;
+/** Who lays itself out by the insets (`globals.css`, «THE BIBLE BESIDE A PAGE»). */
+const USES_INSETS = '#app-shell > [data-page-gesture], [data-whole-window], .fixed';
+/**
+ * Those told the insets themselves while the divider is held; a window that opens meanwhile is told with the next step. The
+ * names say no `left`: `[style*="left"]` in `globals.css` is how a thing placed by hand is known.
+ */
+const told = new Set<HTMLElement>();
 const listeners = new Set<() => void>();
 
 const rem = () => parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
@@ -24,21 +33,49 @@ export function stepsAbove(width: number): string[] {
   return PAGE_WIDTH_STEPS.filter((step) => inPixels(step.replace(/[a-z]+$/, ''), step.replace(/^[\d.]+/, '')) > width);
 }
 
-/** Says what stands beside the page, in pixels from each side of the window. Call again when the window changes. */
-export function setPageInsets(next: PageInsets): void {
+function tellUsers({ left, right }: PageInsets): void {
+  document.querySelectorAll<HTMLElement>(USES_INSETS).forEach((user) => {
+    user.style.setProperty('--page-start-held', `${left}px`);
+    user.style.setProperty('--page-end-held', `${right}px`);
+    told.add(user);
+  });
+}
+
+function letUsersGo(): void {
+  told.forEach((user) => {
+    user.style.removeProperty('--page-start-held');
+    user.style.removeProperty('--page-end-held');
+  });
+  told.clear();
+}
+
+/**
+ * Says what stands beside the page, in pixels from each side of the window. Call again when the window changes.
+ *
+ * `held` — the divider is under the hand and the next number comes with the next frame. The root's variables are inherited
+ * by every element, and a change of them styles the whole page anew (a sermon: 58 ms in Chrome, 78 in WebKit); so meanwhile
+ * only those who use them are told, and the root learns the last number when the hand lets go.
+ */
+export function setPageInsets(next: PageInsets, { held = false }: { held?: boolean } = {}): void {
   const root = document.documentElement;
   const beside = next.left > 0 || next.right > 0;
   const changed = next.left !== insets.left || next.right !== insets.right;
   insets = beside ? { left: next.left, right: next.right } : NOTHING_BESIDE;
   if (beside) {
-    root.style.setProperty('--page-left', `${next.left}px`);
-    root.style.setProperty('--page-right', `${next.right}px`);
+    // Read before anything is written: a rem asked for after it would lay the old page out once more.
     const under = stepsAbove(pageWidth()).join(' ');
-    if (root.getAttribute('data-page-under') !== under) root.setAttribute('data-page-under', under);
+    if (held && root.hasAttribute(UNDER)) tellUsers(next);
+    else {
+      root.style.setProperty('--page-left', `${next.left}px`);
+      root.style.setProperty('--page-right', `${next.right}px`);
+      letUsersGo();
+    }
+    if (root.getAttribute(UNDER) !== under) root.setAttribute(UNDER, under);
   } else {
+    letUsersGo();
     root.style.removeProperty('--page-left');
     root.style.removeProperty('--page-right');
-    root.removeAttribute('data-page-under');
+    root.removeAttribute(UNDER);
   }
   if (changed) listeners.forEach((listener) => listener());
 }

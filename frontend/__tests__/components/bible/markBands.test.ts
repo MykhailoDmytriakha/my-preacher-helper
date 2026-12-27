@@ -1,4 +1,4 @@
-import { clearRowBands, fillsPaintedOn, paintRowBands } from '@/components/bible/marks/markBands';
+import { clearRowBands, fillsPaintedOn, paintRowBands, paintRowsBands, repaintRowsBands } from '@/components/bible/marks/markBands';
 
 /*
  * THE MARKER AS ROUNDED BANDS OF ONE HEIGHT (the owner, 2026-11-02: his iPad drew the browser's highlight taller on some
@@ -72,5 +72,41 @@ describe('the marker\'s bands', () => {
     paintRowBands(row, [['red', rangeWith(row, [box(120, 220, 205, 228)])]]);
     clearRowBands(row);
     expect(row.style.getPropertyValue('background-image')).toBe('');
+  });
+
+  it('keeps the picture while the words stand on the same lines, and draws it anew when they wrap (BUG-20261227-divider-restyles-the-page)', () => {
+    const row = rowAt();
+    const boxes = [box(120, 220, 205, 228)];
+    paintRowBands(row, [['red', rangeWith(row, boxes)]]);
+    const drawn = jest.spyOn(row.style, 'setProperty');
+    // The divider moved: the row is wider, its words where they were. Each new picture is a document for the browser to open.
+    jest.mocked(row.getBoundingClientRect).mockReturnValue({ ...box(100, 460, 200, 270), x: 100, y: 200, toJSON: () => ({}) });
+    repaintRowsBands([row]);
+    expect(drawn).not.toHaveBeenCalled();
+    boxes.splice(0, 1, box(120, 160, 205, 228), box(100, 150, 236, 259));
+    repaintRowsBands([row]);
+    expect(rects(row)).toHaveLength(2);
+    // Cleared and marked again with the same words, it is drawn.
+    clearRowBands(row);
+    paintRowBands(row, [['red', rangeWith(row, boxes)]]);
+    expect(rects(row)).toHaveLength(2);
+  });
+
+  it('measures every row before it draws any', () => {
+    const steps: string[] = [];
+    const rows = [rowAt(), rowAt()].map((row, at) => {
+      jest.mocked(row.getBoundingClientRect).mockImplementation(() => {
+        steps.push(`measure ${at}`);
+        return { ...box(100, 400, 200, 270), x: 100, y: 200, toJSON: () => ({}) };
+      });
+      const put = row.style.setProperty.bind(row.style);
+      jest.spyOn(row.style, 'setProperty').mockImplementation((name, value) => {
+        if (name === 'background-image') steps.push(`draw ${at}`);
+        put(name, value);
+      });
+      return [row, [['red', rangeWith(row, [box(120, 220, 205, 228)])]]] as [HTMLElement, ['red', Range][]];
+    });
+    paintRowsBands(rows);
+    expect(steps).toEqual(['measure 0', 'measure 1', 'draw 0', 'draw 1']);
   });
 });

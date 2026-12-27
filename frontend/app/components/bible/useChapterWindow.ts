@@ -12,6 +12,8 @@ import type { BookText } from '@/utils/bibleText';
 
 /** The scroll counts as resting this long after its last move: then the chapters above come in. */
 const REST_MS = 160;
+/** A new width this soon after the last one is a width being pulled (the divider beside a page, a window's edge). */
+const PULLED_MS = 200;
 
 /** A chapter of the ribbon, drawn or a box (`BookRibbon`). */
 const CHAPTER = 'section[data-chapter]';
@@ -88,7 +90,9 @@ type Options = {
  *   eight ways under Codex's second attack (2026-10-16), and the one change that mattered — the verse a
  *   jump came to, pushed down by the links' chips arriving — the reader keeps itself.
  * - A new width (the iPad turned) or text size: the boxes are guessed again from the chapters drawn and
- *   `onReflow` brings the person back to the verse read.
+ *   `onReflow` brings the person back to the verse read. While the width is pulled the person is kept at the verse at every
+ *   step, and the boxes, all of them out of sight, are guessed once it rests: guessed at each step, they made the browser
+ *   lay the whole book out twice.
  * - `doubt()` — something else changed the chapters' heights (the links' chips, the signs of marks): the
  *   heights measured before are no longer trusted to draw a chapter above the text seen while scrolling.
  */
@@ -138,6 +142,19 @@ export function useChapterWindow({ text, textRef, surfaceRef, readingLine, onRef
     calibrateRef.current = true;
   }, [text]);
 
+  /** What waited for the layout — a jump, or the way back to the place — runs in it, and the place may be read again. */
+  const settle = useCallback((article: HTMLElement, book: BookText) => {
+    const run = pendingRef.current;
+    pendingRef.current = null;
+    run?.();
+    // Restoration may itself wait for a different chapter. Its landing settles the layout later.
+    if (pendingRef.current !== null) return;
+    const previous = settledRef.current;
+    const width = article.getBoundingClientRect().width;
+    settledRef.current = { text: book, width };
+    if (!previous || previous.text !== book || Math.abs(previous.width - width) >= 1) drawnNow.current?.(0);
+  }, []);
+
   // After each change of the chapters drawn: the boxes guessed again when asked (a new book, width or
   // size) from the chapters drawn, then what waited for it — a jump, or the way back to the place.
   useLayoutEffect(() => {
@@ -155,16 +172,8 @@ export function useChapterWindow({ text, textRef, surfaceRef, readingLine, onRef
         return;
       }
     }
-    const run = pendingRef.current;
-    pendingRef.current = null;
-    run?.();
-    // Restoration may itself wait for a different chapter. Its landing settles the layout later.
-    if (pendingRef.current !== null) return;
-    const previous = settledRef.current;
-    const width = article.getBoundingClientRect().width;
-    settledRef.current = { text, width };
-    if (!previous || previous.text !== text || Math.abs(previous.width - width) >= 1) drawnNow.current?.(0);
-  }, [perWeight, reflowed, span, text, textRef, weights]);
+    settle(article, text);
+  }, [perWeight, reflowed, settle, span, text, textRef, weights]);
 
   const show = useCallback((place: { chapter: number }, then: () => void) => {
     const book = textNow.current;
@@ -253,31 +262,61 @@ export function useChapterWindow({ text, textRef, surfaceRef, readingLine, onRef
     else setReflowed((count) => count + 1);
   }, []);
 
+  const doubt = useCallback(() => {
+    doubtedRef.current = new Set(measuredRef.current.keys());
+  }, []);
+
   // A new width: the iPad turned, a window resized.
   useEffect(() => {
     const article = textRef.current;
     if (!article || !text || typeof ResizeObserver === 'undefined') return undefined;
     let width = article.getBoundingClientRect().width;
-    const checkWidth = () => {
-      const now = article.getBoundingClientRect().width;
-      if (Math.abs(now - width) < 1) return;
-      width = now;
+    let changedAt = -Infinity;
+    let rest: number | null = null;
+    const guessAnew = () => {
+      if (rest !== null) window.clearTimeout(rest);
+      rest = null;
       reflow(true);
     };
-    const observer = new ResizeObserver(checkWidth);
+    const newWidth = () => {
+      const now = article.getBoundingClientRect().width;
+      if (Math.abs(now - width) < 1) return false;
+      width = now;
+      return true;
+    };
+    const followWidth = () => {
+      if (!newWidth()) return;
+      const at = performance.now();
+      const pulled = at - changedAt < PULLED_MS;
+      changedAt = at;
+      // A jump waiting for its chapters is let to them.
+      if (!pulled || pendingRef.current !== null) {
+        guessAnew();
+        return;
+      }
+      doubt();
+      pendingRef.current = () => reflowNow.current?.();
+      settle(article, text);
+      if (rest !== null) window.clearTimeout(rest);
+      rest = window.setTimeout(guessAnew, REST_MS);
+    };
+    // The person acts: whatever waited for the width to rest is done before the page moves under them.
+    const checkWidth = () => { if (newWidth() || rest !== null) guessAnew(); };
+    const observer = new ResizeObserver(followWidth);
     observer.observe(article);
     // Settle a new width before the browser performs a later input's default scroll. The observer
-    // shares this check, so it cannot restore again over that newer user action in its next callback.
+    // shares the width seen, so it cannot restore again over that newer user action in its next callback.
     const inputs = ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'keydown'] as const;
     for (const input of inputs) window.addEventListener(input, checkWidth, { capture: true, passive: true });
     const onPointerMove = (event: PointerEvent) => { if (event.buttons) checkWidth(); };
     window.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
     return () => {
+      if (rest !== null) window.clearTimeout(rest);
       observer.disconnect();
       for (const input of inputs) window.removeEventListener(input, checkWidth, true);
       window.removeEventListener('pointermove', onPointerMove, true);
     };
-  }, [reflow, text, textRef]);
+  }, [doubt, reflow, settle, text, textRef]);
 
   const seenScaleRef = useRef(scale);
   useEffect(() => {
@@ -285,10 +324,6 @@ export function useChapterWindow({ text, textRef, surfaceRef, readingLine, onRef
     seenScaleRef.current = scale;
     reflow(false);
   }, [reflow, scale]);
-
-  const doubt = useCallback(() => {
-    doubtedRef.current = new Set(measuredRef.current.keys());
-  }, []);
 
   // A font that arrives late reflows every line: the heights measured before it are doubted too.
   useEffect(() => {

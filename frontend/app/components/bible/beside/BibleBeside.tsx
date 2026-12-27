@@ -174,8 +174,8 @@ export function BibleBeside({ away, page }: { away: boolean; page: string }) {
 
   useLayoutEffect(() => {
     const taken = isOpen ? width + DIVIDER : 0;
-    keepFieldInSight(() => setPageInsets(!taken ? NOTHING : right ? { left: 0, right: taken } : { left: taken, right: 0 }));
-  }, [area.width, isOpen, right, width]);
+    keepFieldInSight(() => setPageInsets(!taken ? NOTHING : right ? { left: 0, right: taken } : { left: taken, right: 0 }, { held: dragging }));
+  }, [area.width, dragging, isOpen, right, width]);
   useEffect(() => () => setPageInsets(NOTHING), []);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {

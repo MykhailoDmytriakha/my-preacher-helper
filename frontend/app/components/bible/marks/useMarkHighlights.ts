@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { MARK_COLORS, marksKey, PENCIL_COLORS, type BookMarks, type MarkColor, type PencilColor } from '@/utils/bibleMarks';
 import { cssHighlightRegistry, type HighlightSet } from '@/utils/cssHighlights';
 
-import { clearRowBands, paintRowBands, repaintRowBands } from './markBands';
+import { clearRowBands, paintRowsBands, repaintRowsBands } from './markBands';
 import { mapVerseText, VERSE_TEXT_ATTRIBUTE, wordsRange } from './verseWordDom';
 
 import type { MarksChange } from './markStore';
@@ -89,6 +89,7 @@ function paintMarks(canvas: Canvas, root: HTMLElement, index: Map<string, Elemen
       rows?.unobserve(drawn.row);
     }
   };
+  const filled: [HTMLElement, [MarkColor, Range][]][] = [];
   for (const [verse, verseMarks] of Object.entries(marks)) {
     const key = JSON.stringify(verseMarks);
     const drawn = canvas.verses.get(verse);
@@ -100,7 +101,7 @@ function paintMarks(canvas: Canvas, root: HTMLElement, index: Map<string, Elemen
     lines.forEach(([layer, range]) => layers.get(layer)?.add(range));
     const row = fills.length && words ? words.closest<HTMLElement>('[data-verse]') : null;
     if (row) {
-      paintRowBands(row, fills);
+      filled.push([row, fills]);
       rows?.observe(row);
     }
     canvas.verses.set(verse, { key, words, row, ranges: lines });
@@ -110,6 +111,7 @@ function paintMarks(canvas: Canvas, root: HTMLElement, index: Map<string, Elemen
     takeOut(drawn);
     canvas.verses.delete(verse);
   }
+  paintRowsBands(filled);
 }
 
 function clearMarks(state: { painted: string | null; canvas: Canvas; rows: ResizeObserver | null }): void {
@@ -225,11 +227,11 @@ export function useMarkHighlights(rootRef: RefObject<HTMLElement | null>, ready:
   // The bands follow their rows' size and the theme's colours — set before anything is painted, so the first rows are watched.
   useLayoutEffect(() => {
     const current = state.current;
-    const repaintAll = () => current.canvas.verses.forEach((drawn) => { if (drawn.row) repaintRowBands(drawn.row); });
+    const repaintAll = () => repaintRowsBands([...current.canvas.verses.values()].flatMap(({ row }) => (row ? [row] : [])));
     if (typeof ResizeObserver !== 'undefined') {
       // No entries said (a stand-in observer): every painted row is measured again.
       current.rows = new ResizeObserver((seen?: ResizeObserverEntry[]) => {
-        if (seen?.length) seen.forEach(({ target }) => repaintRowBands(target as HTMLElement));
+        if (seen?.length) repaintRowsBands(seen.map(({ target }) => target as HTMLElement));
         else repaintAll();
       });
     }
