@@ -19,9 +19,11 @@ export type MinePrefs = {
    * (the owner, 2026-10-28: text by default, the badge a choice in Settings → Bible).
    */
   comments: CommentsShown;
+  /** The person's marks in a verse window opened from another page (the owner, 2026-12-27); its switch is in the window. */
+  marksInWindow: boolean;
 };
 
-export const DEFAULT_MINE_PREFS: MinePrefs = { show: true, comments: 'text' };
+export const DEFAULT_MINE_PREFS: MinePrefs = { show: true, comments: 'text', marksInWindow: true };
 
 function parse(raw: string | null): MinePrefs {
   if (!raw) return DEFAULT_MINE_PREFS;
@@ -30,6 +32,7 @@ function parse(raw: string | null): MinePrefs {
     return {
       show: typeof value.show === 'boolean' ? value.show : DEFAULT_MINE_PREFS.show,
       comments: value.comments === 'badge' || value.comments === 'text' ? value.comments : DEFAULT_MINE_PREFS.comments,
+      marksInWindow: typeof value.marksInWindow === 'boolean' ? value.marksInWindow : DEFAULT_MINE_PREFS.marksInWindow,
     };
   } catch {
     return DEFAULT_MINE_PREFS;
@@ -44,12 +47,12 @@ const choice = accountChoice({
   onOtherTab: () => recordDiagnostic('setting', { source: 'other-tab', code: 'mine' }),
 });
 
-export function saveMinePrefs(change: Partial<MinePrefs>): void {
+export function saveMinePrefs(change: Partial<MinePrefs>, from: 'settings' | 'window' = 'settings'): void {
   const saved = choice.save(change);
   // Letters and hyphens only: the diagnostics keep nothing else (`appDiagnostics` `safeData`).
   Object.entries(change).forEach(([name, value]) => {
     const word = typeof value === 'boolean' ? (value ? 'on' : 'off') : String(value);
-    recordDiagnostic('setting', { source: 'settings', code: `mine-${name}`, result: saved === 'kept' ? word : `${word}-${saved}` });
+    recordDiagnostic('setting', { source: from, code: `mine-${name}`, result: saved === 'kept' ? word : `${word}-${saved}` });
   });
 }
 

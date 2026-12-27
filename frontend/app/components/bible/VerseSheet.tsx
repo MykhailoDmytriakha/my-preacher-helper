@@ -19,6 +19,7 @@ import { visibleVerseRange } from './BibleMinimap';
 import { ARRIVAL_ATTRIBUTE, BookRibbon } from './BookRibbon';
 import { inSpan } from './chapterWindow';
 import { CrossReferenceSheet } from './CrossReferenceSheet';
+import { useWindowMarks } from './marks/useWindowMarks';
 import { readingSurface } from './readingSurface';
 import { readTranslation } from './translation';
 import { useBookCrossRefs } from './useBookCrossRefs';
@@ -97,7 +98,7 @@ function OpenInBibleButton({ reference, openInBible }: { reference: SheetReferen
       type="button"
       onClick={() => openInBible(reference)}
       aria-label={t('bible.sheet.openInBible')}
-      className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition ${PLACE_DOOR_TONES.bible}`}
+      className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-sm font-semibold transition sm:px-3 ${PLACE_DOOR_TONES.bible}`}
     >
       <BibleIcon className="h-5 w-5" aria-hidden="true" />
       <span className="sm:hidden">{t('bible.sheet.toBible')}</span>
@@ -252,6 +253,7 @@ function Sheet({ reference, onClose, keepVisible, related, openInBible }: { refe
   const showChapter = chapterWindow.show;
   const canReadPosition = chapterWindow.canReadPosition;
   const drawnSpan = chapterWindow.boxes?.span;
+  const marksSwitch = useWindowMarks({ textRef: articleRef, text, bible: reading, bookId: reference.book, drawn: drawnSpan });
   // The links' chips shape a chapter's height: those measured before are doubted.
   const doubtHeights = chapterWindow.doubt;
   useEffect(() => {
@@ -328,11 +330,12 @@ function Sheet({ reference, onClose, keepVisible, related, openInBible }: { refe
         className={`absolute inset-x-0 bottom-0 top-6 flex flex-col overflow-hidden rounded-t-3xl border border-b-0 outline-none border-gray-200 shadow-2xl dark:border-gray-700 sm:inset-x-auto sm:bottom-4 sm:left-1/2 sm:top-4 sm:w-[min(48rem,calc(100%-3rem))] sm:-translate-x-1/2 sm:rounded-2xl sm:border-b ${BIBLE_READER_COLORS.surface}`}
       >
         <div ref={barRef} aria-hidden="true" className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-gray-300 dark:bg-gray-600 sm:hidden" />
-        <div className="flex shrink-0 items-center gap-3 border-b border-gray-200 py-3 pl-5 pr-3 dark:border-gray-700 sm:pl-6">
+        <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 py-3 pl-4 pr-3 dark:border-gray-700 sm:gap-3 sm:pl-6">
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-lg font-bold text-gray-900 dark:text-gray-50">{label}</h2>
+            <h2 className="truncate text-base font-bold text-gray-900 dark:text-gray-50 sm:text-lg">{label}</h2>
             <p className="truncate text-xs text-gray-500 dark:text-gray-400">{t(`bible.translations.${reading}.name`)}</p>
           </div>
+          {marksSwitch}
           <OpenInBibleButton reference={reference} openInBible={openInBible} />
           <button
             type="button"

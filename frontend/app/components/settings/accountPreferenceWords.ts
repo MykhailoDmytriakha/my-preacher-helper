@@ -20,6 +20,7 @@ export const accountPreferenceLabels: Record<AccountPreferenceField, string> = {
   'reading.crossReferences.othersAsVerses': 'settings.bible.crossRefs.others',
   'reading.mine.show': 'settings.bible.mine.show',
   'reading.mine.comments': 'settings.bible.mine.comments',
+  'reading.mine.marksInWindow': 'settings.preferenceHistory.marksInWindow',
   'reading.analysisHelp.short': 'settings.preferenceHistory.analysisHelp',
   'reading.planVolume.introduction': 'plan.style.forIntroduction',
   'reading.planVolume.main': 'plan.style.forMain',

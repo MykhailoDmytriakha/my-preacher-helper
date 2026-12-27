@@ -772,7 +772,9 @@
       "views": "Разделы окна Библии",
       "text": "Текст",
       "openInBible": "Открыть в Библии",
-      "toBible": "В Библию"
+      "toBible": "В Библию",
+      "showMarks": "Показать мои пометки",
+      "hideMarks": "Скрыть мои пометки"
     },
     "navigate": "Книга и глава: {{place}}",
     "chooseTranslation": "Выбор перевода",
@@ -1989,6 +1991,7 @@
     },
     "preferenceHistory": {
       "analysisHelp": "Справка по разбору",
+      "marksInWindow": "Мои пометки в окне с текстом Библии",
       "shortHelp": "Краткая справка",
       "fullHelp": "Полная справка",
       "english": "English",

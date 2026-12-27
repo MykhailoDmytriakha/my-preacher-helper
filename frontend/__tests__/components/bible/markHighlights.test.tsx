@@ -287,3 +287,23 @@ it('a font that arrives late moves the words of a row that keeps its size, and t
   if (fonts) Object.defineProperty(document, 'fonts', fonts);
   else Reflect.deleteProperty(document, 'fonts');
 });
+
+it('keeps the lines of the reader when a window over it paints its own and closes', () => {
+  const line = (verse: string): BookMarks => ({ [verse]: { p: [[0, 0, 'red']] } });
+  function Text({ marks, word, on = true }: { marks: BookMarks; word: string; on?: boolean }) {
+    const rootRef = useRef<HTMLElement | null>(null);
+    useMarkHighlights(rootRef, on, marks, 'book');
+    return <article ref={rootRef}><div data-verse="1:1"><span data-verse-text="">{word}</span></div></article>;
+  }
+  const reader = <Text key="reader" marks={line('1:1')} word="reader" />;
+  const { rerender } = render(<>{reader}<Text key="window" marks={line('1:1')} word="window" /></>);
+  expect(words('pencil-red')).toEqual(['reader', 'window']);
+  rerender(<>{reader}<Text key="window" marks={line('1:1')} word="window" on={false} /></>);
+  expect(words('pencil-red')).toEqual(['reader']);
+  rerender(<>{reader}<Text key="window" marks={line('1:1')} word="window" /></>);
+  expect(words('pencil-red')).toEqual(['reader', 'window']);
+  rerender(<>{reader}</>);
+  expect(words('pencil-red')).toEqual(['reader']);
+  rerender(<></>);
+  expect(drawn.size).toBe(0);
+});

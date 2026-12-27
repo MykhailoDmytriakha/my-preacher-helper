@@ -762,7 +762,9 @@
       "views": "Bible window sections",
       "text": "Text",
       "openInBible": "Open in the Bible",
-      "toBible": "Bible"
+      "toBible": "Bible",
+      "showMarks": "Show my marks",
+      "hideMarks": "Hide my marks"
     },
     "navigate": "Book and chapter: {{place}}",
     "chooseTranslation": "Choose a translation",
@@ -1961,6 +1963,7 @@
     },
     "preferenceHistory": {
       "analysisHelp": "Analysis help",
+      "marksInWindow": "My marks in the Bible text window",
       "shortHelp": "Short help",
       "fullHelp": "Full help",
       "english": "English",

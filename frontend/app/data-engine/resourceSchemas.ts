@@ -101,7 +101,7 @@ const planVolume = z.enum(PLAN_STYLES);
 const reading = object({
   trail: object({ history: number.int().positive(), recent: number.int().positive(), shown: boolean, verseStart: boolean }).partial().optional(),
   crossReferences: object({ show: boolean, inWindow: boolean, mode: z.enum(['main', 'all']), othersAsVerses: boolean }).partial().optional(),
-  mine: object({ show: boolean, comments: z.enum(['text', 'badge']) }).partial().optional(),
+  mine: object({ show: boolean, comments: z.enum(['text', 'badge']), marksInWindow: boolean }).partial().optional(),
   analysisHelp: object({ short: boolean }).partial().optional(),
   planVolume: object({ introduction: planVolume, main: planVolume, conclusion: planVolume }).partial().optional(),
 });

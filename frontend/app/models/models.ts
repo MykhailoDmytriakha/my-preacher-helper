@@ -483,7 +483,7 @@ export interface ThoughtInStructure {
 export type ReadingSettings = {
   trail?: { history?: number; recent?: number; shown?: boolean; verseStart?: boolean };
   crossReferences?: { show?: boolean; inWindow?: boolean; mode?: 'main' | 'all'; othersAsVerses?: boolean };
-  mine?: { show?: boolean; comments?: 'text' | 'badge' };
+  mine?: { show?: boolean; comments?: 'text' | 'badge'; marksInWindow?: boolean };
   analysisHelp?: { short?: boolean };
   /** How much the AI writes for a point, for each part of the sermon (`components/plan/planVolume.ts`). */
   planVolume?: { introduction?: PlanStyle; main?: PlanStyle; conclusion?: PlanStyle };

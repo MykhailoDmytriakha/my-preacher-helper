@@ -29,7 +29,22 @@ export const highlightName = (layer: Layer) => `bible-mark-${layer}`;
 
 export const marksSupported = (): boolean => cssHighlightRegistry() !== null;
 
+/**
+ * Two texts can stand on the page at once — the reader and the verse window over it — while the page has one highlight of
+ * each name: they share it, each putting in and taking out its own ranges, and it goes with the last of them.
+ */
+let shared: { layers: Map<Layer, HighlightSet>; users: number } | null = null;
+
 const LAYERS: Layer[] = PENCIL_COLORS.map((color) => `pencil-${color}` as const);
+function shareLayers(api: NonNullable<ReturnType<typeof cssHighlightRegistry>>): Map<Layer, HighlightSet> {
+  if (!shared) {
+    const layers = LAYERS.map((layer) => [layer, new api.Highlight()] as const);
+    layers.forEach(([layer, highlight]) => api.highlights.set(highlightName(layer), highlight));
+    shared = { layers: new Map(layers), users: 0 };
+  }
+  shared.users += 1;
+  return shared.layers;
+}
 const isMarkColor = (layer: string): layer is MarkColor => (MARK_COLORS as readonly string[]).includes(layer);
 /** How long a kept stroke is shown over marks that do not hold it yet. */
 const HOLD_MS = 3_000;
@@ -72,15 +87,7 @@ function rangesOf(container: Element, verseMarks: BookMarks[string]): { fills: [
 function paintMarks(canvas: Canvas, root: HTMLElement, index: Map<string, Element>, marks: BookMarks, rows: ResizeObserver | null): void {
   const api = cssHighlightRegistry();
   if (!api) return;
-  if (!canvas.layers) {
-    const layers = new Map<Layer, HighlightSet>();
-    LAYERS.forEach((layer) => {
-      const highlight = new api.Highlight();
-      api.highlights.set(highlightName(layer), highlight);
-      layers.set(layer, highlight);
-    });
-    canvas.layers = layers;
-  }
+  canvas.layers ??= shareLayers(api);
   const layers = canvas.layers;
   const takeOut = (drawn: Drawn) => {
     drawn.ranges.forEach(([layer, range]) => layers.get(layer)?.delete(range));
@@ -115,13 +122,20 @@ function paintMarks(canvas: Canvas, root: HTMLElement, index: Map<string, Elemen
 }
 
 function clearMarks(state: { painted: string | null; canvas: Canvas; rows: ResizeObserver | null }): void {
+  const { layers } = state.canvas;
+  if (layers && shared) shared.users -= 1;
+  const sharedOn = Boolean(shared?.users);
   state.canvas.verses.forEach((drawn) => {
+    // Another text's lines stay in the same highlights; without one the highlights go whole, below.
+    if (sharedOn) drawn.ranges.forEach(([layer, range]) => layers?.get(layer)?.delete(range));
     if (!drawn.row) return;
     clearRowBands(drawn.row);
     state.rows?.unobserve(drawn.row);
   });
   state.painted = null;
   state.canvas = { layers: null, verses: new Map() };
+  if (sharedOn) return;
+  shared = null;
   LAYERS.forEach((layer) => cssHighlightRegistry()?.highlights.delete(highlightName(layer)));
 }
 

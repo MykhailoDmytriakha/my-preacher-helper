@@ -22,6 +22,7 @@ const READING_PREFERENCE_PATHS = {
   'reading.crossReferences.othersAsVerses': ['reading', 'crossReferences', 'othersAsVerses'],
   'reading.mine.show': ['reading', 'mine', 'show'],
   'reading.mine.comments': ['reading', 'mine', 'comments'],
+  'reading.mine.marksInWindow': ['reading', 'mine', 'marksInWindow'],
   'reading.analysisHelp.short': ['reading', 'analysisHelp', 'short'],
   'reading.planVolume.introduction': ['reading', 'planVolume', 'introduction'],
   'reading.planVolume.main': ['reading', 'planVolume', 'main'],
