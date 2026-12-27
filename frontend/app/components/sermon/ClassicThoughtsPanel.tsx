@@ -5,12 +5,11 @@ import { Rows3 } from "lucide-react";
 import React, { useMemo } from "react";
 
 import BrainstormModule from "@/components/sermon/BrainstormModule";
-import SourceNoteSection, { atomsOwnedByNotes } from "@/components/sermon/SourceNoteSection";
+import SourceNoteSection from "@/components/sermon/SourceNoteSection";
 import ThoughtFilterControls from "@/components/sermon/ThoughtFilterControls";
 import ThoughtList from "@/components/sermon/ThoughtList";
 import ThoughtsEmptyState from "@/components/sermon/ThoughtsEmptyState";
 import { Chip } from "@/components/ui/Chip";
-import { useSourceNotes } from "@/hooks/useSermonNoteLinks";
 import { getSectionLabel } from "@/lib/sections";
 import { sortScratch } from "@/utils/scratchPlacement";
 import { useTranslation } from "@locales/useTranslation";
@@ -189,36 +188,14 @@ export default function ClassicThoughtsPanel({
 }: ClassicThoughtsPanelProps) {
   const { t } = useTranslation();
   const hasAnyActiveFilter = viewFilter !== "all" || structureFilter !== "all" || tagFilters.length > 0 || sortOrder !== "date";
-  const { notes: sourceNotes } = useSourceNotes(sermon);
   /**
    * Nothing to filter and nothing to sort while the list is empty, so the two controls that do
    * only that step aside. They come back with the first thought. "Идеи" stays: asking AI for a
    * starting point is exactly what an empty sermon is for.
    */
   const hasThoughts = totalThoughts > 0;
-  /**
-   * Which section of the note to open, asked for from the thoughts side.
-   *
-   * The corner where many thoughts meet a long note is not solvable by arrangement — the screen
-   * is finite and neither side is — so there the lever stops being layout and becomes selection:
-   * a scratch atom points back at the paragraph it was cut from. The counter lets the same
-   * heading be asked for twice in a row and still re-fire.
-   */
-  /**
-   * Atoms that the note above already shows under their own heading. They are deliberately
-   * NOT repeated in the thoughts block: the same card in two places on one screen reads as
-   * two pieces of work. What stays here is what the note has no home for.
-   */
-  const ownedByNotes = useMemo(
-    () => atomsOwnedByNotes(sourceNotes, scratchNotes),
-    [sourceNotes, scratchNotes]
-  );
   /** Still to sort = still in the pool: a note filed under a part or a point on the board is sorted. */
   const unsortedScratch = useMemo(() => sortScratch(scratchNotes, sermonOutline ?? undefined).pool, [scratchNotes, sermonOutline]);
-  const homelessAtoms = useMemo(
-    () => unsortedScratch.filter((atom) => !ownedByNotes.has(atom.id)),
-    [unsortedScratch, ownedByNotes]
-  );
 
   return (
     <motion.div layout={false} className="space-y-4 sm:space-y-6">
@@ -377,7 +354,7 @@ export default function ClassicThoughtsPanel({
             isReadOnly={isReadOnly}
             emptyState={
               <ThoughtsEmptyState
-                scratchNotes={homelessAtoms}
+                scratchNotes={unsortedScratch}
                 onOpenScratch={onOpenScratch}
               />
             }

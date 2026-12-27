@@ -12,8 +12,8 @@ jest.mock("@/components/sermon/ThoughtFilterControls", () => () => (
   <div data-testid="thought-filter-controls">Filter controls</div>
 ));
 
-jest.mock("@/components/sermon/ThoughtList", () => () => (
-  <div data-testid="thought-list">Thought list</div>
+jest.mock("@/components/sermon/ThoughtList", () => ({ emptyState }: { emptyState?: React.ReactNode }) => (
+  <div data-testid="thought-list">Thought list{emptyState}</div>
 ));
 
 jest.mock("react-i18next", () => ({
@@ -92,6 +92,22 @@ describe("ClassicThoughtsPanel", () => {
     const line = screen.getByText("sermon.materialEmpty.stillUnsorted").parentElement as HTMLElement;
     expect(line).toHaveTextContent("1");
     expect(line).not.toHaveTextContent("3");
+  });
+
+  it("counts every unsorted note while there are no thoughts, the ones cut from a study note too", () => {
+    render(
+      <ClassicThoughtsPanel
+        {...createProps({
+          totalThoughts: 0,
+          scratchNotes: [
+            { id: "cut", text: "Cut from the note", createdAt: "2026-12-26", source: { noteId: "note-1", heading: "Part" } },
+            { id: "said", text: "Said aloud", createdAt: "2026-12-26" },
+          ],
+        })}
+      />,
+      { wrapper: TestProviders }
+    );
+    expect(screen.getByTestId("thoughts-empty-atoms")).toHaveTextContent("2");
   });
 
   it("renders active filter badges for structure mappings and fallback value", () => {

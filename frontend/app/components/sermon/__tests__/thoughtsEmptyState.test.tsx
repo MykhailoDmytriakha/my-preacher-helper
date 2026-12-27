@@ -10,10 +10,8 @@ import type { ScratchNote } from '@/models/models';
  *
  * The line this replaced said "Нет мыслей для этой проповеди" on a sermon that had a linked
  * study and twenty-two atoms cut from it — a true statement about an empty array and a false
- * one about the sermon. What is asserted here is the division of labour that came out of it:
- * atoms belonging to a note are shown by the note and are never repeated here, atoms with no
- * note behind them have nowhere else to live and are shown here, and a sermon with nothing
- * anywhere is greeted with an invitation rather than a warning.
+ * one about the sermon. So notes still to sort are counted, with the way into the mode where they
+ * live, and a sermon with nothing anywhere is greeted with an invitation rather than a warning.
  */
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'ru' } }),
@@ -34,11 +32,12 @@ describe('nothing anywhere', () => {
   });
 });
 
-describe('atoms with no note behind them', () => {
-  it('shows them here, because there is no note to carry them', () => {
+describe('notes still to sort', () => {
+  it('says how many there are and leaves their words to the scratch mode', () => {
     render(<ThoughtsEmptyState scratchNotes={[anAtom('a1', 'записано голосом')]} />);
 
-    expect(screen.getByTestId('thoughts-empty-atoms')).toHaveTextContent('записано голосом');
+    expect(screen.getByTestId('thoughts-empty-atoms')).toHaveTextContent('1');
+    expect(screen.queryByText('записано голосом')).not.toBeInTheDocument();
   });
 
   it('offers the way into the room where they are sorted', () => {

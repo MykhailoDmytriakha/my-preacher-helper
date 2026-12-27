@@ -65,24 +65,6 @@ interface SourceNoteSectionProps {
   revealRequest?: RevealNoteSection | null;
 }
 
-/**
- * Which atoms this section takes, so the caller shows only what is left and nothing appears twice.
- *
- * Ownership is the LINK, not the heading match: an atom cut from a note belongs to that note even
- * when the heading it remembers has since been renamed away. Such an atom is not dropped and not
- * exiled to a separate block — it opens the note, above its first words. An atom written straight
- * into the scratch room, with no note behind it, is not owned here and stays where it was.
- */
-export const atomsOwnedByNotes = (notes: StudyNote[], scratchNotes: ScratchNote[]): Set<string> => {
-  // An analysis's card draws its structure, not atoms: an atom naming one stays with the sermon's own.
-  const linked = new Set(notes.filter((note) => note.type !== 'analysis').map((note) => note.id));
-  const owned = new Set<string>();
-  for (const atom of scratchNotes) {
-    if (atom.source && linked.has(atom.source.noteId)) owned.add(atom.id);
-  }
-  return owned;
-};
-
 const SourceNoteSection: React.FC<SourceNoteSectionProps> = ({
   sermon,
   scratchNotes = [],

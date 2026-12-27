@@ -220,7 +220,7 @@ const baseNotes: ScratchNote[] = [
 ];
 
 function startWithFoldedPool() {
-  localStorage.setItem('scratch:poolPanel', JSON.stringify({ folded: true }));
+  localStorage.setItem('scratch:foldedPools', JSON.stringify({ foldedIn: ['sermon-1'] }));
   resetPoolPanelForTests();
 }
 
@@ -281,7 +281,7 @@ function renderScratchPanel(overrides: Partial<React.ComponentProps<typeof Scrat
 describe('ScratchPanel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    localStorage.removeItem('scratch:poolPanel');
+    localStorage.removeItem('scratch:foldedPools');
     resetPoolPanelForTests();
     transcribeThoughtAudioMock().mockReset();
     mockHasAiResultAttempt.mockReset().mockResolvedValue(false);
@@ -468,7 +468,7 @@ describe('ScratchPanel', () => {
 
     await waitFor(() => expect(poolRail()).toBeInTheDocument());
     expect(screen.queryByText('audio.draft.title')).not.toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem('scratch:poolPanel') ?? '{}')).toMatchObject({ folded: true });
+    expect(JSON.parse(localStorage.getItem('scratch:foldedPools') ?? '{}')).toMatchObject({ foldedIn: ['sermon-1'] });
   });
 
   it('folds after a failed recovered recording is discarded even though its error remains', async () => {

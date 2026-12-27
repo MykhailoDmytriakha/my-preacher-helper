@@ -46,6 +46,7 @@ const undoReceipt = { operationId: 'undo-request', acceptedUndo: Promise.resolve
 const placementArgs = ([ids, place, beforeId]: Parameters<Props['onPlace']>) => [ids, place, beforeId] as const;
 function boardProps(overrides: Partial<Props> = {}): Props {
   return {
+    sermonId: 'sermon-1',
     notes,
     outline,
     capture: null,
@@ -700,18 +701,28 @@ describe('ScratchSortingBoard', () => {
       expect(screen.queryByRole('button', { name: 'scratch.sort.showPool' })).not.toBeInTheDocument();
     });
 
-    it('keeps the pool folded on this device for the next board', async () => {
+    it('keeps the pool folded for this sermon and leaves another sermon\'s notes in sight', async () => {
       const user = userEvent.setup();
       const { unmount } = renderBoardWithRerender();
       await user.click(screen.getByRole('button', { name: 'scratch.sort.hidePool' }));
-      expect(JSON.parse(window.localStorage.getItem('scratch:poolPanel') ?? '{}')).toMatchObject({ folded: true });
+      expect(JSON.parse(window.localStorage.getItem('scratch:foldedPools') ?? '{}')).toMatchObject({ foldedIn: ['sermon-1'] });
 
-      // Another sermon's board, opened later on this device, starts folded.
       unmount();
       resetPoolPanelForTests();
+      const other = renderBoardWithRerender({ sermonId: 'sermon-2' });
+      expect(screen.queryByRole('button', { name: 'scratch.sort.showPool' })).not.toBeInTheDocument();
+      other.unmount();
+
+      // The same sermon, opened later on this device, stays as it was left.
       renderBoard();
       // The rail is drawn; the column stays mounted under it (only hidden by CSS on wide screens), so a phone still sees it.
       expect(screen.getByRole('button', { name: 'scratch.sort.showPool' })).toBeInTheDocument();
+    });
+
+    it('opens every sermon with its notes in sight after the earlier choice for all sermons', () => {
+      window.localStorage.setItem('scratch:poolPanel', JSON.stringify({ folded: true, __savedAt: 1 }));
+      renderBoard();
+      expect(screen.queryByRole('button', { name: 'scratch.sort.showPool' })).not.toBeInTheDocument();
     });
 
     it('moves the keyboard to the paired button when it folds and shows', async () => {

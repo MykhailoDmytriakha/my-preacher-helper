@@ -85,6 +85,7 @@ describe('SermonPage empty thoughts column with scratch notes', () => {
     );
 
     expect((await screen.findAllByText('sermon.materialEmpty.atomsBandNoNote')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('First scratch note').length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId('thoughts-empty-atoms')[0]).toHaveTextContent('1');
+    expect(screen.getAllByTestId('thoughts-empty-sort').length).toBeGreaterThan(0);
   });
 });

@@ -390,6 +390,7 @@ export default function ScratchPanel({
   return (
     <div data-scratch-count={capturedNotes.length}>
       <ScratchSortingBoard
+        sermonId={sermonId}
         notes={capturedNotes}
         outline={outline}
         capture={capture}

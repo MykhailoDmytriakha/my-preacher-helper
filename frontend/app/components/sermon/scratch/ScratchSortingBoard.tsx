@@ -66,6 +66,8 @@ const SECONDARY = 'inline-flex items-center justify-center rounded-lg border bor
 const INPUT = 'min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-900 placeholder-gray-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-200 md:text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:focus:ring-violet-900/50';
 
 interface ScratchSortingBoardProps {
+  /** The sermon on the board: its pool is folded or shown on its own. */
+  sermonId: string;
   notes: ScratchNote[];
   outline?: SermonOutline;
   /** Recording and «Написать набросок» — they open the pool, on every width. */
@@ -100,20 +102,27 @@ interface ScratchSortingBoardProps {
   railVoiceUnavailable?: string | null;
 }
 
+/** More sermons than anyone sorts at once; the longest untouched one is forgotten and opens with its pool shown. */
+const FOLDED_SERMONS_KEPT = 100;
+
 /**
- * Whether the pool beside the plan is folded into a rail, kept on this device (`utils/deviceChoice.ts`): folded once,
- * it stays folded for every sermon here until shown again. A phone does not use it — there the pool is a tab.
+ * The sermons whose pool was folded into a rail, kept on this device (`utils/deviceChoice.ts`). The choice belongs to
+ * the sermon it was made in: folded there, the pool stays folded there until shown again, and another sermon still
+ * opens with its notes in sight (owner, 2026-12-26: a new sermon showed only the number 4 instead of its four notes).
+ * The earlier record (`scratch:poolPanel`, one choice for all sermons) is not read, and a tab
+ * still on that version cannot write over this one. A phone does not use it — there the pool is a tab.
  */
-const poolPanelChoice = deviceChoice<{ folded: boolean }>({
-  key: 'scratch:poolPanel',
+const poolPanelChoice = deviceChoice<{ foldedIn: string[] }>({
+  key: 'scratch:foldedPools',
   parse: (raw) => {
     try {
-      return { folded: Boolean(raw && (JSON.parse(raw) as { folded?: unknown }).folded === true) };
+      const foldedIn = raw ? (JSON.parse(raw) as { foldedIn?: unknown } | null)?.foldedIn : null;
+      return { foldedIn: Array.isArray(foldedIn) ? foldedIn.filter((id): id is string => typeof id === 'string') : [] };
     } catch {
-      return { folded: false };
+      return { foldedIn: [] };
     }
   },
-  fallback: { folded: false },
+  fallback: { foldedIn: [] },
 });
 
 /** Tests start from a pool that is shown: clearing storage alone leaves the choice the page already holds. */
@@ -211,7 +220,7 @@ function DropZone({ id, className, activeClass, readyClass = '', children, ariaL
  * point come first. A phone gets two tabs, a bar at the bottom and choices from below.
  */
 export default function ScratchSortingBoard({
-  notes, outline, capture, isReadOnly, isNoteLocked = false, isScratchDraft, isReviewing = false, pointThoughtCount, renderText, onDelete,
+  sermonId, notes, outline, capture, isReadOnly, isNoteLocked = false, isScratchDraft, isReviewing = false, pointThoughtCount, renderText, onDelete,
   onPlace, onCreatePoint, onAddPoint, onAddSubPoint, onRemovePoint, onRenameTitle, onRemoveSubPoint, onRailCapture,
   captureBusy = false, incomingTakes = [], railVoiceUnavailable = null,
 }: ScratchSortingBoardProps) {
@@ -225,16 +234,17 @@ export default function ScratchSortingBoard({
   const [grouping, setGrouping] = useState<{ submittedIds?: string[] } | null>(null);
   const [drag, setDrag] = useState<{ id: string; folded: boolean } | null>(null);
   const dragging = drag?.id ?? null;
-  const { folded: poolFolded } = poolPanelChoice.useChoice();
+  const poolFolded = poolPanelChoice.useChoice().foldedIn.includes(sermonId);
   // Active capture, selected notes and their open form keep the pool visible.
   // During a drag, keep its starting width so the drop targets stay in place.
   const poolBusy = selected.length > 0 || captureBusy || Boolean(grouping);
   const folded = drag?.folded ?? (poolFolded && !poolBusy);
   const foldPool = useCallback((next: boolean) => {
-    const saved = poolPanelChoice.save({ folded: next });
+    const others = poolPanelChoice.readFresh().foldedIn.filter((id) => id !== sermonId);
+    const saved = poolPanelChoice.save({ foldedIn: next ? [...others, sermonId].slice(-FOLDED_SERMONS_KEPT) : others });
     // Storage that refused it or read back something else says so (`.howto/keep-a-device-choice.md`).
     if (saved !== 'kept') recordDiagnostic('setting', { source: 'board', code: 'scratchPool-folded', result: `${next ? 'on' : 'off'}-${saved}` });
-  }, []);
+  }, [sermonId]);
   // The button pressed goes away with the form it belonged to; the keyboard lands on its pair, not on the page.
   const showPoolRef = useRef<HTMLButtonElement>(null);
   const hidePoolRef = useRef<HTMLButtonElement>(null);

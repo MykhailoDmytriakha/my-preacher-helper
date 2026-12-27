@@ -6,7 +6,7 @@ jest.unmock('rehype-sanitize');
 import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 
-import SourceNoteSection, { atomsOwnedByNotes } from '@/components/sermon/SourceNoteSection';
+import SourceNoteSection from '@/components/sermon/SourceNoteSection';
 import { useSourceNotes } from '@/hooks/useSermonNoteLinks';
 
 import type { ScratchNote, Sermon, StudyNote } from '@/models/models';
@@ -164,28 +164,6 @@ describe('nothing is invented for a sermon with no note', () => {
   });
 });
 
-describe('atomsOwnedByNotes — the link decides, not the heading', () => {
-  it('claims an atom whose remembered heading was renamed away', () => {
-    const owned = atomsOwnedByNotes([aNote()], [anAtom('a1', 'текст', 'Заголовка больше нет')]);
-
-    expect(owned.has('a1')).toBe(true);
-  });
-
-  it('leaves an atom that names no note to whoever else shows it', () => {
-    const loose: ScratchNote = { id: 'a2', text: 'записано голосом', createdAt: '2026-09-02T00:00:00.000Z' };
-    const owned = atomsOwnedByNotes([aNote()], [loose]);
-
-    expect(owned.has('a2')).toBe(false);
-  });
-
-  it('leaves an atom cut from a note this sermon is not built on', () => {
-    const owned = atomsOwnedByNotes([aNote()], [anAtom('a3', 'чужое', 'Девять глав одних имён', 'other-note')]);
-
-    expect(owned.has('a3')).toBe(false);
-  });
-});
-
-
 describe('historical heading identities', () => {
   it('keeps a unique legacy cutter heading attached after projecting literal code correctly', () => {
     linkNotes([aNote({ content: '## `**stars**`\nBody.' })]);
@@ -233,10 +211,5 @@ describe('an analysis beside the sermon', () => {
     const href = new URL(screen.getByTestId('source-note-open').getAttribute('href') ?? '', 'https://app.invalid');
     expect(href.pathname).toBe('/bible');
     expect(Object.fromEntries(href.searchParams)).toMatchObject({ analysis: 'a1', mode: 'view' });
-  });
-
-  it('claims no atoms: an atom naming the analysis stays with the sermon\'s own', () => {
-    const atom = anAtom('x1', 'Мысль', '', 'a1');
-    expect(atomsOwnedByNotes([anAnalysis()], [atom]).has('x1')).toBe(false);
   });
 });
