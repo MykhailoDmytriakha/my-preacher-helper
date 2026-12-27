@@ -81,6 +81,9 @@ function AutoHeight({
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [height, setHeight] = useState<number | undefined>(undefined);
   const lastHeight = useRef<number | undefined>(undefined);
+  /** Out of sight (its host is `display: none`) the box measures 0 by 0: that is not a height to move to or from. */
+  const wasHidden = useRef(true);
+  const [instant, setInstant] = useState(true);
   const unclipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /**
    * Clip only while the height moves. At rest a button that grows on hover, its shadow and its focus
@@ -89,8 +92,17 @@ function AutoHeight({
    * frame late and let the new content spill over what lies below for that frame.
    */
   const clipWhileMoving = useCallback((next: number) => {
+    const appeared = wasHidden.current;
+    wasHidden.current = false;
     if (next === lastHeight.current) return;
     lastHeight.current = next;
+    setInstant(appeared);
+    if (appeared) {
+      // Just shown (the folded pool opened): it stands at its full height at once, with nothing cut or growing.
+      if (boxRef.current) boxRef.current.style.height = `${next}px`;
+      setHeight(next);
+      return;
+    }
     if (boxRef.current) boxRef.current.style.overflow = "hidden";
     if (unclipTimer.current) clearTimeout(unclipTimer.current);
     unclipTimer.current = setTimeout(() => {
@@ -109,7 +121,9 @@ function AutoHeight({
     }
     const observer = new ResizeObserverCtor((entries) => {
       const cr = entries[0]?.contentRect;
-      if (cr && typeof cr.height === "number") clipWhileMoving(cr.height);
+      if (!cr || typeof cr.height !== "number") return;
+      if (cr.width === 0 && cr.height === 0) wasHidden.current = true;
+      else clipWhileMoving(cr.height);
     });
     observer.observe(containerRef.current);
     return () => observer.disconnect();
@@ -121,7 +135,7 @@ function AutoHeight({
       className={className}
       initial={false}
       animate={height !== undefined ? { height } : undefined}
-      transition={{ duration, ease: "easeInOut", delay }}
+      transition={instant ? { duration: 0 } : { duration, ease: "easeInOut", delay }}
     >
       <div ref={containerRef}>{children}</div>
     </motion.div>

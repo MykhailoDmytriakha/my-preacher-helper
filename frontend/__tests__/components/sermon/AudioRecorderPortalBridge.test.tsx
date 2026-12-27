@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import React from 'react';
 
 import '@testing-library/jest-dom';
@@ -133,5 +133,40 @@ describe('AudioRecorderPortalBridge', () => {
 
     unmount();
     expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('stands at its full height at once when its hidden place is shown again', () => {
+    const portalTarget = document.createElement('div');
+    document.body.appendChild(portalTarget);
+    let measure: (width: number, height: number) => void = () => undefined;
+    Object.defineProperty(window, 'ResizeObserver', {
+      configurable: true,
+      writable: true,
+      value: jest.fn().mockImplementation((cb: (entries: ResizeObserverEntry[]) => void) => {
+        measure = (width, height) => act(() => cb([{ contentRect: { width, height } } as ResizeObserverEntry]));
+        return { observe: jest.fn(), disconnect: jest.fn() };
+      }),
+    });
+    const { unmount } = render(<AudioRecorderPortalBridge {...commonProps} portalTarget={portalTarget} isReadOnly={false} />);
+    const box = portalTarget.firstElementChild as HTMLElement;
+
+    // Mounted out of sight, then shown.
+    measure(0, 0);
+    measure(370, 56);
+    expect(box.style.height).toBe('56px');
+    expect(box.style.overflow).not.toBe('hidden');
+
+    // Hidden: the box keeps its height, so showing it again moves nothing.
+    measure(0, 0);
+    expect(box.style.height).toBe('56px');
+    measure(270, 80);
+    expect(box.style.height).toBe('80px');
+    expect(box.style.overflow).not.toBe('hidden');
+
+    // In sight, a change of the content still glides.
+    measure(270, 140);
+    expect(box.style.overflow).toBe('hidden');
+    unmount();
+    portalTarget.remove();
   });
 });
