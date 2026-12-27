@@ -165,12 +165,16 @@ type KeptNavigation = { response: Response; deadlineMs?: number };
  * handed over at once: an error, a redirect, or what the caller says is another kind (`replaceable` — for
  * a client-side navigation, anything Next would not apply as a payload). Past the deadline, or when the
  * network fails, the copy answers and the late answer stops downloading, however late its headers come.
+ * `complete` — what else the answer needs before it may be handed over (a page needs its code, `documentCode.ts`):
+ * it shares the deadline, and its failure is a failure of the network. It is not stopped at the deadline: what comes
+ * later is there for the next try, so every try brings the new build nearer.
  * Used for client-side navigations (their kept payload) and the start of the app (the precached offline
  * shell, `sw.ts`).
  */
 export async function answerWithinDeadline(network: Promise<Response>, kept: () => Promise<KeptNavigation | undefined>,
-  { deadlineMs, storageTimeoutMs = STORAGE_TIMEOUT_MS, replaceable = () => true }:
-  { deadlineMs: number; storageTimeoutMs?: number; replaceable?: (answer: Response) => boolean }): Promise<Response> {
+  { deadlineMs, storageTimeoutMs = STORAGE_TIMEOUT_MS, replaceable = () => true, complete }:
+  { deadlineMs: number; storageTimeoutMs?: number; replaceable?: (answer: Response) => boolean;
+    complete?: (answer: Response) => Promise<void> }): Promise<Response> {
   const started = performance.now();
   const lookup = withinMs(kept(), storageTimeoutMs).catch(() => undefined);
   // Storage answers in milliseconds: a copy it finds shortly after the network's first answer still
@@ -183,9 +187,14 @@ export async function answerWithinDeadline(network: Promise<Response>, kept: () 
   const whole = network.then(async answer => {
     if (abandoned || !answer.ok || answer.redirected || !replaceable(answer)) return answer;
     const body = answer.clone();
-    if (typeof body.body?.getReader !== 'function') { await body.arrayBuffer(); return answer; }
-    reading = body.body.getReader();
-    while (!(await reading.read()).done) { /* the whole answer, read to its end */ }
+    const completed = complete?.(answer.clone());
+    // The body may break first; the other failure is then nobody's news.
+    completed?.catch(() => undefined);
+    if (typeof body.body?.getReader === 'function') {
+      reading = body.body.getReader();
+      while (!(await reading.read()).done) { /* the whole answer, read to its end */ }
+    } else await body.arrayBuffer();
+    await completed;
     return answer;
   });
   // What is left of the deadline: a copy found after it answers at once, unless the network is whole by then.

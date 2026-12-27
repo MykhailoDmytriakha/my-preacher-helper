@@ -563,7 +563,7 @@ describe('service worker transport boundary', () => {
       const original = globalThis.fetch;
       globalThis.fetch = jest.fn(fetchImpl) as typeof fetch;
       const handler = startRule().handler as (options: { request: Request; event: unknown; url: URL }) => Promise<Response>;
-      const result = handler({ request: new Request(START), event: { preloadResponse: Promise.resolve(undefined) }, url: new URL(START) });
+      const result = handler({ request: new Request(START), event: { preloadResponse: Promise.resolve(undefined), waitUntil: jest.fn() }, url: new URL(START) });
       return result.finally(() => { globalThis.fetch = original; });
     };
 
@@ -592,7 +592,7 @@ describe('service worker transport boundary', () => {
       const handler = startRule().handler as (options: { request: Request; event: unknown; url: URL }) => Promise<Response>;
       const refused = Promise.reject(new Error('preload failed')); refused.catch(() => undefined);
       try {
-        const opened = await handler({ request: new Request(START), event: { preloadResponse: refused }, url: new URL(START) });
+        const opened = await handler({ request: new Request(START), event: { preloadResponse: refused, waitUntil: jest.fn() }, url: new URL(START) });
         expect(await opened.text()).toBe('fetched start');
       } finally { globalThis.fetch = original; }
     });
@@ -609,7 +609,7 @@ describe('service worker transport boundary', () => {
           const handler = rule?.handler as undefined | ((options: { request: Request; event: unknown; url: URL }) => Promise<Response>);
           // A document outside the bounded rule follows the ordinary pending network request.
           const response = handler
-            ? handler({ request: new Request(href), event: { preloadResponse: Promise.resolve(undefined) }, url: new URL(href) })
+            ? handler({ request: new Request(href), event: { preloadResponse: Promise.resolve(undefined), waitUntil: jest.fn() }, url: new URL(href) })
             : fetch(href);
           const observed = response.then(answer => { finished = true; return answer; });
           await jest.advanceTimersByTimeAsync(3001);
@@ -623,7 +623,7 @@ describe('service worker transport boundary', () => {
       const url = new URL(href);
       const rule = mockOptions.runtimeCaching.find(candidate => candidate.matcher(opened(href)))!;
       const handler = rule.handler as (args: { request: Request; event: unknown; url: URL }) => Promise<Response>;
-      return handler({ request: new Request(href), event: { preloadResponse: network }, url });
+      return handler({ request: new Request(href), event: { preloadResponse: network, waitUntil: jest.fn() }, url });
     }
 
     it.each(['/sermons/warm-document/plan/manual?planView=preaching', '/sermons/warm-document/plan?planView=preaching'])(

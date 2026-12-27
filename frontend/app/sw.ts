@@ -4,6 +4,7 @@ import { CacheFirst, NetworkFirst, NetworkOnly, Serwist } from "serwist";
 import { unavailableBibleAsset } from "./utils/bibleAssetResponse";
 import { BIBLE_CROSSREFS_CACHE, isBibleCrossRefsPath, isCrossRefsShaped } from "./utils/bibleCrossRefsCache";
 import { BIBLE_TEXT_CACHE, isBibleTextAnswer, isBibleTextPath, isBookShaped } from "./utils/bibleTextCache";
+import { bringCodeOf } from "./utils/documentCode";
 import { createOfflinePageStorage } from "./utils/offlinePageStorage";
 import { NAVIGATION_DEADLINE_MS, OFFLINE_PAGE_SEEN, OFFLINE_RSC_MAX_ENTRIES, WARM_DOCUMENT_DEADLINE_MS, answerWithinDeadline, createOfflineRscNavigation, isRememberedPage, isRscNavigation } from "./utils/offlineRscNavigation";
 import { isPreachingShellDocument, resolveOfflineShellRoute } from "./utils/offlineShellRoutes";
@@ -128,7 +129,20 @@ const runtimeCaching: RuntimeCaching[] = [
         ]);
         return response ? { response, deadlineMs: warm ? WARM_DOCUMENT_DEADLINE_MS : undefined } : undefined;
       },
-      { deadlineMs: NAVIGATION_DEADLINE_MS },
+      {
+        deadlineMs: NAVIGATION_DEADLINE_MS,
+        // A page of a build newer than this worker is handed over with its styles and scripts, or not at all.
+        complete: answer => {
+          const ready = answer.text().then(html => bringCodeOf(html, {
+            origin: self.origin,
+            held: address => serwist.getPrecacheKeyForUrl(address) !== undefined,
+            caches: self.caches,
+          }));
+          // The app on the device may have answered already: the files still come, for the next try.
+          event.waitUntil(ready.catch(() => undefined));
+          return ready;
+        },
+      },
     ),
   },
   ...defaultCache.map<RuntimeCaching>(rule => {
