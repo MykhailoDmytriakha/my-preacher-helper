@@ -231,6 +231,27 @@ describe('the current owner of a held verse', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 
+  // BUG-20261220-lost-lift-locks-verse-holds: iPadOS can end a contact without a word to the page.
+  it.each([
+    ['takes the hold of a finger alone on the glass when the last finger\'s lift was never heard', 'touch', 1],
+    ['takes the hold of a finger alone on the glass when the Pencil\'s lift was never heard', 'pen', 1],
+    ['gives no hold to a second finger while the first is down', 'touch', 2],
+    ['gives no hold to a finger while the Pencil is down', 'pen', 2],
+  ])('%s', (_name, heldBy, onTheGlass) => {
+    render(<Reader />);
+    pointer(verse(), 'pointerdown', heldBy);
+    advance(50);
+    const second = screen.getByText('Second verse.');
+    const next = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 40, clientY: 80, button: 0 });
+    Object.defineProperties(next, { pointerType: { value: 'touch' }, pointerId: { value: 2 } });
+    fireEvent(second, next);
+    const touch = new Event('touchstart', { bubbles: true, cancelable: true });
+    Object.defineProperties(touch, { touches: { value: { length: onTheGlass } }, changedTouches: { value: [] } });
+    act(() => { second.dispatchEvent(touch); });
+    advance(LONG_PRESS_MS + 30);
+    expect(chosen()).toEqual([onTheGlass === 1 ? '1:2' : '1:1']);
+  });
+
   it('accepts a new hold after the person puts the tool down', () => {
     const { rerender } = render(<Reader enabled={false} />);
     rerender(<Reader />);

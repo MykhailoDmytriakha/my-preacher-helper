@@ -63,6 +63,8 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
   const penRefusal = useRef<PenRefusal | null>(null);
   /** The pointer whose press is being held: another finger touching meanwhile does not take the hold over (Codex, 02.11). */
   const holder = useRef<number | null>(null);
+  /** A press turned away because another contact held the text, until it is known whether that contact is still there. */
+  const turnedAway = useRef<PointerEvent<HTMLElement> | null>(null);
   /** The click being judged while choosing several: the verse it is on and whether Shift was held. */
   const clickRef = useRef<{ at: VerseAt; shift: boolean } | null>(null);
   const { state, handlers } = useLongPress({
@@ -121,6 +123,7 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
    * lift by the same rule a click is (`penTapWithoutClick`). A control in the text keeps its own touch and click.
    */
   const pressCount = useRef(0);
+  const pressDown = useRef<(event: PointerEvent<HTMLElement>) => void>(() => undefined);
   const reportedPress = useRef(-1);
   /** When the last Pencil touch on a verse was taken from the system at its start: no click will follow its tap. */
   const penTouchTakenAt = useRef<number | null>(null);
@@ -145,6 +148,14 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
       if (lastTouch.current && dropSystemSelection(article)) say('selection-cleared');
     };
     const onTouchStart = (event: TouchEvent) => {
+      // iPadOS can end a contact without a word to the page. This one alone on the glass says that the holder's is gone, as
+      // for the verse's menu (`VerseMenu`): the press turned away a moment ago is taken after all.
+      const waiting = turnedAway.current;
+      turnedAway.current = null;
+      if (waiting && event.touches?.length === 1) {
+        holder.current = null;
+        pressDown.current(waiting);
+      }
       if (!event.cancelable || !Array.from(event.changedTouches).some(isStylus)) return;
       const target = event.target instanceof Element ? event.target : null;
       // A verse's own row only: a comment under it opens on its click, a control keeps its own (Codex review, 18.12).
@@ -190,7 +201,11 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
     penTapJudgedAt.current = null;
     const pen = event.pointerType === 'pen';
     pressCount.current += 1;
-    if (holder.current !== null && holder.current !== event.pointerId) return;
+    turnedAway.current = null;
+    if (holder.current !== null && holder.current !== event.pointerId) {
+      turnedAway.current = event;
+      return;
+    }
     // A Pencil's menu stands as a finger's does: the verse lifted, the menu beside it.
     lastTouch.current = event.pointerType !== 'mouse';
     const othersPress = !copy.picking && onControl(event.target);
@@ -200,9 +215,11 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
     holder.current = pressRef.current ? event.pointerId : null;
     if (pressRef.current) handlers.onPointerDown?.(event);
   };
+  pressDown.current = onPointerDown;
   // The holder's pointer gone: the next press, of any pointer, may hold.
   const release = (event: PointerEvent<HTMLElement>) => {
     if (event.pointerId === holder.current) holder.current = null;
+    if (event.pointerId === turnedAway.current?.pointerId) turnedAway.current = null;
     if (penPress.current?.pointerId === event.pointerId) penPress.current = null;
     const refusal = penRefusal.current;
     if (refusal?.pointerId !== event.pointerId) return;
