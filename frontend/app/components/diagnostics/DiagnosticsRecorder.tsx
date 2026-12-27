@@ -2,9 +2,11 @@
 
 import { useEffect } from 'react';
 
+import { insideBeside } from '@/components/bible/beside/frame';
 import { useShellPathname } from '@/hooks/useShellPathname';
 import { useAuth } from '@/providers/AuthProvider';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
+import { askAtLaunch } from '@/utils/keepStorage';
 import { runtimeErrorDetails } from '@/utils/runtimeErrorDetails';
 
 /** One recorder above startup gates, with the actual address even in the precached offline shell. */
@@ -18,6 +20,8 @@ export function DiagnosticsRecorder({ pathname }: { pathname: string }) {
   const { user, loading } = useAuth();
   useEffect(() => { recordDiagnostic('route', { route: pathname }); }, [pathname]);
   useEffect(() => { recordDiagnostic('auth', { authenticated: Boolean(user), loading }); }, [user, loading]);
+  // The Bible beside a page is the same site in the same launch.
+  useEffect(() => (insideBeside() ? undefined : askAtLaunch()), []);
   useEffect(() => {
     window.dispatchEvent(new Event('mph:application-ready'));
     recordDiagnostic('boot', { online: navigator.onLine, visible: document.visibilityState === 'visible' });

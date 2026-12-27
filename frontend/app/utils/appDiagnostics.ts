@@ -1,5 +1,6 @@
 import { getDeviceStorageHealth, subscribeDeviceStorage, subscribeStorageRelease, type SilentStorage } from '@/utils/deviceStorage';
 import { safeRuntimeErrorMetadata, type RuntimeErrorMetadata } from '@/utils/runtimeErrorDetails';
+import { storagePromise } from '@/utils/storagePromise';
 
 /**
  * Bounded, content-free device diagnostics. Never store raw errors, URLs or documents.
@@ -25,6 +26,7 @@ const PER_KIND: Partial<Record<EventName, number>> = {
   'runtime-error': 12, 'unhandled-rejection': 12,
   // One line says the bar stopped deciding; a window dragged across a width it cannot settle at would write many.
   'bar-fit': 5,
+  'storage-promise': 5,
 };
 const SESSION = Date.now();
 const EVENTS = [
@@ -35,6 +37,8 @@ const EVENTS = [
   'freshness-check', 'freshness-error', 'freshness-timeout', 'freshness-late-response', 'freshness-late-error',
   // What the opening page found of its device's records (`localMirror.client.ts`): whole, rolled back, lost, or no answer.
   'device-mirror',
+  // The browser asked to promise it will not clear this site's storage: for what, and its answer (`keepStorage.ts`).
+  'storage-promise',
   'freshness-deferred', 'storage-silent', 'storage-answered', 'storage-release',
   'edit', 'dictation', 'sync-trouble',
   // A stroke of the Bible marks: what drew it, and how it ended (`components/bible/marks`).
@@ -258,7 +262,7 @@ function editQueueSummary() {
  * WHAT THE BROWSER PROMISED ABOUT THIS SITE'S STORAGE (BUG-20261203-undelivered-work-waits-for-the-app-to-be-opened).
  * Work done without a network waits on this device until the app is opened with one, so the report says whether the
  * browser keeps the storage (`persisted()`), how much is used and allowed (`estimate()`). Numbers and one flag, never a
- * word of the person. It only DESCRIBES: the promise itself is asked for in `data-engine/undeliveredStorage.client.ts`.
+ * word of the person. It only DESCRIBES: the promise itself is asked for in `keepStorage.ts`, which says here whether it asked and what came.
  * The answers are asynchronous and the report is not, so they are measured ahead and the report reads the last one.
  */
 const STORAGE_PROBE_TIMEOUT_MS = 1000;
@@ -334,6 +338,7 @@ export function buildDiagnosticReport() {
     retention: { ...DIAGNOSTIC_RETENTION, perKind: PER_KIND },
     storage: { silent: getDeviceStorageHealth().silent.map(({ database, since }) => ({ database, silentForMs: Math.max(0, Date.now() - since) })) },
     browserStorage: browserStorageSummary(),
+    storagePromise: storagePromise(),
     deviceRecords: deviceRecords(),
     edits: editQueueSummary(),
     events: diagnosticEvents(),
