@@ -10,6 +10,7 @@ import { AnalysisIcon } from '@/components/Icons';
 import Switch from '@/components/ui/Switch';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useModalLayer } from '@/hooks/useModalLayer';
+import { pageMatches } from '@/utils/pageWidth';
 import { useTranslation } from '@locales/useTranslation';
 
 import { useSheetPull } from '../useSheetPull';
@@ -32,7 +33,7 @@ const PHONE = '(max-width: 767px), (max-height: 500px)';
 /** Narrower than this the side panel is not there, and what it says is said over the text. */
 const NO_PANEL = '(max-width: 1023px)';
 
-const matchesNow = (query: string) => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+const matchesNow = (query: string) => typeof window !== 'undefined' && pageMatches(query);
 
 /** Whether the analysis takes its phone form; read at once on the first paint, so a phone never shows the wide header first. */
 export function usePhoneAnalysis(): boolean {

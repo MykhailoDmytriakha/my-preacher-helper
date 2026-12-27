@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 
 import { takesMove } from '@/components/bible/beside/frameTouch';
 import { ReaderSheet } from '@/components/bible/ReaderSheet';
@@ -12,12 +12,21 @@ const open = (barShown = true) => {
   render(<ReaderSheet titleId="title" onClose={close} grow><h2 id="title">found</h2><div data-testid="list" style={{ overflowY: 'auto' }}><p>verse</p></div></ReaderSheet>);
 };
 const sheet = () => screen.getByRole('dialog');
-const finger = (on: Element, ...ys: number[]) => {
-  const touch = (y: number) => ({ touches: [{ clientX: 100, clientY: y }] });
-  fireEvent.touchStart(on, touch(ys[0]));
-  ys.slice(1).forEach((y) => fireEvent.touchMove(on, touch(y)));
+/** The finger's own clock: the sheet reads the speed from the events' time, and the machine's would make a slow run a slow finger. */
+let clock = 0;
+const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', on: Element, touches: { clientX: number; clientY: number }[], after = 16) => {
+  clock += after;
+  const event = createEvent[type](on, { touches });
+  Object.defineProperty(event, 'timeStamp', { value: clock });
+  fireEvent(on, event);
 };
-const lift = (on: Element) => fireEvent.touchEnd(on, { touches: [] });
+const finger = (on: Element, ...ys: number[]) => {
+  touch('touchStart', on, [{ clientX: 100, clientY: ys[0] }]);
+  ys.slice(1).forEach((y) => touch('touchMove', on, [{ clientX: 100, clientY: y }]));
+};
+/** Held where it is: a finger that stood still is no flick. */
+const hold = (on: Element, y: number) => touch('touchMove', on, [{ clientX: 100, clientY: y }], 200);
+const lift = (on: Element) => touch('touchEnd', on, []);
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -40,11 +49,28 @@ it('goes with the finger from its head and closes when pulled far', () => {
 it('comes back when let go after a little, and a card of a wide screen stays', () => {
   open();
   finger(screen.getByText('found'), 100, 130);
-  act(() => { jest.advanceTimersByTime(200); });
+  hold(screen.getByText('found'), 130);
   lift(screen.getByText('found'));
   act(() => { jest.advanceTimersByTime(300); });
   expect(sheet().style.transform).toBe('');
   expect(close).not.toHaveBeenCalled();
+});
+
+it('a low sheet goes sooner than a tall one', () => {
+  const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600);
+  open();
+  const pull = () => {
+    const head = screen.getByText('found');
+    finger(head, 100, 180);
+    hold(head, 180);
+    lift(head);
+    act(() => { jest.advanceTimersByTime(300); });
+  };
+  pull();
+  expect(close).not.toHaveBeenCalled();
+  height.mockReturnValue(166);
+  pull();
+  expect(close).toHaveBeenCalledTimes(1);
 });
 
 it('is no sheet to pull where it shows no bar', () => {
@@ -78,7 +104,7 @@ it('a second finger ends the pull and the sheet is back in its place', () => {
   open();
   const head = screen.getByText('found');
   finger(head, 100, 155);
-  fireEvent.touchStart(head, { touches: [{ clientX: 100, clientY: 155 }, { clientX: 200, clientY: 200 }] });
+  touch('touchStart', head, [{ clientX: 100, clientY: 155 }, { clientX: 200, clientY: 200 }]);
   lift(head);
   expect(sheet().style.transform).toBe('');
   expect(close).not.toHaveBeenCalled();
@@ -88,7 +114,7 @@ it('a touch that shook by a pixel after a quick pull closes nothing', () => {
   open();
   const head = screen.getByText('found');
   finger(head, 100, 120, 190);
-  fireEvent.touchCancel(head, { touches: [] });
+  touch('touchCancel', head, []);
   finger(head, 100, 101);
   lift(head);
   act(() => { jest.advanceTimersByTime(300); });
@@ -141,9 +167,17 @@ it('a second finger beside the sheet ends the pull too', () => {
   open();
   const head = screen.getByText('found');
   finger(head, 100, 300);
-  fireEvent.touchStart(document.body, { touches: [{ clientX: 100, clientY: 300 }, { clientX: 20, clientY: 20 }] });
+  touch('touchStart', document.body, [{ clientX: 100, clientY: 300 }, { clientX: 20, clientY: 20 }]);
   lift(head);
   act(() => { jest.advanceTimersByTime(300); });
   expect(sheet().style.transform).toBe('');
   expect(close).not.toHaveBeenCalled();
+});
+
+it('leaves alone a place the window has got meanwhile', () => {
+  open();
+  finger(screen.getByText('found'), 100, 130);
+  sheet().style.transform = 'translate(-50%, -50%)';
+  touch('touchCancel', screen.getByText('found'), []);
+  expect(sheet().style.transform).toBe('translate(-50%, -50%)');
 });

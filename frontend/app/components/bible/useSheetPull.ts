@@ -6,6 +6,8 @@ import { takesMove } from './beside/frameTouch';
 
 /** Pulled this far, or flicked this fast (px a ms), it goes; let go sooner, it comes back. */
 const GOES_AFTER = 110;
+/** A low sheet goes sooner: two rows of buttons have not so far to be pulled. */
+const GOES_AFTER_SHARE = 0.4;
 const FLICK = 0.55;
 /** A flick is a move, not a touch that shook. */
 const FLICKED = 24;
@@ -31,9 +33,13 @@ export function useSheetPull(sheet: RefObject<HTMLElement | null>, bar: RefObjec
     let speed = 0;
     let leaving = 0;
     const still = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    // The place of a window in the middle of a wide screen is a transform too: only the one set here is taken away.
+    let set = '';
     const put = (by: number, ms: number) => {
       own.style.transition = ms && !still() ? `transform ${ms}ms cubic-bezier(0.25, 0.8, 0.3, 1)` : 'none';
+      if (!by && own.style.transform !== set) return;
       own.style.transform = by ? `translateY(${by}px)` : '';
+      set = own.style.transform;
     };
     /** Something opened over it meanwhile is not closed from under the person. */
     const onTop = () => {
@@ -82,7 +88,7 @@ export function useSheetPull(sheet: RefObject<HTMLElement | null>, bar: RefObjec
     };
     const up = (event: TouchEvent) => {
       if (pulled === null) return;
-      const goes = event.type === 'touchend' && onTop() && (pulled > GOES_AFTER || pulled > FLICKED && speed > FLICK && event.timeStamp - seen.at < 80);
+      const goes = event.type === 'touchend' && onTop() && (pulled > Math.min(GOES_AFTER, (own.offsetHeight || Infinity) * GOES_AFTER_SHARE) || pulled > FLICKED && speed > FLICK && event.timeStamp - seen.at < 80);
       start = null;
       pulled = null;
       if (!goes) {

@@ -16,6 +16,9 @@ const REACH = AIR - 0.5;
 
 /** What a thing of the page takes in the same pixels as the box. */
 export type Span = { left: number; right: number; top: number; bottom: number };
+/** `loose` — it answers past its own edge, how far is not known: it is passed in strides. */
+export type Pressed = Span & { of?: Element; loose?: boolean };
+const STRIDE = 8;
 
 /** The sticker at its place. `scrollbar` — what stands at that side and is not to be covered. */
 export function stickerBox({ edge, side, tx, ty }: StickerPlace, area: Area, scrollbar = 0): Box {
@@ -28,10 +31,11 @@ export function stickerBox({ edge, side, tx, ty }: StickerPlace, area: Area, scr
 }
 
 /** Its own place, or the nearest along the edge that nothing `blocks`; its own when there is none. */
-export function findSpot(place: StickerPlace, area: Area, blocks: (box: Box) => Span | null, scrollbar = 0): Box {
+export function findSpot(place: StickerPlace, area: Area, blocks: (box: Box) => Pressed | null, scrollbar = 0): Box {
   const own = stickerBox(place, area, scrollbar);
   const upright = place.edge === 'side';
   const ends = (box: Box) => (upright ? [box.top, box.top + box.height, area.height] : [box.left, box.left + box.width, area.width]);
+  const moved = (shift: number): Box => (upright ? { ...own, top: own.top + shift } : { ...own, left: own.left + shift });
   // From one blocking thing to just past it, and so on: the narrowest gap that holds the sticker is found.
   const along = (way: 1 | -1): { box: Box; by: number } | null => {
     let shift = 0;
@@ -39,10 +43,18 @@ export function findSpot(place: StickerPlace, area: Area, blocks: (box: Box) => 
     for (let thing = blocks(box); thing; thing = blocks(box)) {
       const [from, to, length] = ends(box);
       const past = way > 0 ? Math.ceil((upright ? thing.bottom : thing.right) + AIR - from) : Math.ceil(to - (upright ? thing.top : thing.left) + AIR);
-      const step = Math.max(1, past);
+      const step = Math.max(thing.loose ? STRIDE : 1, past);
       if (way > 0 ? to + step > length : from - step < 0) return null;
       shift += way * step;
-      box = upright ? { ...own, top: own.top + shift } : { ...own, left: own.left + shift };
+      box = moved(shift);
+      const next = thing.loose ? blocks(box) : null;
+      if (next && next.of !== thing.of) {
+        // Strode from one thing onto another: a narrow gap between them may lie behind.
+        for (let back = 1; back < step; back += 1) {
+          const between = moved(shift - way * back);
+          if (!blocks(between)) return { box: between, by: Math.abs(shift) - back };
+        }
+      }
     }
     return { box, by: Math.abs(shift) };
   };
@@ -99,10 +111,12 @@ function* thingsUnder(box: Box, own: Element | null): Generator<{ element: Eleme
 }
 
 /** Something to press under the box, and the room it takes: a button may answer a finger past its own edge, where it was found is its too. */
-export function pressedUnder(box: Box, own: Element | null): Span | null {
+export function pressedUnder(box: Box, own: Element | null): Pressed | null {
   for (const { element, x, y } of thingsUnder(box, own)) {
-    const rect = element.closest(PRESSED)?.getBoundingClientRect();
-    if (rect) return { left: Math.min(rect.left, x), right: Math.max(rect.right, x), top: Math.min(rect.top, y), bottom: Math.max(rect.bottom, y) };
+    const control = element.closest(PRESSED);
+    const rect = control?.getBoundingClientRect();
+    const loose = rect && (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom);
+    if (control && rect) return { of: control, ...(loose && { loose }), left: Math.min(rect.left, x), right: Math.max(rect.right, x), top: Math.min(rect.top, y), bottom: Math.max(rect.bottom, y) };
   }
   return null;
 }

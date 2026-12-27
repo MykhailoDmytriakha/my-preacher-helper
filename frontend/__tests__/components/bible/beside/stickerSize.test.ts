@@ -58,6 +58,33 @@ describe('a gap that holds it with its air and no more', () => {
   });
 });
 
+describe('a press that reaches all over a card', () => {
+  afterEach(() => { delete (document as unknown as Record<string, unknown>).elementsFromPoint; });
+  it('leaves no narrow gap behind a stride', () => {
+    document.body.innerHTML = '<a href="#"></a><button></button>';
+    const card = document.querySelector('a') as HTMLElement;
+    const button = document.querySelector('button') as HTMLElement;
+    const place = (element: HTMLElement, top: number, bottom: number) => { element.getBoundingClientRect = () => ({ left: 900, right: 1000, top, bottom, width: 100, height: bottom - top }) as DOMRect; };
+    place(card, 100, 120);
+    place(button, 436, 768);
+    // The card answers down to 300: between it and the button the sticker has four pixels to spare.
+    document.elementsFromPoint = (_x, y) => (y <= 300 ? [card] : y >= 436 ? [button] : []);
+    const spot = findSpot(at('side', 'right', 1, 0.4), { width: 1000, height: 768 }, (box) => pressedUnder(box, null));
+    expect(spot.top).toBeGreaterThan(301);
+    expect(spot.top + 128).toBeLessThan(436);
+  });
+  it('is passed in strides, not by a pixel', () => {
+    document.body.innerHTML = '<a href="#"></a>';
+    const card = document.querySelector('a') as HTMLElement;
+    card.getBoundingClientRect = () => ({ left: 900, right: 960, top: 300, bottom: 320, width: 60, height: 20 }) as DOMRect;
+    document.elementsFromPoint = (_x, y) => (y >= 100 && y <= 1600 ? [card] : []);
+    const looks = jest.fn((box: Box) => pressedUnder(box, null));
+    const spot = findSpot(at('side', 'right', 1, 0.5), { width: 1000, height: 2000 }, looks);
+    expect(spot.top).toBeGreaterThan(1600);
+    expect(looks.mock.calls.length).toBeLessThan(250);
+  });
+});
+
 describe('what is under it', () => {
   const rect = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom, width: right - left, height: bottom - top }) as DOMRect;
   const box = { left: 900, top: 100, width: 28, height: 128 };
@@ -72,7 +99,7 @@ describe('what is under it', () => {
 
   it('is a button or a field under it, not one beside it and not an empty margin', () => {
     under('<button></button>', rect(860, 120, 905, 160));
-    expect(pressedUnder(box, null)).toEqual({ left: 860, right: 905, top: 120, bottom: 160 });
+    expect(pressedUnder(box, null)).toMatchObject({ left: 860, right: 905, top: 120, bottom: 160 });
     under('<button></button>', rect(860, 120, 890, 160));
     expect(pressedUnder(box, null)).toBeNull();
     under('<div></div>', rect(0, 0, 1000, 800));
