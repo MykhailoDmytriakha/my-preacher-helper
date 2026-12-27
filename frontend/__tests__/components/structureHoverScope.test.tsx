@@ -11,7 +11,6 @@ jest.mock('@/components/column/SubPointList', () => ({
   SubPointList: ({ renderHeader }: { renderHeader?: (button: React.ReactNode) => React.ReactNode }) => <>{renderHeader?.(null)}</>,
 }));
 jest.mock('@/components/FocusRecorderButton', () => ({ FocusRecorderButton: () => null }));
-jest.mock('@/components/FlatRecorderButton', () => ({ FlatRecorderButton: () => null }));
 
 const t = (key: string, options?: Record<string, unknown>) => String(options?.defaultValue ?? key);
 const thought = (id: string): Item => ({ id, content: `Thought ${id}`, customTagNames: [], outlinePointId: 'point' });
