@@ -72,7 +72,7 @@ describe('PreachingTimer - Plan Integration', () => {
   });
 
   it('renders correctly in plan context', () => {
-    render(<PreachingTimer initialDuration={1200} className="plan-timer" />);
+    render(<PreachingTimer sermonId="sermon-1" initialDuration={1200} className="plan-timer" />);
 
     expect(screen.getAllByRole('timer')).toHaveLength(2); // Desktop + mobile layouts
     expect(screen.getByRole('region', { name: /plan.timer.regionLabel/i })).toBeInTheDocument();
@@ -82,11 +82,11 @@ describe('PreachingTimer - Plan Integration', () => {
       totalDuration: 1200,
     }, {
       onFinish: undefined,
-    });
+    }, 'sermon-1');
   });
 
   it('integrates with plan styling', () => {
-    render(<PreachingTimer initialDuration={900} className="plan-preaching-timer" />);
+    render(<PreachingTimer sermonId="sermon-1" initialDuration={900} className="plan-preaching-timer" />);
 
     const timerContainer = screen.getByRole('region').closest('.plan-preaching-timer');
     expect(timerContainer).toBeInTheDocument();
@@ -100,13 +100,13 @@ describe('PreachingTimer - Plan Integration', () => {
       settings: { ...mockTimerData.settings, totalDuration: 1800 },
     });
 
-    render(<PreachingTimer initialDuration={1800} />);
+    render(<PreachingTimer sermonId="sermon-1" initialDuration={1800} />);
 
     expect(screen.getAllByRole('timer')).toHaveLength(2);
     expect(mockUsePreachingTimer).toHaveBeenCalledWith({
       totalDuration: 1800,
     }, {
       onFinish: undefined,
-    });
+    }, 'sermon-1');
   });
 });

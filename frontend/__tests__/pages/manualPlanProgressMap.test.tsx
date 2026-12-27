@@ -13,6 +13,7 @@ import { documentEngineHarness } from '../../test-utils/documentEngineHarness';
 import { PHONE_SIDE_LIMIT, pageSideSpace } from '../../test-utils/phoneWidth';
 
 import type { Sermon } from '@/models/models';
+import { preachingClock } from '@/utils/preachingClock';
 
 /**
  * THE FULLNESS MAP BELONGS TO EVERY PLAN EDITOR, NOT JUST THE PAIRED ONE.
@@ -113,6 +114,7 @@ describe('the fullness map on the hand-written plan', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+    preachingClock.resetForTests();
     mockSearchParams = new URLSearchParams();
     mockSermon = sermonWithPlan({ p1: 'Warriors, marksmen, craftsmen' });
   });

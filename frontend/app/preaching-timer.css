@@ -233,6 +233,16 @@ nav .digital-timer-display .time-display,
   color: #e5e7eb;
 }
 
+/* On the white bar of the light theme: the yellow and the green digits and the icons of the buttons not in use were hardly seen. */
+:root:not(.dark) {
+  --timer-introduction: #b45309;
+  --timer-conclusion: #047857;
+}
+
+:root:not(.dark) .control-button:disabled {
+  color: #475569;
+}
+
 /* Pause/Resume Button */
 .pause-resume-button {
   background: linear-gradient(135deg, var(--btn-primary-start, #3b82f6), var(--btn-primary-end, #2563eb));
@@ -391,8 +401,8 @@ nav .digital-timer-display .time-display,
 }
 
 .compact-controls-row .control-button {
-  min-width: 38px;
-  min-height: 32px;
+  min-width: 44px;
+  min-height: 42px;
   border-radius: 10px;
 }
 

@@ -59,6 +59,7 @@ export default function PlanPreachingView({
             onTimerStateChange={onTimerStateChange}
             onTimerFinished={onTimerFinished}
             onSetDuration={onSetDuration}
+            sermonId={sermon?.id}
             exitFallbackPath={sermon?.id ? `/sermons/${sermon.id}` : undefined}
           />
         </div>
@@ -66,7 +67,7 @@ export default function PlanPreachingView({
         <FloatingTextScaleControls />
 
         {planViewMode === "preaching" && (
-          <main className="flex-1 overflow-y-auto pt-[115px] lg:pt-[72px]">
+          <main className="flex-1 overflow-y-auto pt-[72px]">
             <div className="preaching-content px-4 sm:px-6 pt-0 pb-8">
               <div className="mb-4 mt-0 lg:-mt-1">
                 <Breadcrumbs forceShow={true} />

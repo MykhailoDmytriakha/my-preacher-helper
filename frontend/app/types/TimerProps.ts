@@ -22,7 +22,7 @@ export interface TimerProgress {
 
 export interface TimerVisualState {
   displayTime: string; // formatted "MM:SS"
-  displayColor: string; // hex color
+  displayColor: string; // a CSS colour
   phaseLabel: TimerPhase;
   isEmergency: boolean; // true when < 1 minute remaining
   animationClass: string; // CSS animation class

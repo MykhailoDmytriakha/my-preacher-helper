@@ -3237,7 +3237,7 @@
         "title": "Timer Error",
         "message": "An error occurred while setting up the timer. Please try again."
       },
-      "regionLabel": "Region",
+      "regionLabel": "Sermon timer",
       "readyToStart": "READY TO START",
       "ariaEmergency": "time is running out",
       "ariaClickToChange": "click to change duration",

@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 
 import { usePreachingTimer } from '@/hooks/usePreachingTimer';
+import { preachingClock } from '@/utils/preachingClock';
 
 describe('usePreachingTimer', () => {
   beforeEach(() => {
@@ -496,5 +497,259 @@ describe('usePreachingTimer', () => {
 
     setItemSpy.mockRestore();
     warnSpy.mockRestore();
+  });
+});
+
+describe('a count that outlives its screen (BUG-20261227-preaching-timer-lost-on-reload)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-27T10:00:00'));
+    localStorage.clear();
+    preachingClock.resetForTests();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const MINUTE = 60_000;
+  const open = (sermonId = 'sermon-1') => renderHook(() => usePreachingTimer(undefined, undefined, sermonId));
+  const pass = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+  /** The page is loaded again: its memory is gone, the device keeps what was written. */
+  const reload = (screen: { unmount: () => void }, away = 0, sermonId = 'sermon-1') => {
+    screen.unmount();
+    preachingClock.resetForTests();
+    jest.setSystemTime(Date.now() + away);
+    return open(sermonId);
+  };
+  const shown = (screen: ReturnType<typeof open>) => screen.result.current;
+
+  it('goes on from the same place, the time away counted, and keeps ticking', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(5 * MINUTE);
+    screen = reload(screen, 10_000);
+    expect(shown(screen).timerState).toMatchObject({ status: 'running', timeRemaining: 1200 - 310, currentPhase: 'main' });
+    expect(shown(screen).progress.phaseProgressByPhase.introduction).toBe(1);
+    pass(2000);
+    expect(shown(screen).timerState.timeRemaining).toBe(1200 - 312);
+  });
+
+  it('keeps a pause a pause, and goes on from it', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(3 * MINUTE);
+    act(() => shown(screen).actions.pause());
+    screen = reload(screen, 4 * MINUTE);
+    expect(shown(screen).timerState).toMatchObject({ status: 'paused', isRunning: false, timeRemaining: 1200 - 180 });
+    expect(shown(screen).progress.timeElapsed).toBe(180);
+    act(() => shown(screen).actions.resume());
+    pass(1000);
+    expect(shown(screen).timerState).toMatchObject({ status: 'running', timeRemaining: 1200 - 181 });
+  });
+
+  it('keeps the time chosen for this sermon, not the one chosen later', () => {
+    let screen = open();
+    act(() => shown(screen).actions.setPhaseDurations({ introduction: 60, main: 600, conclusion: 60 }));
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    localStorage.setItem('preaching-timer-duration', '3000');
+    localStorage.setItem('preaching-timer-mode', 'total');
+    screen = reload(screen);
+    expect(shown(screen).settings.phaseDurations).toEqual({ introduction: 60, main: 600, conclusion: 60 });
+    expect(shown(screen).timerState).toMatchObject({ timeRemaining: 660, currentPhase: 'main' });
+  });
+
+  it('comes back past the end without the signal of the end, and stops where it always does', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    screen = reload(screen, 20 * MINUTE);
+    expect(shown(screen).timerState).toMatchObject({ status: 'finished', isRunning: true, isFinished: true, timeRemaining: -60 });
+    pass(5 * MINUTE);
+    expect(shown(screen).timerState).toMatchObject({ timeRemaining: -300, isRunning: false });
+    screen = reload(screen);
+    expect(shown(screen).timerState).toMatchObject({ status: 'idle', timeRemaining: 1200 });
+  });
+
+  it.each([
+    ['another sermon', 0, 'sermon-2', false],
+    ['the same sermon another day', 24 * 60 * MINUTE, 'sermon-1', false],
+    ['the same sermon long after a pause', 61 * MINUTE, 'sermon-1', true],
+    ['a device clock set back', -10 * MINUTE, 'sermon-1', false],
+  ])('begins anew: %s', (_, away, sermonId, paused) => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    if (paused) act(() => shown(screen).actions.pause());
+    screen = reload(screen, away, sermonId);
+    expect(shown(screen).timerState).toMatchObject({ status: 'idle', timeRemaining: 1200, currentPhase: 'introduction' });
+  });
+
+  it.each(['stop', 'reset'] as const)('begins anew after %s', (action) => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    act(() => shown(screen).actions[action]());
+    screen = reload(screen);
+    expect(shown(screen).timerState).toMatchObject({ status: 'idle', timeRemaining: 1200 });
+  });
+
+  it('is not let go by another sermon looked at meanwhile', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    screen = reload(screen, 0, 'sermon-2');
+    screen = reload(screen);
+    expect(shown(screen).timerState).toMatchObject({ status: 'running', timeRemaining: 1140 });
+  });
+
+  it('a part skipped on pause begins whole when the count goes on', () => {
+    const screen = open();
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    act(() => shown(screen).actions.pause());
+    pass(30_000);
+    act(() => shown(screen).actions.skip());
+    pass(30_000);
+    act(() => shown(screen).actions.resume());
+    pass(1000);
+    expect(shown(screen).timerState).toMatchObject({ currentPhase: 'main', timeRemaining: 1200 - 240 - 1 });
+  });
+
+  it('takes the count up when the device answers after the screen is drawn, unless the person has begun', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    const record = localStorage.getItem('preaching:clock')!;
+    const forgets = () => { screen.unmount(); localStorage.clear(); preachingClock.resetForTests(); screen = open(); };
+    const answers = () => act(() => {
+      localStorage.setItem('preaching:clock', record);
+      window.dispatchEvent(new StorageEvent('storage', { key: 'preaching:clock', newValue: record, storageArea: window.localStorage }));
+    });
+    forgets();
+    expect(shown(screen).timerState.status).toBe('idle');
+    answers();
+    expect(shown(screen).timerState).toMatchObject({ status: 'running', timeRemaining: 1140 });
+
+    forgets();
+    act(() => shown(screen).actions.start());
+    answers();
+    expect(shown(screen).timerState).toMatchObject({ status: 'running', timeRemaining: 1200 });
+  });
+
+  it('follows a later pause or stop the device answers with, and opening the screen writes nothing', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    const running = localStorage.getItem('preaching:clock')!;
+    act(() => shown(screen).actions.pause());
+    const paused = localStorage.getItem('preaching:clock')!;
+    act(() => shown(screen).actions.stop());
+    const stopped = localStorage.getItem('preaching:clock')!;
+    for (const [later, seen] of [[paused, { status: 'paused', timeRemaining: 1140 }], [stopped, { status: 'idle', timeRemaining: 1200 }]] as const) {
+      screen.unmount();
+      preachingClock.resetForTests();
+      localStorage.setItem('preaching:clock', running); // the storage went back to an older record
+      screen = open();
+      expect(shown(screen).timerState).toMatchObject({ status: 'running', timeRemaining: 1140 });
+      expect(localStorage.getItem('preaching:clock')).toBe(running);
+      act(() => {
+        localStorage.setItem('preaching:clock', later);
+        window.dispatchEvent(new StorageEvent('storage', { key: 'preaching:clock', newValue: later, storageArea: window.localStorage }));
+      });
+      expect(shown(screen).timerState).toMatchObject(seen);
+      expect(localStorage.getItem('preaching:clock')).toBe(later);
+    }
+  });
+
+  it('gives back the time chosen here once a count taken up from the device is stopped', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    localStorage.setItem('preaching-timer-duration', '900');
+    screen = reload(screen);
+    expect(shown(screen).timerState.timeRemaining).toBe(1140);
+    act(() => shown(screen).actions.stop());
+    expect(shown(screen).timerState).toMatchObject({ status: 'idle', timeRemaining: 900 });
+  });
+
+  it('is over, whatever is pressed first, when the app wakes after the overtime', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    jest.setSystemTime(Date.now() + 1501_000); // asleep: no tick came
+    act(() => shown(screen).actions.pause());
+    expect(shown(screen).timerState).toMatchObject({ status: 'finished', isRunning: false, isPaused: false, timeRemaining: -300 });
+    screen = reload(screen);
+    expect(shown(screen).timerState).toMatchObject({ status: 'idle', timeRemaining: 1200 });
+  });
+
+  it('gives back the time kept on the device when that too came after the screen was drawn', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(MINUTE);
+    screen = reload(screen);
+    localStorage.setItem('preaching-timer-duration', '900');
+    pass(1000);
+    act(() => shown(screen).actions.stop());
+    expect(shown(screen).timerState).toMatchObject({ status: 'idle', timeRemaining: 900 });
+  });
+
+  it('begins with the first part that has a length, and a second «Start» changes nothing', () => {
+    const screen = open();
+    act(() => shown(screen).actions.setPhaseDurations({ introduction: 0, main: 120, conclusion: 60 }));
+    act(() => shown(screen).actions.start());
+    expect(shown(screen).timerState.currentPhase).toBe('main');
+    pass(10_000);
+    act(() => shown(screen).actions.start());
+    expect(shown(screen).timerState).toMatchObject({ status: 'running', timeRemaining: 170 });
+  });
+
+  it('skips a part of no length on the way, a pause staying a pause', () => {
+    const screen = open();
+    act(() => shown(screen).actions.setPhaseDurations({ introduction: 60, main: 0, conclusion: 120 }));
+    act(() => shown(screen).actions.start());
+    act(() => shown(screen).actions.pause());
+    act(() => shown(screen).actions.skip());
+    expect(shown(screen).timerState).toMatchObject({ currentPhase: 'conclusion', status: 'paused', timeRemaining: 120 });
+  });
+
+  it('a window left behind neither brings a stopped count back nor takes a new one away', () => {
+    const first = open();
+    act(() => shown(first).actions.start());
+    pass(MINUTE);
+    const behind = open(); // the same sermon in another window, used and left
+    act(() => shown(behind).actions.pause());
+    act(() => shown(behind).actions.resume());
+    act(() => shown(first).actions.stop());
+    act(() => shown(behind).actions.pause());
+    expect(preachingClock.read().clock).toBeNull();
+    act(() => shown(first).actions.start());
+    act(() => shown(behind).actions.stop());
+    expect(preachingClock.read().clock).toMatchObject({ sermonId: 'sermon-1', startTime: Date.now() });
+  });
+
+  it('stands on pause at the moment of the press: the number and the part agree, and after a reload too', () => {
+    let screen = open();
+    act(() => shown(screen).actions.start());
+    pass(239_000);
+    jest.setSystemTime(Date.now() + 1200); // the next tick is late
+    act(() => shown(screen).actions.pause());
+    const seen = { timeRemaining: 960, currentPhase: 'main', status: 'paused' };
+    expect(shown(screen).timerState).toMatchObject(seen);
+    screen = reload(screen);
+    expect(shown(screen).timerState).toMatchObject(seen);
+  });
+
+  it('skipping to a last part of no length ends the count', () => {
+    const screen = open();
+    act(() => shown(screen).actions.setPhaseDurations({ introduction: 60, main: 600, conclusion: 0 }));
+    act(() => shown(screen).actions.start());
+    act(() => shown(screen).actions.skip());
+    expect(shown(screen).timerState).toMatchObject({ currentPhase: 'main', status: 'running' });
+    act(() => shown(screen).actions.skip());
+    expect(shown(screen).timerState).toMatchObject({ status: 'finished', timeRemaining: 0, isRunning: false });
+  });
+
+  it('a broken record is no count', () => {
+    localStorage.setItem('preaching:clock', '{"clock":{"sermonId":"sermon-1","startTime":"x"}}');
+    expect(shown(open()).timerState.status).toBe('idle');
   });
 });

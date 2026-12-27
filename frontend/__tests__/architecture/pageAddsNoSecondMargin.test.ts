@@ -69,7 +69,9 @@ describe('the classes of the rule', () => {
     const steps = Object.values(phoneWidth).flatMap(entry => (typeof entry === 'string' ? [] : Object.entries(entry)));
     expect(steps.length).toBeGreaterThan(0);
     steps.forEach(([step, classes]) => expect(classes.split(' ')).toContain(`sm:px-${step}`));
-    [phoneWidth.FULL_BLEED, phoneWidth.BOARD_EDGE, phoneWidth.WORDS_IN_OUTER_FRAME, phoneWidth.FRAMES_IN_CARD, ...Object.values(phoneWidth.BOX_IN_CARD)]
+    [phoneWidth.BOARD_EDGE, phoneWidth.WORDS_IN_OUTER_FRAME, phoneWidth.FRAMES_IN_CARD, ...Object.values(phoneWidth.BOX_IN_CARD)]
       .forEach(classes => expect(classes.split(' ')).toContain('sm:mx-0'));
+    // A background to the window's edges: it steps over the shell's margin (`PrivateChrome`) and gives the same back to its words.
+    expect(phoneWidth.FULL_BLEED.split(' ')).toEqual(['-mx-4', 'sm:-mx-6', 'sm:px-6', 'lg:-mx-8', 'lg:px-8']);
   });
 });

@@ -182,6 +182,8 @@ interface PreachingTimerProps {
   }) => void;
   /** When provided, used as fallback when there is no history (e.g. opened in new tab). Otherwise back() returns to where the user came from. */
   exitFallbackPath?: string;
+  /** The sermon being preached: its count goes on after a reload (`utils/preachingClock.ts`). */
+  sermonId?: string;
 }
 
 const PreachingTimer: React.FC<PreachingTimerProps> = ({
@@ -191,6 +193,7 @@ const PreachingTimer: React.FC<PreachingTimerProps> = ({
   onTimerFinished,
   onTimerStateChange,
   exitFallbackPath,
+  sermonId,
 }) => {
   const { t } = useTranslation();
   const router = useRouter();
@@ -223,7 +226,7 @@ const PreachingTimer: React.FC<PreachingTimerProps> = ({
     settings
   } = usePreachingTimer(initialTimerSettings, {
     onFinish: onTimerFinished,
-  });
+  }, sermonId);
 
   const { introduction, main, conclusion } = settings.phaseDurations;
   const phaseDurations = useMemo(() => ({ introduction, main, conclusion }), [introduction, main, conclusion]);

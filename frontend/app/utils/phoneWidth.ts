@@ -27,7 +27,10 @@
 export const PAGE_SIDE = { 4: 'sm:px-4', 6: 'sm:px-6', 8: 'sm:px-8' } as const;
 /** A page's content drawn by a full-screen layer, outside the shell: the layer gives the margin the shell would. */
 export const OUTSIDE_SHELL = 'px-4 sm:px-0';
-export const FULL_BLEED = '-mx-4 sm:mx-0';
+/** Its background reaches the window's edges at every width; from `sm` its words stay where the shell's margin puts them. */
+export const FULL_BLEED = '-mx-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8';
+/** A bar of a colour of its own in such a view: to the edges too, its words in line with a card's (`CARD_SIDE[6]`). */
+export const BAR_IN_FULL_BLEED = 'px-4 sm:-mx-6 sm:px-12 lg:-mx-8 lg:px-14';
 export const CARD_SIDE = { 5: 'px-4 sm:px-5', 6: 'px-4 sm:px-6', 7: 'px-4 sm:px-7' } as const;
 export const BOARD_EDGE = '-mx-2 sm:mx-0';
 export const OUTER_FRAME_SIDE = { 3: 'px-1 sm:px-3', 4: 'px-1 sm:px-4', 6: 'px-1 sm:px-6' } as const;
