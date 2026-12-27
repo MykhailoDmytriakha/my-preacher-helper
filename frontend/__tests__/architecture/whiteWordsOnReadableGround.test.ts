@@ -30,7 +30,7 @@ function paleLabels(source: string): string[] {
 
 it('no label is white on a pale ground', () => {
   const found = files(join(root, 'app')).flatMap(file => {
-    const name = relative(root, file), home = name.endsWith('dashboard/page.tsx');
+    const name = relative(root, file), home = name.endsWith('dashboard/DashboardPanels.tsx');
     return paleLabels(readFileSync(file, 'utf8')).filter(text => !(home && PICTURES.includes(text))).map(text => `${name}: ${text.slice(0, 140)}`);
   });
   expect(found).toEqual([]);
