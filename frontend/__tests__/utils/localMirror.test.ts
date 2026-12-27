@@ -464,4 +464,42 @@ describe('what the last reader found', () => {
       proto.setItem = set;
     }
   });
+
+  it('a record there was no room to put back is not taken for a removed one after another window has signed', async () => {
+    const copy = database();
+    await open(copy);
+    const old = snapshot();
+    const words = 'a sermon draft longer than the room left';
+    localStorage.setItem('draft', words);
+    await leave();
+    rollBack(old);
+    const proto = Storage.prototype;
+    const set = proto.setItem;
+    let full = true;
+    proto.setItem = function setItem(this: Storage, key: string, value: string) {
+      if (full && value.length > 20) throw new DOMException('full', 'QuotaExceededError');
+      set.call(this, key, value);
+    };
+    try {
+      mirror = installLocalMirror(copy);
+      await mirror.settled;
+      expect(localStorage.getItem('draft')).toBe(words);
+      mirror.uninstall();
+      // Another window, open through all of it, writes a short record and signs it.
+      set.call(localStorage, 'side', 'left');
+      set.call(localStorage, 'device:written', String(Date.now() + 5000));
+      full = false;
+      mirror = installLocalMirror(copy);
+      await mirror.settled;
+      await mirror.flush();
+      expect(native.get.call(localStorage, 'draft')).toBe(words);
+      expect(copy.held.get('draft')?.text).toBe(words);
+      expect(localStorage.getItem('side')).toBe('left');
+      expect(native.get.call(localStorage, 'device:short')).toBeNull();
+    } finally {
+      mirror?.uninstall();
+      mirror = null;
+      proto.setItem = set;
+    }
+  });
 });

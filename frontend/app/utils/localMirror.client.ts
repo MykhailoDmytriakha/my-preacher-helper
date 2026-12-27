@@ -22,6 +22,8 @@ import { DEVICE_RECORDS, watchedStore } from '@/utils/deviceStorage';
  * Until the database has answered no number is written, and the person's pages are not drawn (`ProtectedRoute`), for `WAIT_MS` at most.
  */
 const NUMBER_KEY = 'device:written';
+/** Stands while the storage has no room for a record it should have: another window's number does not speak for that record. */
+const SHORT_KEY = 'device:short';
 const WAIT_MS = 1500;
 const COPY_AFTER_MS = 150;
 /** Safari takes a refused write back within a second. */
@@ -44,7 +46,7 @@ export interface MirrorCopy {
   write(records: ReadonlyMap<string, MirrorRecord>): Promise<void>;
 }
 
-const ours = (key: string) => key !== NUMBER_KEY && !NOT_OURS.test(key);
+const ours = (key: string) => key !== NUMBER_KEY && key !== SHORT_KEY && !NOT_OURS.test(key);
 
 type Row = MirrorRecord & { key: string };
 const rowId = (key: string, at: number) => `${key}\u0000${at}`;
@@ -152,9 +154,11 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     try {
       keysHeld().filter((key) => ours(key) && !kept.has(key)).forEach((key) => native.remove.call(storage, key));
       kept.forEach((text, key) => { if (get(key) !== text) native.set.call(storage, key, text); });
+      if (get(SHORT_KEY) !== null) native.remove.call(storage, SHORT_KEY);
       unplaced = false;
     } catch {
       unplaced = true;
+      try { native.set.call(storage, SHORT_KEY, '1'); } catch { /* Not even room to say so. */ }
     }
   };
   const check = () => {
@@ -286,7 +290,9 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     // Asked now, not at the start: another tab may have written meanwhile, and signed it.
     const opened = numberNow();
     const newest = Math.max(0, ...[...held.values()].map((record) => record.at));
-    const behind = newest > opened;
+    // Records are missing here though the number is another window's later one: they are not removed ones.
+    const short = get(SHORT_KEY) !== null;
+    const behind = newest > opened || short;
     kept.clear();
     keysHeld().filter(ours).forEach((key) => keep(key, get(key)));
     const back: string[] = [];
@@ -302,7 +308,7 @@ export function installLocalMirror(copy: MirrorCopy, storage: Storage = window.l
     });
     if (behind) {
       held.forEach((record, key) => {
-        if (record.at <= opened || waiting.has(key) || !ours(key) || (kept.get(key) ?? null) === record.text) return;
+        if (record.at <= opened && !(short && record.text !== null && get(key) === null) || waiting.has(key) || !ours(key) || (kept.get(key) ?? null) === record.text) return;
         keep(key, record.text);
         back.push(key);
       });
