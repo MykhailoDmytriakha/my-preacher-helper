@@ -16,7 +16,10 @@ interface ViewPlanMenuProps {
   onRequestPlanOverlay: (opener?: HTMLElement) => void;
 }
 
-/** «View plan»: one part in a window, or the whole plan over the page. */
+/**
+ * «View plan»: one part in a window, or the whole plan over the page. On a phone the button is as wide as «Preach» under
+ * it (`PreachButton.tsx`), so its chevron stands in the same 44 px at the right edge, over that one's (the owner, 2026-12-27).
+ */
 const ViewPlanMenu: React.FC<ViewPlanMenuProps> = ({ combinedPlan, onRequestPlanOverlay }) => {
   const { t } = useTranslation();
 
@@ -40,11 +43,11 @@ const ViewPlanMenu: React.FC<ViewPlanMenuProps> = ({ combinedPlan, onRequestPlan
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="flex items-center justify-center gap-2 whitespace-nowrap px-4 py-1.5 text-sm font-medium rounded-md transition-colors bg-blue-600 text-white hover:bg-blue-700 w-full sm:w-auto"
+          className="flex items-center justify-center gap-2 whitespace-nowrap py-1.5 pl-4 pr-[3.75rem] text-sm sm:pr-4 font-medium rounded-md transition-colors bg-blue-600 text-white hover:bg-blue-700 w-full sm:w-auto"
         >
           <BookOpen className="h-6 w-6" />
           {t("plan.viewPlan") || "View Plan"}
-          <ChevronDown className="h-4 w-4 ml-1" />
+          <ChevronDown className="absolute right-3.5 h-4 w-4 sm:static sm:ml-1" />
         </button>
       
       {open && (
