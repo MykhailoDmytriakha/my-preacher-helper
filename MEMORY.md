@@ -174,6 +174,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - перевод, строка интерфейса — how a component gets its words → `frontend/locales/useTranslation.ts` · add-translation-key
 - язык интерфейса, дата, месяц → `utils/appLocale.ts` · resolve-locale-and-month-name
 - календарь, книга проповеди — which Bible book a sermon counts for → `components/calendar/calendarAnalytics.ts` · work-with-the-calendar
+- календарь, окно списка — the sermons behind a number of the calendar → `components/calendar/PreachedSermonsWindow.tsx` · open-a-modal
 - технические подробности — a report for a state nobody can explain → `utils/appDiagnostics.ts` · show-technical-details
 - таймер встречи, часы — time of a block and of the whole group meeting, pause, dark screen → `utils/meetingClock.ts` · test-with-fake-timers
 
@@ -183,6 +184,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - лимит ИИ, тариф — who may call and what is counted → `services/usageLimits.server.ts` · gate-and-meter-an-ai-call; the message about a limit → `components/usage/UsageCapGlobalHandler.tsx` · show-an-error-once
 - какая модель, цена → `api/clients/ai/functionCatalog.ts` · gate-and-meter-an-ai-call, handle-gemini-rate-limits
 - запись голоса, расшифровка → `utils/transcriptionRetryClient.ts` · record-and-transcribe-audio
+- расшифровка на сервере — how a recording becomes text for a field, a note, a prayer → `api/clients/voiceText.server.ts` · record-and-transcribe-audio
 - запись за записью без ожидания, очередь диктовок → `hooks/useRecordingLine.ts` (общая очередь); мысли проповеди и структуры → `hooks/useThoughtRecordings.ts`; наброски → `hooks/useDictationQueue.ts`; поле формы → `complete` в `hooks/useTextDictation.ts` · record-and-transcribe-audio
 - большая запись голоса не влезает в отправку (4,5 МБ) → `utils/uploadableAudio.ts` · record-and-transcribe-audio
 - куда ложится надиктованная мысль, если её пункт перенесли → `utils/recordedThoughtPlace.ts` · record-and-transcribe-audio
