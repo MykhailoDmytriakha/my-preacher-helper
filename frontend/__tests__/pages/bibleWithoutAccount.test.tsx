@@ -87,6 +87,15 @@ it('reads the choice of the person again when they sign in while the page is ope
   expect(wasGuest).not.toContain(true);
 });
 
+it('shows the text without waiting for the offline copy to be prepared', async () => {
+  window.__mphOfflineWorkerReady = new Promise(() => undefined);
+  try {
+    await open();
+  } finally {
+    delete window.__mphOfflineWorkerReady;
+  }
+});
+
 it('offers the way in, and none of the sections or settings', async () => {
   await open();
   const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
