@@ -5142,6 +5142,7 @@
   "pwa": {
     "updateAvailable": {
       "action": "Update the app",
+      "short": "Update",
       "hint": "The app has an update ready. Press to restart it on the newer version — your records stay where they are."
     },
     "reload": {

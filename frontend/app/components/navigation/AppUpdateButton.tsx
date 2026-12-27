@@ -1,14 +1,15 @@
 'use client';
 
 import { ArrowPathIcon } from '@heroicons/react/24/outline';
-import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import Tooltip from '@/components/ui/Tooltip';
+import { useIPadStandalonePwa } from '@/hooks/useIPadStandalonePwa';
+import { useNewerBuildReady } from '@/hooks/useNewerBuildReady';
 import { usePageReloading } from '@/hooks/usePageReloading';
-import { newerBuildReady, subscribeToNewerBuild } from '@/utils/newerBuild';
 import { reloadPage } from '@/utils/reloadPage';
 import { useTranslation } from '@locales/useTranslation';
-import { isIPadStandalonePwa } from '@utils/pwaEnv';
+
+import { UPDATE_DOT, UPDATE_PAD } from './updatePad';
 
 /**
  * "A NEWER VERSION OF THE APP IS READY" / "RELOAD PAGE ON IPAD PWA"
@@ -43,6 +44,7 @@ import { isIPadStandalonePwa } from '@utils/pwaEnv';
  * this reload button remains accessible so users can refresh the page without needing
  * a physical keyboard (⌘+R) or force-quitting the app from App Switcher.
  * There it is a quiet icon; a genuine new build turns it into the filled pad with a blue dot, as on every device.
+ * On a phone a new version stands in the menu button's place instead: `PhoneUpdateButton`.
  *
  * ⚠️ AN EVENT IS NOT AN ANSWER, and this is the whole correction.
  *
@@ -60,13 +62,9 @@ import { isIPadStandalonePwa } from '@utils/pwaEnv';
  */
 export function AppUpdateButton() {
   const { t } = useTranslation();
-  const updateReady = useSyncExternalStore(subscribeToNewerBuild, newerBuildReady, () => false);
-  const [isIPadPwa, setIsIPadPwa] = useState(false);
+  const updateReady = useNewerBuildReady();
+  const isIPadPwa = useIPadStandalonePwa();
   const reloading = usePageReloading();
-
-  useEffect(() => {
-    setIsIPadPwa(isIPadStandalonePwa());
-  }, []);
 
   if (!updateReady && !isIPadPwa) return null;
 
@@ -93,7 +91,7 @@ export function AppUpdateButton() {
            dot told them apart. An earlier attempt put the dot on a bare icon: it overlapped the arrow and read as a
            broken glyph, so the dot only ever sits on the filled pad. */
         className={updateReady
-          ? 'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition-all duration-300 hover:bg-slate-700 active:scale-95 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white'
+          ? `${UPDATE_PAD} h-9 w-9 hover:bg-slate-700 active:scale-95 dark:hover:bg-white`
           : 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-500 transition hover:border-gray-200 hover:bg-white hover:text-gray-950 active:scale-95 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:bg-gray-800 dark:hover:text-white'}
       >
         {/* Heroicons, the set the rest of the header already draws from, rather than
@@ -104,7 +102,7 @@ export function AppUpdateButton() {
         {updateReady && (
           <span
             data-testid="app-update-badge"
-            className="absolute top-0 right-0 h-2.5 w-2.5 rounded-full bg-blue-500 ring-2 ring-white dark:ring-slate-900"
+            className={`${UPDATE_DOT} right-0 top-0 h-2.5 w-2.5`}
           />
         )}
       </button>

@@ -25,6 +25,7 @@ import { useShellPathname } from "@/hooks/useShellPathname";
 import { recordDiagnostic } from "@/utils/appDiagnostics";
 import { debugLog } from "@/utils/debugMode";
 import { usePageShared } from "@/utils/pageWidth";
+import { reloadPage } from "@/utils/reloadPage";
 import { getNavItemTheme, TOP_BAR_SURFACE } from "@/utils/themeColors";
 import { getSermonModeUrl } from "@/utils/urlUtils";
 import { isConductRoute } from '@/utils/usageGrace';
@@ -33,6 +34,7 @@ import { useTranslation } from "@locales/useTranslation";
 import { AppUpdateButton } from "./AppUpdateButton";
 import ModeToggle, { type SermonMode } from "./ModeToggle";
 import { OfflineIndicator } from "./OfflineIndicator";
+import { PhoneUpdateButton, usePhoneUpdate } from './PhoneUpdateButton';
 import { PHONE_ROW_PADDING, PublishedRow, type PhoneRow } from './PublishedRow';
 import { usePublishedShellHeader, useShellHeaderCollapse } from './shellHeader';
 import { useKeyboardStays } from './useKeyboardStays';
@@ -91,6 +93,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
     handleSubmitFeedback
   } = useFeedback();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const phoneUpdate = usePhoneUpdate(mobileMenuOpen);
   const header = usePublishedShellHeader();
   const hasHeader = header !== null;
   const { rowRef: phoneRowRef, collapsed: headerCollapsed, expand: expandHeader } = useShellHeaderCollapse(hasHeader);
@@ -474,7 +477,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
 
   const renderNavigation = (usageGrace: UsageGraceViewModel | null) => {
     // The indicators that exist, in the phone's own row or in a page's open header.
-    const indicators = <>{usageGrace && <UsageGraceIndicator model={usageGrace} placement="mobile" />}<AppUpdateButton /><OfflineIndicator /></>;
+    const indicators = <>{usageGrace && <UsageGraceIndicator model={usageGrace} placement="mobile" />}{phoneUpdate.rowButton && <AppUpdateButton />}<OfflineIndicator /></>;
     // A solid colour, no blur: the same the iPad's clock strip takes (`ClockStrip`), or the page smears through it.
     return (
     // Over both halves when the Bible stands beside the page: its widths are the window's (`utils/pageWidth.ts`).
@@ -649,7 +652,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
               </>
             )}
             {phoneRow === 'open' ? <div className="flex shrink-0 items-center gap-1 empty:hidden">{indicators}</div> : null}
-            <button
+            {phoneUpdate.menuPlace ? <PhoneUpdateButton sizeClass={PHONE_MENU_SIZE[phoneRow]} folded={phoneRow === 'folded'} /> : <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label={t('navigation.openMenu', { defaultValue: 'Open menu' })}
@@ -662,7 +665,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
                   d={mobileMenuOpen ? 'M6 18L18 6M6 6l12 12' : 'M4 6h16M4 12h16M4 18h16'} />
               </svg>
               {phoneRow === 'folded' ? null : <span className="text-[10px] font-medium leading-tight">{t('navigation.menu', { defaultValue: 'Menu' })}</span>}
-            </button>
+            </button>}
           </div>
           {phoneRow === 'own' ? <div className="flex justify-end gap-2 empty:hidden [&_button]:min-h-12 [&_button]:min-w-12">{indicators}</div> : null}
         </div>
@@ -681,6 +684,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
       <MobileMenu
         isOpen={mobileMenuOpen}
         onFeedback={header ? handleFeedbackClick : undefined}
+        onUpdate={phoneUpdate.menuList ? reloadPage : undefined}
         onLogout={handleLogout}
         user={user}
         pathname={pathname || ''}
