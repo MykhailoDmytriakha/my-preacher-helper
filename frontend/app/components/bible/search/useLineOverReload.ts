@@ -9,7 +9,7 @@ const WRITE_AFTER_MS = 200;
 const HANDS = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
 
 /** What scrolls the results: the window they are in, else the page. */
-function scrollerOf(root: HTMLElement | null): Element | null {
+export function scrollerOf(root: HTMLElement | null): Element | null {
   for (let pane = root?.parentElement ?? null; pane && pane !== document.body; pane = pane.parentElement) {
     if (/auto|scroll/.test(window.getComputedStyle(pane).overflowY)) return pane;
   }
@@ -89,13 +89,13 @@ export function useLineOverReload(part: 'line' | 'window' | null, root: RefObjec
     };
   }, [keep, part, root]);
 
-  const { line, asWords, limit, chosen, at, circle, unread } = now;
+  const { line, asWords, limit, chosen, at, circle, unfolded, unread } = now;
   const first = useRef(true);
   useEffect(() => {
     // The line written back is not in this first pass yet.
     if (first.current) first.current = false;
     else keep();
-  }, [keep, line, asWords, limit, chosen, at, circle, unread, forgotten]);
+  }, [keep, line, asWords, limit, chosen, at, circle, unfolded, unread, forgotten]);
 
   useEffect(() => {
     if (wanted.current === null || !rows) return;

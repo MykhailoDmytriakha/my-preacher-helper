@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, DocumentDuplicateIcon, EyeIcon, QuestionMarkCircleIcon, SignalSlashIcon, SparklesIcon } from '@heroicons/react/24/outline';
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, DocumentDuplicateIcon, EyeIcon, QuestionMarkCircleIcon, SignalSlashIcon, SparklesIcon } from '@heroicons/react/24/outline';
 import { memo } from 'react';
 
 import { BusyCircle } from '@/components/ui/BusyCircle';
@@ -229,12 +229,13 @@ function VerseOption({ row, ...props }: OptionProps & { row: VerseRow }) {
   );
 }
 
-/** The last option while more verses were found than shown: the arrows reach it, Enter or a press adds the next ones. */
+/** The last option while more verses were found than shown: the arrows reach it, Enter or a press adds the next ones, or folds them back. */
 function ShowMoreOption({ row, ...props }: OptionProps & { row: Extract<ModelRow, { type: 'showMore' }> }) {
+  const Chevron = row.folds ? ChevronUpIcon : ChevronDownIcon;
   return (
     <Option row={row} {...props} className={`flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 px-4 text-center ${props.touch ? 'min-h-14 py-2' : 'min-h-12 py-2'}`}>
       <span className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-indigo-700 dark:text-indigo-300">
-        <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />
+        <Chevron className="h-4 w-4" aria-hidden="true" />
         {row.title}
       </span>
       <span className="text-[13px] tabular-nums text-gray-500 dark:text-gray-400">{row.meta}</span>

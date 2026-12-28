@@ -32,14 +32,14 @@ import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
 import { searchToKeep } from './searchKeeping';
-import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesListed, versesToJudge, withOpened, type Circle, type Intent, type MorePressed, type OpenTarget } from './searchModel';
+import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesListed, versesToJudge, withOpened, type Circle, type Intent, type MorePressed, type OpenTarget, type Unfolded } from './searchModel';
 import { SearchPreparationFailure } from './SearchPreparationFailure';
 import { SearchResults, type ReadLabels, type VerseRow } from './SearchResults';
 import { SignBar, type SearchSign } from './SignBar';
 import { askMoreOfThought, askThought, askWhichSay, changeWord, comesFrom, isByMeaning, learnedNow, lineOf, setByMeaning, thoughtNow, useThought, useThoughtParts, useThoughtsRead, type ThoughtPhrase } from './thoughts';
 import { knownTo, useDictionary } from './useDictionary';
 import { useHistoryCounts } from './useHistoryCounts';
-import { useLineOverReload } from './useLineOverReload';
+import { scrollerOf, useLineOverReload } from './useLineOverReload';
 import { useSearchKeeping } from './useSearchKeeping';
 import { useSimilar } from './useSimilar';
 import { useWordsRead } from './useWordsRead';
@@ -155,6 +155,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const guest = useGuestVisit();
   const touch = useMediaQuery('(pointer: coarse)', false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const baseId = useId();
   const optionId = useCallback((key: string) => `${baseId}-option-${key.replace(/[^a-zA-Z0-9-]/g, '-')}`, [baseId]);
   // Words taken from a verse are shown beside the text: a window that cannot open it there does not offer them.
@@ -166,6 +167,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const [meaningOf, setMeaningOf] = useState<string | null>(null);
   /** The circle he chose to see whole; none for another line. */
   const [circle, setCircle] = useState<Circle | null>(null);
+  /** The circles opened among the others on this line, and the verse it came back to: its circle stands open for it. */
+  const [unfoldedOn, setUnfoldedOn] = useState<{ line: string; circles: Unfolded; holds: string | null } | null>(null);
   /** The last press for more, and the line it was made on: another line has none. */
   const [unreadOn, setUnreadOn] = useState<{ line: string; limit: number } | null>(null);
   const [pressedOn, setPressedOn] = useState<(MorePressed & { line: string }) | null>(null);
@@ -298,10 +301,11 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       booksBegun, similar: text === deferred ? similar : null, thought: text === deferred ? thought : asked && thoughtNow(asked), circle, wordsRead, byDictionary: text === deferred ? byDictionary : null,
       pressed: pressedOn?.line === lineOf(bible, text, asWords) ? pressedOn : null,
       unreadShown: unreadOn?.line === lineOf(bible, text, asWords) ? unreadOn.limit : 0,
+      ...(unfoldedOn?.line === lineOf(bible, text, asWords) && { unfolded: unfoldedOn.circles, holds: unfoldedOn.holds }),
     }, (bookId, chapter, verse) => index.index.verseText(bookId, chapter, verse));
     return { model, searched, hits: reading.kind === 'search' ? answer?.hits ?? [] : [], keep: searchToKeep(reading, answer, searched, asWords, model.rows.some((row) => row.type === 'verse')) };
     // `index` changes whenever a book joins it: a new book answers again.
-  }, [bible, books, hereBook, asWords, index, answering, guest, locale, t, wide, allBooks, fixChapters, offline, limitFor, deferred, chosen, similar, thought, phraseOf, circle, wordsRead, byDictionary, pressedOn, unreadOn]);
+  }, [bible, books, hereBook, asWords, index, answering, guest, locale, t, wide, allBooks, fixChapters, offline, limitFor, deferred, chosen, similar, thought, phraseOf, circle, wordsRead, byDictionary, pressedOn, unreadOn, unfoldedOn]);
 
   const { model, searched: searchedLine, hits, keep } = useMemo(() => understand(deferred), [understand, deferred]);
 
@@ -331,6 +335,34 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const bringIntoSight = useCallback((key: string) => {
     requestAnimationFrame(() => document.getElementById(optionId(key))?.scrollIntoView?.({ block: 'nearest' }));
   }, [optionId]);
+  /**
+   * What a press on «Показать все N» or «Свернуть» brings stands where it was pressed: the first verse added, or the button itself again.
+   * Left to the browser, the page kept its place by whatever row it had in sight, and a long list folded took the person far below it.
+   */
+  const settleAt = useRef<{ key: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const at = settleAt.current;
+    settleAt.current = null;
+    const row = at && document.getElementById(optionId(at.key));
+    const pane = row && scrollerOf(rootRef.current);
+    if (at && row && pane) pane.scrollTop += row.getBoundingClientRect().top - at.top;
+  });
+  // A verse chosen stays in sight: read for the thought meanwhile, others came before it, and it went into the folded part of its circle.
+  const isPutAway = circle === null && chosenKey !== null && VERSE_KEY.test(chosenKey) && deferred === line && !pickable.some(({ key }) => key === chosenKey);
+  useEffect(() => {
+    if (!isPutAway) return;
+    const of = lineOf(bible, line, asWords);
+    setUnfoldedOn((was) => ({ line: of, circles: was?.line === of ? was.circles : {}, holds: chosenKey }));
+  }, [isPutAway, chosenKey, bible, line, asWords]);
+  // Opened for a verse, its circle is open like any other: it stays so though another verse is chosen, and over a reload. The tab he left
+  // the search on gives way when the verse is in another circle.
+  const { held } = model;
+  const isAll = !index.loading && index.indexed >= index.total;
+  useEffect(() => {
+    if (!held || !isAll) return;
+    setUnfoldedOn((was) => was && { ...was, circles: held.limit ? { ...was.circles, [held.circle]: held.limit } : was.circles, holds: null });
+    setCircle((now) => (now === held.circle ? now : null));
+  }, [held, isAll]);
   const awaitedInSight = useRef<string | null>(null);
   useEffect(() => {
     if (!awaitedInSight.current || activeKey !== awaitedInSight.current) return;
@@ -367,6 +399,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     const of = lineOf(bible, kept, wordsOn);
     if (isByMeaning(of)) setMeaningOf(of);
     const last = lastSearchOf(bible, kept, wordsOn);
+    setUnfoldedOn({ line: of, circles: {}, holds: last?.lastKey ?? null });
     if (last) {
       if (last.limit > SHOWN_VERSES) setMore({ line: lineKey(kept), asWords: wordsOn, limit: last.limit });
       setSelectedKey(last.lastKey);
@@ -505,10 +538,28 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       }
       case 'circle':
         setCircle(intent.circle);
+        setUnfoldedOn((was) => was && { ...was, holds: null });
         setMore(null);
         setSelectedKey(null);
         setChosenKey(null);
         break;
+      case 'unfold':
+      case 'fold': {
+        const of = lineOf(bible, typed, asWords);
+        const to = intent.kind === 'unfold' ? intent.next : intent.by;
+        const hides = (key: string | null) => intent.kind === 'fold' && key !== null && intent.hides.includes(key);
+        const pressed = document.getElementById(optionId(intent.by));
+        if (pressed) settleAt.current = { key: to, top: pressed.getBoundingClientRect().top };
+        if (intent.kind === 'unfold') keepShown();
+        setUnfoldedOn((was) => {
+          const { circles = {}, holds = null } = was?.line === of ? was : {};
+          return { line: of, circles: { ...circles, [intent.circle]: intent.kind === 'unfold' ? intent.limit : 0 }, holds: hides(holds) ? null : holds };
+        });
+        setSelectedKey(to);
+        // The arrows came to the button: they go on from what it brought. A verse put away is chosen no more.
+        setChosenKey((now) => (hides(now) ? null : now !== null && !VERSE_KEY.test(now) ? to : now));
+        break;
+      }
       case 'mapWord':
       case 'readMore':
       case 'findMore':
@@ -551,6 +602,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
 
   const clear = () => {
     setLine('');
+    setUnfoldedOn(null);
     setAsWords(false);
     setSelectedKey(null);
     setAllBooks(false);
@@ -630,20 +682,21 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   // then the words; only an empty line lets the window around it close. Not a key from a window opened
   // over the page from inside the line's part of it (a book of the list below): portalled, its keys still
   // bubble here through React, and this took Escape from that window (Codex review, 2026-10-23).
-  const rootRef = useRef<HTMLDivElement | null>(null);
   // Opened on its results: on a touch screen the keyboard would cover them until the line itself is pressed.
   const showsResultsFirst = overReload !== undefined && pageMatches('(pointer: coarse)');
   const takesFocus = autoFocus && !(live && showsResultsFirst);
   const unread = unreadOn?.line === lineOf(bible, line, asWords) ? unreadOn.limit : 0;
+  const unfolded = unfoldedOn?.line === lineOf(bible, line, asWords) ? unfoldedOn.circles : undefined;
   // «Показать ещё» pressed is no verse: the first of those it brought is stood on.
   const standing = chosenKey === null || VERSE_KEY.test(chosenKey) ? chosenKey : selectedKey;
   const arrowsAt = selectedKey !== null && VERSE_KEY.test(selectedKey) && selectedKey !== pickable[0]?.key ? selectedKey : null;
   // Part of the Bible is not on the device: the place in a longer list waits for the rest.
-  const isWhole = !index.loading && index.indexed >= index.total && !thought?.judging;
-  useLineOverReload(overReload ?? null, rootRef, { bible, line, asWords, limit: limitFor(line), chosen: standing, at: arrowsAt, circle, unread }, isWhole, panel === 'none' ? model.rows.length : 0, isForgotten, livesOn ? { found: deferred === line && model.rows.some((row) => row.type === 'verse'), start: live, opened: openedKey } : null, (was) => {
+  const isWhole = isAll && !thought?.judging;
+  useLineOverReload(overReload ?? null, rootRef, { bible, line, asWords, limit: limitFor(line), chosen: standing, at: arrowsAt, circle, unfolded, unread }, isWhole, panel === 'none' ? model.rows.length : 0, isForgotten, livesOn ? { found: deferred === line && model.rows.some((row) => row.type === 'verse'), start: live, opened: openedKey } : null, (was) => {
     writeKept(was.line, was.asWords, !showsResultsFirst);
     setMore({ line: lineKey(was.line), asWords: was.asWords, limit: was.limit });
     setCircle(was.circle ?? null);
+    setUnfoldedOn({ line: lineOf(bible, was.line, was.asWords), circles: was.unfolded ?? {}, holds: was.chosen });
     if (was.unread) setUnreadOn({ line: lineOf(bible, was.line, was.asWords), limit: was.unread });
     awaitedInSight.current = was.top === null ? was.at ?? was.chosen : null;
     setChosenKey(was.chosen);

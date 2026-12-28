@@ -14,7 +14,7 @@ import { BookNavigator, SearchPicker } from '@/components/bible/BiblePicker';
 import { BibleSearch } from '@/components/bible/search/BibleSearch';
 import { closeFound, showFound, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { rememberOpened, resetLastSearchForTests } from '@/components/bible/search/lastSearch';
-import { endSearch, resetLiveSearchForTests } from '@/components/bible/search/liveSearch';
+import { endSearch, liveSearch, resetLiveSearchForTests } from '@/components/bible/search/liveSearch';
 import { isByMeaning, lineOf, resetThoughtsForTests } from '@/components/bible/search/thoughts';
 import { useFoundVerses } from '@/components/bible/search/useFoundVerses';
 import { rememberSearch, rememberWords, resetSearchHistoryForTests } from '@/components/bible/searchHistoryStore';
@@ -1098,6 +1098,95 @@ describe('verses like the line, and the line by its thought', () => {
     await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.allInBible/ }));
     const [search] = onOpenFound.mock.calls[0];
     expect(search.byThought.verses.map(({ key }: { key: string }) => key)).toEqual(expect.arrayContaining(['Isaiah 49:13', 'Psalms 102:13']));
+  });
+
+  // The owner, 2026-12-28: «когда нажимаешь „показать все“, оно переходит на вкладку „близкие слова“, не раскрывает список дальше».
+  describe('«Показать все N» under a circle', () => {
+    // Read from the page itself, as `options` is: a role query names each of a hundred rows.
+    const lists = () => options().map((row) => (/^\S+ \d+:\d+/.exec(row.textContent ?? '')?.[0] ?? row.textContent) as string);
+    const nearCount = () => Number(/· (\d+)$/.exec(screen.getByText(/^bible\.search\.meaning\.circles\.near · /).textContent ?? '')?.[1]);
+    /** His own words have a button like it: this one is of the near words. */
+    const showAll = () => lists().indexOf(`bible.search.meaning.showCircle{"count":${nearCount()}}`);
+    const fold = () => lists().indexOf('bible.search.collapse');
+    /** One circle longer than its first five: every verse found by the near words says the thought. */
+    const searchLong = async (props: Parameters<typeof renderLine>[0] = {}) => {
+      askSaying.mockImplementation(async ({ verses: asked }) => ({ yes: asked, no: [] }));
+      askThought.mockResolvedValueOnce(MERCY);
+      const { line } = renderLine(props);
+      fireEvent.change(line, { target: { value: 'помиловал Господь' } });
+      await waitFor(() => expect(byMeaning()).toBeInTheDocument(), { timeout: 5000 });
+      fireEvent.click(byMeaning());
+      await waitFor(() => expect(showAll()).toBeGreaterThan(0), { timeout: 5000 });
+      return { line };
+    };
+    const WINDOW = { livesOn: true, overReload: 'window', surface: 'window' } as const;
+
+    it('goes on with the list in its place: the tab, the verses above and the circles below stay; pressed again, it folds', async () => {
+      const { line } = await searchLong();
+      const near = nearCount();
+      const folded = lists();
+      const at = showAll();
+      fireEvent.click(options()[at]);
+      expect(circle('all')).toHaveAttribute('aria-pressed', 'true');
+      const open = lists();
+      expect(open).toHaveLength(folded.length + near - 5);
+      expect(open.slice(0, at)).toEqual(folded.slice(0, at));
+      expect(open.slice(fold() + 1)).toEqual(folded.slice(at + 1));
+      expect(new Set(open).size).toBe(open.length);
+      // The arrows go on from the first verse it brought.
+      expect(options()[at]).toHaveAttribute('aria-selected', 'true');
+      fireEvent.keyDown(line, { key: 'ArrowDown' });
+      expect(options()[at + 1]).toHaveAttribute('aria-selected', 'true');
+      fireEvent.click(options()[fold()]);
+      expect(lists()).toEqual(folded);
+    });
+
+    it('stands open when the search comes back', async () => {
+      await searchLong(WINDOW);
+      fireEvent.click(options()[showAll()]);
+      const open = lists();
+      cleanup();
+      renderLine({ ...WINDOW, live: liveSearch('rst') });
+      await waitFor(() => expect(lists()).toEqual(open), { timeout: 5000 });
+    });
+
+    it('opens by itself for the verse of it chosen beside the text, and folds over it', async () => {
+      await searchLong(WINDOW);
+      const folded = lists();
+      expect(folded).not.toContain('Флп 2:27');
+      cleanup();
+      renderLine({ ...WINDOW, live: { ...liveSearch('rst')!, chosen: 'Philippians 2:27', at: null, top: null } });
+      await waitFor(() => expect(options()[lists().indexOf('Флп 2:27')]).toHaveAttribute('aria-selected', 'true'), { timeout: 5000 });
+      // Another verse chosen, it stays open; folded by him, it stays folded, though the verse opened last is in it.
+      const open = lists();
+      fireEvent.click(options()[0]);
+      expect(lists()).toEqual(open);
+      act(() => rememberOpened('rst', 'помиловал Господь', false, 'Philippians 2:27', 100));
+      fireEvent.click(options()[fold()]);
+      expect(lists()).toEqual(folded);
+      cleanup();
+      expect(liveSearch('rst')).toMatchObject({ unfolded: { near: 0 } });
+      renderLine({ ...WINDOW, live: { ...liveSearch('rst')!, chosen: 'Philippians 2:27' } });
+      await waitFor(() => expect(lists()).toEqual(folded), { timeout: 5000 });
+    });
+
+    it('another tab left behind gives way to the verse chosen beside the text', async () => {
+      await searchLong(WINDOW);
+      fireEvent.click(circle('own'));
+      cleanup();
+      renderLine({ ...WINDOW, live: { ...liveSearch('rst')!, chosen: 'Philippians 2:27', at: null, top: null } });
+      await waitFor(() => expect(circle('all')).toHaveAttribute('aria-pressed', 'true'), { timeout: 5000 });
+      expect(options()[lists().indexOf('Флп 2:27')]).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('the line erased, the same words typed again begin folded', async () => {
+      const { line } = await searchLong();
+      const folded = lists();
+      fireEvent.click(options()[showAll()]);
+      fireEvent.click(screen.getByRole('button', { name: 'bible.search.clear' }));
+      fireEvent.change(line, { target: { value: 'помиловал Господь' } });
+      await waitFor(() => expect(lists()).toEqual(folded), { timeout: 5000 });
+    });
   });
 
   it('a word is put out of the search and brought back, his own is added and its verses read at once', async () => {

@@ -6,14 +6,15 @@ import { lastSearchOf } from './lastSearch';
 import { keepOverReload, takeOverReload, whenOwnerChanges } from './overReload';
 import { SHOWN_VERSES } from './searchModel';
 
-import type { Circle } from './searchModel';
+import type { Circle, Unfolded } from './searchModel';
 import type { BibleId } from '@/utils/bibles';
 
 /**
  * A search as it stands in its window: its results as many as were shown, the verse chosen in them, how far they were scrolled (`top`; null —
  * where the chosen verse is), and `at` — the verse the arrows are on when it is not the chosen one: the first «Показать ещё» has brought.
+ * `unfolded` — the circles opened among the others.
  */
-export type LineNow = { at?: string | null; bible: BibleId; line: string; asWords: boolean; limit: number; chosen: string | null; circle: Circle | null; unread: number; top: number | null };
+export type LineNow = { at?: string | null; bible: BibleId; line: string; asWords: boolean; limit: number; chosen: string | null; circle: Circle | null; unfolded?: Unfolded; unread: number; top: number | null };
 
 /**
  * THE SEARCH LIVES UNTIL IT IS CLOSED (the owner, 2026-12-27: «если я его где-то закрыл, он сворачивается, он должен остаться, пока я его в
@@ -51,7 +52,10 @@ export function liveSearch(bible: BibleId): LineNow | null {
   if (!found || found.bible !== bible || found.words || (kept && !same(kept, found))) return kept;
   const base: LineNow = kept ?? { bible, line: found.line, asWords: found.asWords, limit: SHOWN_VERSES, chosen: null, circle: null, unread: 0, top: 0 };
   const stand = foundStand();
-  return !stand || stand.key === base.chosen ? base : { ...base, chosen: stand.key, at: null, limit: Math.max(base.limit, stand.limit), top: null };
+  if (!stand || stand.key === base.chosen) return base;
+  // Another verse chosen since: a circle he had folded opens for it again.
+  const unfolded = Object.fromEntries(Object.entries(base.unfolded ?? {}).filter(([, limit]) => limit > 0));
+  return { ...base, chosen: stand.key, at: null, limit: Math.max(base.limit, stand.limit), unfolded, top: null };
 }
 
 /** «К поиску»: the search it was asked for — the live one as it stands, or this one from its beginning. */
