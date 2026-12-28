@@ -230,7 +230,7 @@ export default function ClassicThoughtsPanel({
               {isClassicMode && hasThoughts && (
                 <motion.div
                   key="filter"
-                  className="relative ml-0 sm:ml-3 z-50"
+                  className="relative ml-0 sm:ml-3 z-30"
                   initial={{ opacity: 0, y: -6, height: 0 }}
                   animate={{ opacity: 1, y: 0, height: "auto" }}
                   exit={{ opacity: 0, y: -6, height: 0 }}

@@ -457,7 +457,7 @@ export default function PrayerPage() {
         </button>
       </div>
 
-      <div className="relative z-40 mb-3 flex flex-col gap-4">
+      <div className="relative z-30 mb-3 flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-200 pb-2 dark:border-gray-700">
           <nav className="flex flex-wrap gap-2" aria-label={t('prayer.filter.label')}>
             {filterTabs.map(({ key, label }) => {

@@ -157,7 +157,7 @@ export default function SermonsPage() {
       <ListReadFeedback state={resultsRead} showIncomplete={readState === 'ready' && seriesFilter !== 'all'} />
 
       {/* Search & Filters Toolbar */}
-      <div className="flex flex-col gap-4 mb-3 relative z-40">
+      <div className="flex flex-col gap-4 mb-3 relative z-30">
         {/* Row 1: Tabs + Interactive Icons/Search */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-700 pb-2">
           {/* Left Side: Tabs */}
