@@ -121,6 +121,10 @@ function verseWordsFound(told: readonly ToldWord[], taken: readonly string[], bi
   };
 }
 
+/** The verses words taken from a verse find, with what is known of the words: for the list beside the text, and to count it in the history. */
+export const foundOfWords = (words: FoundWordsSearch, { bible, order, index, senses, own, thought }: { bible: BibleId; order: readonly string[]; index: SearchIndexState; senses: readonly WordSense[]; own: readonly OwnWord[]; thought: BibleThought | null }): WordsFound =>
+  verseWordsFound(toldWords(words, bible, senses, own), words.close, bible, order, index, thought, wordsPhrase(words, bible) ? versesOf(words) : []);
+
 /** The verses the search shown in the Bible finds — read by the search's own rules over the same index as its window. */
 export function useFoundVerses(found: FoundSearch | null, bible: BibleId): FoundVerses | null {
   const books = useMemo(() => booksOf(bible), [bible]);

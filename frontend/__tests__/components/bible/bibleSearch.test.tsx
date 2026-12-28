@@ -16,7 +16,8 @@ import { closeFound, showFound, useFoundSearch } from '@/components/bible/search
 import { rememberOpened, resetLastSearchForTests } from '@/components/bible/search/lastSearch';
 import { endSearch, resetLiveSearchForTests } from '@/components/bible/search/liveSearch';
 import { isByMeaning, lineOf, resetThoughtsForTests } from '@/components/bible/search/thoughts';
-import { rememberSearch, resetSearchHistoryForTests } from '@/components/bible/searchHistoryStore';
+import { useFoundVerses } from '@/components/bible/search/useFoundVerses';
+import { rememberSearch, rememberWords, resetSearchHistoryForTests } from '@/components/bible/searchHistoryStore';
 import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
 import { SermonScripturePicker } from '@/components/sermon/SermonScripturePicker';
 import { fetchBibleThought, fetchVersesSaying } from '@/services/bibleThought.service';
@@ -908,6 +909,78 @@ describe('verses like the line, and the line by its thought', () => {
     fireEvent.keyDown(line, { key: 'Enter' });
     expect(onOpen.mock.calls[0][0]).toMatchObject({ bookId: '1 Corinthians', chapter: 3, verse: 15 });
     expect(askThought).toHaveBeenCalledTimes(1);
+  });
+
+  // BUG-20261228-history-says-no-verses: the history counted only the verses with every word of the line, and said «0 стихов» of a
+  // question that opens with dozens. The number is the one the search opens with.
+  const countsOf = async (typed: string) => {
+    await userEvent.click(screen.getByRole('button', { name: 'bible.search.history' }));
+    const row = within(screen.getByRole('region', { name: 'bible.search.history' })).getByRole('button', { name: new RegExp(`^${typed}`) });
+    await waitFor(() => expect(row.textContent).toMatch(/bible\.search\.verses/), { timeout: 5000 });
+    return { row, count: Number(/"count":(\d+)/.exec(row.textContent ?? '')?.[1]) };
+  };
+  it('the history tells of a search by its thought as many verses as it opens with', async () => {
+    askThought.mockResolvedValue({ ...FIRE, shades: [{ says: 'Отец не обуздывал сыновей', places: ['1 Samuel 3:13', '1 Samuel 2:29'] }] });
+    const typed = 'отец который не обуздывал сына';
+    const { line } = renderLine({ onOpenFound: jest.fn() });
+    fireEvent.change(line, { target: { value: typed } });
+    await waitFor(() => expect(byMeaning()).toBeInTheDocument(), { timeout: 5000 });
+    await userEvent.click(byMeaning());
+    await screen.findByText('Бог спасает от гибели.');
+    const { row, count } = await countsOf(typed);
+    expect(count).toBeGreaterThanOrEqual(2);
+    await userEvent.click(row);
+    expect(await screen.findByRole('button', { name: `bible.search.allInBible{"count":${count}}` }, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it('the history counts the verses like the line too, and says none only of a search that opens with none', async () => {
+    rememberSearch('звезда бога вашего римфана', 'rst');
+    const { line } = renderLine({ onOpenFound: jest.fn() });
+    fireEvent.change(line, { target: { value: 'хлеб' } });
+    await screen.findByText(/^bible\.search\.verses/, {}, { timeout: 5000 });
+    expect((await countsOf('звезда бога')).count).toBe(2);
+    act(() => rememberSearch('"свет велекий"', 'rst'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /свет велекий.*"count":0/ })).toBeInTheDocument(), { timeout: 5000 });
+  });
+
+  const keptAnswer = (phrase: string, places: string[], more: string[] = []) => ({ resource: { collection: 'bibleThoughts', id: phrase }, value: { userId: 'owner', bible: 'rst', phrase: `rst||${phrase}`, part: JSON.stringify({ kind: 'answer', thought: phrase, ideas: [], sets: [], shades: [{ says: 'а', places }, { says: 'б', places: more }] }), createdAt: '1' }, deleting: false });
+  it('a circle chosen in one search does not narrow another taken from the history, so it opens with as many verses as were told', async () => {
+    mockKept.documents = [keptAnswer('головня из огня', ['Jude 1:23', '1 Corinthians 3:15']), keptAnswer('звезда бога вашего римфана', ['Acts 7:42', 'Acts 7:41'])];
+    mockKept.state = { complete: true, documents: mockKept.documents };
+    rememberSearch('звезда бога вашего римфана', 'rst');
+    const { line } = renderLine({ onOpenFound: jest.fn() });
+    fireEvent.change(line, { target: { value: 'головня из огня' } });
+    await userEvent.click(await screen.findByRole('button', { name: /^bible\.search\.meaning\.circles\.thought/ }, { timeout: 5000 }));
+    const { row, count } = await countsOf('звезда бога');
+    await userEvent.click(row);
+    expect(await screen.findByRole('button', { name: `bible.search.allInBible{"count":${count}}` }, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it('with a book missing on the device the history still counts the places told from it', async () => {
+    const read = jest.mocked(fetchBookText).getMockImplementation()!;
+    jest.mocked(fetchBookText).mockImplementation((...asked) => (JSON.stringify(asked).toLowerCase().includes('jude') ? Promise.reject(new Error('offline')) : read(...asked)));
+    try {
+      mockKept.documents = [keptAnswer('абвгд ежзик', ['Jude 1:23'])];
+      mockKept.state = { complete: true, documents: mockKept.documents };
+      rememberSearch('абвгд ежзик', 'rst');
+      renderLine({ onOpenFound: jest.fn() });
+      expect((await countsOf('абвгд')).count).toBe(1);
+    } finally {
+      jest.mocked(fetchBookText).mockImplementation(read);
+    }
+  });
+
+  it('the history counts words taken from a verse as the list beside the text has them, the verses that say their thought too', async () => {
+    const words = { terms: ['отошла', 'слава'], close: [], offered: [{ term: 'отошла', shown: 'отошла', verse: '1 Samuel 4:22' }, { term: 'слава', shown: 'слава', verse: '1 Samuel 4:22' }] };
+    const answer = { kind: 'answer', thought: 'Бог оставил Свой народ.', ideas: [], sets: [], shades: [{ says: 'Бог скрыл лицо', places: ['Deuteronomy 31:17'] }] };
+    mockKept.documents = [{ resource: { collection: 'bibleThoughts', id: '1' }, value: { userId: 'owner', bible: 'rst', phrase: 'rst|1 Samuel 4:22|отошла слава', part: JSON.stringify(answer), createdAt: '1' }, deleting: false }];
+    mockKept.state = { complete: true, documents: mockKept.documents };
+    act(() => rememberWords(words, 'rst'));
+    renderLine({ onOpenFound: jest.fn() });
+    const { count } = await countsOf('отошла');
+    const { result } = renderHook(() => useFoundVerses({ bible: 'rst', line: 'отошла слава', asWords: true, words }, 'rst'));
+    await waitFor(() => expect(result.current?.verses.map(({ key }) => key)).toContain('Deuteronomy 31:17'), { timeout: 5000 });
+    expect(count).toBe(result.current?.verses.length);
   });
 
   // The owner, 2026-12-25: «помиловал Господь… сжалился или пожалел — вот эти вот не собралось».

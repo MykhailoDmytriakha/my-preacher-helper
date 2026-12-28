@@ -14,7 +14,6 @@ import { companionsOf } from '@/utils/bibleSearch/companions';
 import { answeringOf, chooseReading } from '@/utils/bibleSearch/lineChoice';
 import { canShowWordSearch, readLine, readSearch } from '@/utils/bibleSearch/query';
 import { loadSearchIndex, searchIndexState, useSearchIndex } from '@/utils/bibleSearch/searchIndexStore';
-import { onlyItself, searchVerseWords } from '@/utils/bibleSearch/verseWords';
 import { lineKey, wordsOfText } from '@/utils/bibleSearch/words';
 import { isBrowserOffline } from '@/utils/connectivity';
 import { withModifier } from '@/utils/keyboardModifier';
@@ -33,12 +32,13 @@ import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
 import { searchToKeep } from './searchKeeping';
-import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesToJudge, withOpened, type Circle, type Intent, type MorePressed, type OpenTarget } from './searchModel';
+import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesListed, versesToJudge, withOpened, type Circle, type Intent, type MorePressed, type OpenTarget } from './searchModel';
 import { SearchPreparationFailure } from './SearchPreparationFailure';
 import { SearchResults, type ReadLabels, type VerseRow } from './SearchResults';
 import { SignBar, type SearchSign } from './SignBar';
 import { askMoreOfThought, askThought, askWhichSay, changeWord, comesFrom, isByMeaning, learnedNow, lineOf, setByMeaning, thoughtNow, useThought, useThoughtParts, useThoughtsRead, type ThoughtPhrase } from './thoughts';
-import { useDictionary } from './useDictionary';
+import { knownTo, useDictionary } from './useDictionary';
+import { useHistoryCounts } from './useHistoryCounts';
 import { useLineOverReload } from './useLineOverReload';
 import { useSearchKeeping } from './useSearchKeeping';
 import { useSimilar } from './useSimilar';
@@ -225,7 +225,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     return (meaningOf !== null && meaningOf === lineOf(bible, text, asWords)) || thoughtNow(asked).known ? asked : null;
   }, [guest, meaningOf, bible, asWords]);
   useThoughtsRead();
-  useThoughtParts(focused || deferred.trim() !== '');
+  useThoughtParts(focused || deferred.trim() !== '' || panel === 'history');
   const thought = useThought(phraseOf(deferred, chosen.reading));
   const wordsRead = useWordsRead(thought?.known ?? null, index, language);
   const { reading: chosenReading } = chosen;
@@ -241,7 +241,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     const here = searchIndexState(bible, order);
     return here.wordFormsReady ? comesFrom(here.index, query, books, bible) : [];
   };
-  const knows = (word: string) => searchIndexState(bible, order).index.knows(onlyItself(word, language));
+  const knows = (word: string) => knownTo(searchIndexState(bible, order).index, language)(word);
   const sourcesOf = (query: SearchQuery) => ({
     found: () => sourceOf(query), knows,
     // One word at a time, the screen free between: each is a walk over the Bible.
@@ -267,7 +267,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     };
     if (intent.kind === 'mapWord') {
       setPressedOn(null);
-      if (intent.is === 'own' && index.wordFormsReady && !index.index.knows(onlyItself(intent.word, language))) {
+      if (intent.is === 'own' && index.wordFormsReady && !knownTo(index.index, language)(intent.word)) {
         toast.error(t('bible.wordPick.near.absent', { name: intent.word }));
         return;
       }
@@ -348,6 +348,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const write = (next: string, wordsOn = false, focuses = true) => {
     setLine(next);
     setMeaningOf(null);
+    if (lineKey(next) !== lineKey(line)) setCircle(null);
     setAsWords(wordsOn);
     setSelectedKey(null);
     setAllBooks(false);
@@ -531,24 +532,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     }
   };
 
-  // How many verses each kept search finds now — counted only while the history is in sight, and only
-  // over the whole index: a count while books still arrive would change under the eye.
-  const historyKey = history.map((entry) => `${entry.at}:${entry.words ? 2 : entry.asWords ? 1 : 0}:${entry.line}`).join('|');
-  const historyCounts = useMemo(() => {
-    if (panel !== 'history' || index.loading || !index.indexed) return null;
-    // Counted as the line is shown: with the books its first letters begin, or its layout turned, when so it finds more.
-    return history.map((entry) => {
-      if (entry.words) {
-        const { terms, close } = entry.words;
-        return index.wordFormsReady ? searchVerseWords(index.index, { words: terms.map((term) => ({ term, close })), language: BIBLES[bible].language, closeTaken: new Set(close) }).hits.length : null;
-      }
-      const { reading, answer } = chooseReading(entry.line, { bible, books, asWords: entry.asWords }, answering);
-      return reading.kind === 'search' ? answer?.hits.length ?? 0 : null;
-    });
-    // `historyKey` stands for the entries; `index.version` for the books searched.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panel, historyKey, index.version, bible, books, answering]);
-  const historyRows: HistoryRow[] = history.map((entry, i) => ({ entry, count: historyCounts?.[i] ?? null }));
+  const historyCounts = useHistoryCounts(history, panel === 'history', { bible, books, order, index, guest, locale, t });
+  const historyRows: HistoryRow[] = history.map((entry, i) => ({ entry, count: historyCounts[i] }));
   const historyActive = history.length ? Math.min(historySelected, history.length - 1) : null;
 
   const removeEntry = (entry: SearchHistoryEntry) => {
@@ -728,8 +713,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const onResultHowTo = useStableHandler(() => setPanel('help'));
   const onResultToggleBooks = useStableHandler(() => setAllBooks((now) => !now));
   // «Все 9 — в Библии»: the found verses beside the text, the first of them in the Bible's order the one opened.
-  // It counts every verse the results list, those like the line too, or the circle chosen of a search by the thought (the owner, 2026-12-26).
-  const foundHere = model.found?.verses ?? (model.head ? hits : []);
+  const foundHere = versesListed(model, hits);
   const openAllFound = useStableHandler(() => {
     const first = foundInOrder(foundHere, order)[0];
     if (!first || !onOpenFound) return;
@@ -776,6 +760,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             onChange={(event) => {
               setLine(event.target.value);
               setMeaningOf(null);
+              setCircle(null);
               setSelectedKey(null);
               setChosenKey(null);
               setAsWords(false);

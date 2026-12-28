@@ -8,8 +8,15 @@ import { versesOfSets, type SetsFound } from '@/utils/bibleSearch/wordSets';
 import { fromDictionary } from './thoughts';
 
 import type { BibleId } from '@/utils/bibles';
+import type { BibleSearchIndex } from '@/utils/bibleSearch/searchIndex';
 import type { SearchIndexState } from '@/utils/bibleSearch/searchIndexStore';
 import type { SearchLanguage } from '@/utils/bibleSearch/wordForms';
+import type { BibleThought } from '@/utils/bibleThought';
+
+/** Whether this Bible has a word. */
+export const knownTo = (index: BibleSearchIndex, language: SearchLanguage) => (word: string): boolean => index.knows(onlyItself(word, language));
+/** The verses the phrase finds as his dictionary understands it (`fromDictionary`). */
+export const dictionaryFinds = (index: BibleSearchIndex, understood: BibleThought, language: SearchLanguage): SetsFound => versesOfSets(index, understood, language);
 
 /** Over the books this device has: without a network that is all there is, and the screen says so. The line must stand still so long: the walk over the Bible is not made at every letter. */
 const REST_MS = 500;
@@ -25,8 +32,8 @@ export function useDictionary(phrase: string | null, bible: BibleId, { index, ve
   useEffect(() => {
     if (of === null || phrase === null) return undefined;
     const rest = setTimeout(() => {
-      const known = fromDictionary(bible, phrase, (word) => index.knows(onlyItself(word, language)));
-      setFound(known && { of, found: versesOfSets(index, known, language) });
+      const known = fromDictionary(bible, phrase, knownTo(index, language));
+      setFound(known && { of, found: dictionaryFinds(index, known, language) });
     }, REST_MS);
     return () => clearTimeout(rest);
   }, [of, phrase, bible, index, language]);
