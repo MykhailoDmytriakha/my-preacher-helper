@@ -13,6 +13,7 @@ import { BibleBookList } from '@/components/bible/BibleBookList';
 import { BookNavigator, SearchPicker } from '@/components/bible/BiblePicker';
 import { BibleSearch } from '@/components/bible/search/BibleSearch';
 import { closeFound, showFound, useFoundSearch } from '@/components/bible/search/foundInBible';
+import { foundOrder } from '@/components/bible/search/foundOrder';
 import { rememberOpened, resetLastSearchForTests } from '@/components/bible/search/lastSearch';
 import { endSearch, liveSearch, resetLiveSearchForTests } from '@/components/bible/search/liveSearch';
 import { isByMeaning, lineOf, resetThoughtsForTests } from '@/components/bible/search/thoughts';
@@ -302,7 +303,7 @@ describe('the one line', () => {
   });
 
   // «Поиск → Библия» (the owner's choice on the canvas «Путь в Библию», 30.10).
-  it('offers «Все N — в Библии» only where the reader can keep the found verses, and opens the search on the first in the Bible\'s order', async () => {
+  it('offers «Все N — в Библии» only where the reader can keep the found verses, and opens the search on the first of its list', async () => {
     const plain = renderLine();
     await userEvent.type(plain.line, 'пс 118 ожив');
     await screen.findByText(/^bible\.search\.verses/);
@@ -313,9 +314,13 @@ describe('the one line', () => {
     await userEvent.type(line, 'пс 118 ожив');
     await screen.findByText(/^bible\.search\.verses/);
     await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.allInBible/ }));
-    // The window starts with «оживи». In Bible order, the related «жить» comes first.
+    // The window starts with «оживи», and so does the list by meaning. In the Bible's order the related «жить» comes first.
     expect(options()[0].textContent).toContain('118:25');
-    expect(onOpenFound).toHaveBeenCalledWith({ line: 'пс 118 ожив', asWords: false }, { bookId: 'Psalms', chapter: 118, verse: 17 });
+    expect(onOpenFound).toHaveBeenLastCalledWith({ line: 'пс 118 ожив', asWords: false }, { bookId: 'Psalms', chapter: 118, verse: 25 });
+    act(() => foundOrder.save({ by: 'books' }));
+    await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.allInBible/ }));
+    expect(onOpenFound).toHaveBeenLastCalledWith({ line: 'пс 118 ожив', asWords: false }, { bookId: 'Psalms', chapter: 118, verse: 17 });
+    act(() => foundOrder.save({ by: 'meaning' }));
     expect(onOpen).not.toHaveBeenCalled();
   });
 
@@ -813,7 +818,11 @@ describe('verses like the line, and the line by its thought', () => {
     // The same verses, in the Bible's order beside the text and in the window's order for the way back to it.
     expect(opened.map(idOf).sort()).toEqual([...listed].sort());
     expect(search.byThought.windowOrder.map(idOf)).toEqual(listed);
-    expect(`${first.bookId} ${first.chapter}:${first.verse}`).toBe(opened[0]);
+    expect(`${first.bookId} ${first.chapter}:${first.verse}`).toBe(search.byThought.windowOrder[0]);
+    // And the window's headings over the verses they stand over there.
+    const headed = search.byThought.groups.map(({ from }: { from: string }) => idOf(from));
+    expect(headed[0]).toBe(listed[0]);
+    expect(search.byThought.groups.at(-1).title).toMatch(/^bible\.search\.(similar\.head|meaning\.byDictionary)/);
   });
 
   it('inside a part of the Bible the wider places stand without the counts of the exact words alone', async () => {
@@ -1118,6 +1127,9 @@ describe('verses like the line, and the line by its thought', () => {
     await userEvent.click(screen.getByRole('button', { name: /^bible\.search\.allInBible/ }));
     const [search] = onOpenFound.mock.calls[0];
     expect(search.byThought.verses.map(({ key }: { key: string }) => key)).toEqual(expect.arrayContaining(['Isaiah 49:13', 'Psalms 102:13']));
+    // The owner, 2026-12-28: «такая вот сортировка по смыслам… вот в таком порядке, чтобы тоже было».
+    const printed = screen.getAllByText(/^bible\.search\.meaning\.circles\.\w+ · \d+$/).map((head) => head.textContent);
+    expect(search.byThought.groups.map(({ title }: { title: string }) => title)).toEqual(printed);
   });
 
   // The owner, 2026-12-28: «когда нажимаешь „показать все“, оно переходит на вкладку „близкие слова“, не раскрывает список дальше».

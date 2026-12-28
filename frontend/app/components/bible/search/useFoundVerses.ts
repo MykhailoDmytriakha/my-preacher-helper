@@ -12,13 +12,14 @@ import { normalizeWord, piecesOfText } from '@/utils/bibleSearch/words';
 import { versesOfSets } from '@/utils/bibleSearch/wordSets';
 import { placesOfThought, type BibleThought } from '@/utils/bibleThought';
 import { isBrowserOffline } from '@/utils/connectivity';
+import { useTranslation } from '@locales/useTranslation';
 
 import { booksOf, bookSequence } from '../bookOrder';
 import { useOwnWords, type OwnWord } from '../wordPick/useOwnWords';
 import { ownWordsFor, senseKnown, useLearnedSenses } from '../wordPick/wordSenses';
 
 import { foundInOrder, foundKey, foundPlaceOf, type FoundSearch, type FoundVerse, type FoundWordsSearch } from './foundInBible';
-import { highlightMatchersOf, litPieces } from './searchModel';
+import { highlightMatchersOf, litPieces, wordGroups, type FoundGroup } from './searchModel';
 import { askWhichSay, useThought, versesOf, wordsPhrase } from './thoughts';
 import { useWordsRead } from './useWordsRead';
 
@@ -30,8 +31,10 @@ export type FoundPieces = Array<{ text: string; lit: boolean; word?: number; clo
 export type FoundVerses = {
   /** In Bible order: the order the reading meets them. */
   verses: FoundVerse[];
-  /** The same verses, the nearest to the verse the words came from first. */
+  /** The same verses by meaning: the nearest to the verse the words came from first, or as the search window lists them; none when that is the Bible's order too, with no parts to name. */
   nearest?: FoundVerse[];
+  /** The window's headings over the verses by meaning. */
+  groups?: readonly FoundGroup[];
   /** How many verses have all the words, when there are several. */
   together?: number;
   /** The close words of the words searched, each with its verses. */
@@ -125,8 +128,16 @@ function verseWordsFound(told: readonly ToldWord[], taken: readonly string[], bi
 export const foundOfWords = (words: FoundWordsSearch, { bible, order, index, senses, own, thought }: { bible: BibleId; order: readonly string[]; index: SearchIndexState; senses: readonly WordSense[]; own: readonly OwnWord[]; thought: BibleThought | null }): WordsFound =>
   verseWordsFound(toldWords(words, bible, senses, own), words.close, bible, order, index, thought, wordsPhrase(words, bible) ? versesOf(words) : []);
 
+/** The verses as the search window lists them, when that says more than the Bible's order: another order, or parts under their headings. */
+function inWindowOrder(verses: readonly FoundVerse[], windowOrder: readonly string[], groups: readonly FoundGroup[] = []): Pick<FoundVerses, 'nearest' | 'groups'> {
+  if (groups.length < 2 && windowOrder.every((key, index) => key === verses[index]?.key)) return {};
+  const byKey = new Map(verses.map((verse) => [verse.key, verse]));
+  return { nearest: windowOrder.flatMap((key) => byKey.get(key) ?? []), groups };
+}
+
 /** The verses the search shown in the Bible finds — read by the search's own rules over the same index as its window. */
 export function useFoundVerses(found: FoundSearch | null, bible: BibleId): FoundVerses | null {
+  const { t } = useTranslation();
   const books = useMemo(() => booksOf(bible), [bible]);
   const order = useMemo(() => bookSequence(books), [books]);
   const active = Boolean(found && found.bible === bible);
@@ -151,19 +162,22 @@ export function useFoundVerses(found: FoundSearch | null, bible: BibleId): Found
     if (!found || !active) return null;
     if (found.words && told) return { ...verseWordsFound(JSON.parse(told) as ToldWord[], found.words.close, bible, order, index, thought, phrase ? versesOf(found.words) : []), loading: index.loading, preparationFailed: Boolean(index.wordFormsError), retryPreparation };
     if (found.byThought) {
-      const { verses, windowOrder, matchers } = found.byThought;
-      return { verses: [...verses], piecesOf: (text) => litPieces(text, matchers), windowOrder: [...windowOrder], loading: false };
+      const { verses, windowOrder, groups, matchers } = found.byThought;
+      return { verses: [...verses], ...inWindowOrder(verses, windowOrder, groups), piecesOf: (text) => litPieces(text, matchers), windowOrder: [...windowOrder], loading: false };
     }
     const { reading, answer } = chooseReading(found.line, { bible, books, asWords: found.asWords }, answeringOf(index.index, index.indexed, books, index.wordFormsReady));
     if (reading.kind !== 'search' || !answer) return { verses: [], piecesOf: (text) => [{ text, lit: false }], windowOrder: [], loading: index.loading, preparationFailed: Boolean(index.wordFormsError), retryPreparation };
     const matchers = highlightMatchersOf(reading.query, answer.matchers);
+    const verses = foundInOrder(answer.hits, order);
+    const windowOrder = answer.hits.map((hit) => foundKey(hit.book, hit.chapter, hit.verse));
     return {
-      verses: foundInOrder(answer.hits, order),
+      verses,
+      ...inWindowOrder(verses, windowOrder, wordGroups(t, answer)),
       piecesOf: (text) => litPieces(text, matchers),
-      windowOrder: answer.hits.map((hit) => foundKey(hit.book, hit.chapter, hit.verse)),
+      windowOrder,
       loading: index.loading,
       preparationFailed: Boolean(index.wordFormsError),
       retryPreparation,
     };
-  }, [found, active, bible, books, order, index, retryPreparation, told, thought, phrase]);
+  }, [found, active, bible, books, order, index, retryPreparation, told, thought, phrase, t]);
 }

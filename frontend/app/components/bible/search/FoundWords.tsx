@@ -60,8 +60,8 @@ export function FoundWordChips({ words }: { words: FoundWordsSearch }) {
   );
 }
 
-/** By meaning, or as the Bible goes; and how many verses there are. */
-export function FoundOrderRow({ by, count, onOrder }: { by: FoundOrder; count: number; onOrder: (by: FoundOrder) => void }) {
+/** By meaning, or as the Bible goes; and how many verses there are, where nothing over it says so. */
+export function FoundOrderRow({ by, count, onOrder }: { by: FoundOrder; count?: number; onOrder: (by: FoundOrder) => void }) {
   const { t } = useTranslation();
   return (
     <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-gray-100 px-2.5 dark:border-gray-800">
@@ -75,7 +75,7 @@ export function FoundOrderRow({ by, count, onOrder }: { by: FoundOrder; count: n
           </button>
         ))}
       </div>
-      <span className="shrink-0 text-xs font-semibold tabular-nums text-gray-500 dark:text-gray-400">{count}</span>
+      {count === undefined ? null : <span className="shrink-0 text-xs font-semibold tabular-nums text-gray-500 dark:text-gray-400">{count}</span>}
     </div>
   );
 }

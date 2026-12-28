@@ -1,5 +1,6 @@
 import { act, fireEvent, renderHook, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 
 import { closeFound, drawnAround, foundAt, foundInOrder, foundListPlace, foundSteps, heldOrder, keepFoundList, listSteps, openedAlone, showFound, shownFor, useChosenFound, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { withOpened } from '@/components/bible/search/searchModel';
@@ -154,6 +155,13 @@ describe('a verse opened from a list grown since', () => {
     act(() => openedAlone('rst', { ...line, byThought: listOf('John 10:11', 'Psalms 23:1') }, 'Psalms 23:1'));
     expect(kept().search?.byThought).toBe(search?.byThought);
     expect(kept().chosen).toBe('Psalms 23:1');
+  });
+
+  it('the same verses under other headings are taken as the window has them now', () => {
+    const groups = [{ from: 'John 10:11', title: 'Ваши слова · 2' }];
+    showFound({ bible: 'rst', ...line, byThought: listOf('John 10:11', 'Psalms 23:1') }, 'John 10:11');
+    act(() => openedAlone('rst', { ...line, byThought: { ...listOf('John 10:11', 'Psalms 23:1'), groups } }, 'Psalms 23:1'));
+    expect(kept().search?.byThought?.groups).toEqual(groups);
   });
 });
 
@@ -315,6 +323,67 @@ describe('the found verses beside the text', () => {
       if (height) Object.defineProperty(HTMLElement.prototype, 'clientHeight', height);
       if (scrollHeight) Object.defineProperty(Element.prototype, 'scrollHeight', scrollHeight);
     }
+  });
+
+  // The owner, 2026-12-28: «там отсортировалось по порядку. А я бы хотел, чтобы у меня тоже была такая вот сортировка по смыслам».
+  describe('in the order of the search window', () => {
+    const verse = (bookId: string, chapter: number, at: number) => ({ key: `${bookId} ${chapter}:${at}`, bookId, chapter, verse: at, text: 'оживи меня' });
+    const [job, mark, ephesians, peter] = [verse('Job', 2, 4), verse('Mark', 13, 34), verse('Ephesians', 4, 27), verse('1 Peter', 5, 8)];
+    const twoOrders: FoundVerses = {
+      verses: [job, mark, ephesians, peter], nearest: [ephesians, mark, peter, job],
+      groups: [{ from: 'Ephesians 4:27', title: 'Скорее всего, вы искали' }, { from: 'Mark 13:34', title: 'Близкие слова · 3' }],
+      piecesOf, windowOrder: [], loading: false,
+    };
+    /** Headings and verses, as they stand. */
+    const list = () => Array.from(document.querySelectorAll('[data-found-row], [data-found-head]')).map((row) => row.getAttribute('data-found-row') ?? row.textContent);
+    const Panel = ({ found: shown = twoOrders, at = 'Ephesians 4:27' }: { found?: FoundVerses; at?: string }) => {
+      const [by, onOrder] = useState<'meaning' | 'books'>('meaning');
+      return <FoundPanel line="не давайте места диаволу" found={shown} order={{ by, isOffered: Boolean(shown.nearest), onOrder }} atKey={at} chosenKey="Ephesians 4:27" locale="ru" {...props()} />;
+    };
+
+    it('stands under the same headings; by the books it goes as the Bible does, without them', async () => {
+      render(<Panel />);
+      expect(list()).toEqual(['Скорее всего, вы искали', 'Ephesians 4:27', 'Близкие слова · 3', 'Mark 13:34', '1 Peter 5:8', 'Job 2:4']);
+      expect(screen.getByText(/bible\.found\.position\{"at":1,"count":4\}/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'bible.wordPick.orders.books' }));
+      expect(list()).toEqual(['Job 2:4', 'Mark 13:34', 'Ephesians 4:27', '1 Peter 5:8']);
+      expect(screen.getByText(/bible\.found\.position\{"at":3,"count":4\}/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'bible.found.back' })).toBeInTheDocument();
+    });
+
+    it('a list with one order offers no choice; what comes with the last books waits while he reads further down', () => {
+      const few: FoundVerses = { ...twoOrders, verses: [job, mark], nearest: undefined, groups: undefined };
+      const view = render(<Panel found={few} />);
+      expect(screen.queryByRole('button', { name: 'bible.wordPick.orders.books' })).not.toBeInTheDocument();
+      const scroller = document.querySelector('[data-found-panel] ol') as HTMLElement;
+      scroller.scrollTop = 300;
+      fireEvent.scroll(scroller);
+      view.rerender(<Panel />);
+      expect(screen.getByRole('button', { name: 'bible.wordPick.orders.books' })).toBeInTheDocument();
+      expect(list()).toEqual(['Job 2:4', 'Mark 13:34']);
+      expect(scroller.scrollTop).toBe(300);
+      scroller.scrollTop = 0;
+      fireEvent.scroll(scroller);
+      expect(list()).toHaveLength(6);
+    });
+
+    it('the order already chosen, pressed again, leaves the list where it is', async () => {
+      render(<Panel />);
+      const scroller = document.querySelector('[data-found-panel] ol') as HTMLElement;
+      scroller.scrollTop = 300;
+      await userEvent.click(screen.getByRole('button', { name: 'bible.wordPick.orders.meaning' }));
+      expect(scroller.scrollTop).toBe(300);
+    });
+
+    it('reading on among the found verses never carries a long list from one end to the other', () => {
+      const { verses } = many(300);
+      const long: FoundVerses = { ...twoOrders, verses: [ephesians, ...verses], nearest: [ephesians, ...[...verses].reverse()] };
+      const view = render(<Panel found={long} at="Psalms 1:300" />);
+      const drawn = rows();
+      expect(drawn).toHaveLength(100);
+      view.rerender(<Panel found={long} at="Psalms 1:1" />);
+      expect(rows()).toEqual(drawn);
+    });
   });
 
   // Codex review, 2026-11-30: unfolded into a column, the list centred on the last place arrived at, not where the person read on to.

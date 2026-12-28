@@ -10,6 +10,7 @@ import { rememberWords } from '../searchHistoryStore';
 
 import { keepOverReload, takeOverReload, whenOwnerChanges } from './overReload';
 
+import type { FoundGroup } from './searchModel';
 import type { BibleId } from '@/utils/bibles';
 import type { VerseHit } from '@/utils/bibleSearch/searchIndex';
 
@@ -37,9 +38,9 @@ export type OfferedWord = { term: string; shown: string; verse: string };
 export type FoundSearch = { bible: BibleId; line: string; asWords: boolean; words?: FoundWordsSearch; byThought?: FoundByThought };
 /**
  * Found by more than the words of the line — by its thought, or as verses like it: its words alone would find others, so the verses go
- * with the search, in the Bible's order; `windowOrder` — their keys as the search window listed them.
+ * with the search, in the Bible's order; `windowOrder` — their keys as the search window listed them, `groups` — its headings over them.
  */
-export type FoundByThought = { verses: readonly FoundVerse[]; windowOrder: readonly string[]; matchers: readonly WordMatcher[] };
+export type FoundByThought = { verses: readonly FoundVerse[]; windowOrder: readonly string[]; groups?: readonly FoundGroup[]; matchers: readonly WordMatcher[] };
 /** The search a verse is opened from, with the verses its window lists beyond the words of the line, as they stand at that moment. */
 export type FromSearch = Pick<FoundSearch, 'line' | 'asWords' | 'byThought'>;
 /** A found verse in Bible order: `key` as the search window keys it, «John 6:35». */
@@ -106,7 +107,7 @@ function keep(): void {
     searchKept = shown;
     const { byThought, ...search } = shown ?? { byThought: undefined };
     keepOverReload('found', shown && ({
-      ...search, ...(byThought && { byThought: { verses: byThought.verses, windowOrder: byThought.windowOrder, lit: litIn(byThought) } }),
+      ...search, ...(byThought && { byThought: { verses: byThought.verses, windowOrder: byThought.windowOrder, groups: byThought.groups, lit: litIn(byThought) } }),
     } as HeldSearch));
   }
   const place = listPlace && { of: listPlace.of, range: listPlace.range, top: listPlace.top, pressed: listPlace.pressed };
@@ -127,7 +128,7 @@ export function takeFoundBack(): void {
   const at = takeOverReload<HeldPlace>('place');
   if (!search || shown) return;
   const { byThought, ...rest } = search;
-  shown = { ...rest, ...(byThought && { byThought: { verses: byThought.verses, windowOrder: byThought.windowOrder, matchers: [matcherOfLit(new Set(byThought.lit))] } }) };
+  shown = { ...rest, ...(byThought && { byThought: { verses: byThought.verses, windowOrder: byThought.windowOrder, groups: byThought.groups, matchers: [matcherOfLit(new Set(byThought.lit))] } }) };
   searchKept = shown;
   chosen = at?.chosen ?? null;
   listPlace = at?.place ? { ...at.place, reloaded: true } : null;
@@ -275,7 +276,8 @@ export function openedAlone(bible: BibleId, fromSearch: FromSearch | undefined, 
 function listWith(verse: string, now: FoundByThought | undefined, was: FoundByThought | undefined): FoundByThought | undefined {
   const holds = (list: FoundByThought | undefined) => Boolean(list?.verses.some(({ key }) => key === verse));
   if (!now || !holds(now)) return holds(was) ? was : undefined;
-  return was && was.verses.length === now.verses.length && was.verses.every(({ key }, index) => key === now.verses[index].key) ? was : now;
+  const listed = ({ windowOrder, groups = [] }: FoundByThought) => JSON.stringify([windowOrder, groups]);
+  return was && was.verses.length === now.verses.length && was.verses.every(({ key }, index) => key === now.verses[index].key) && listed(was) === listed(now) ? was : now;
 }
 
 const listen = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };

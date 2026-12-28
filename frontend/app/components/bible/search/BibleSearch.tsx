@@ -29,6 +29,7 @@ import { copyNamesOf } from '../verseCopy/useVerseCopy';
 import { VerseSheet, type SheetReference } from '../VerseSheet';
 
 import { foundInOrder, foundKey, foundPlaceOf, type FoundWordsSearch, type FromSearch } from './foundInBible';
+import { foundOrder } from './foundOrder';
 import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
@@ -494,6 +495,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
           const listed = model.found && withOpened(model.found.verses, intent.target, model.rows);
           const by: FromSearch = { line: from, asWords, ...(model.found && listed && { byThought: {
             verses: foundInOrder(listed, order), windowOrder: listed.map((hit) => foundKey(hit.book, hit.chapter, hit.verse)), matchers: model.found.matchers,
+            // One shown apart, not read for the thought, joins the list under its own heading.
+            groups: listed === model.found.verses ? model.found.groups : [...model.found.groups, { from: opened, title: t('bible.search.meaning.unreadHead', { count: 1 }) }],
           } }) };
           if (intent.withFound && onOpenFound) onOpenFound(by, intent.target);
           else if (keepsLine) onOpen(intent.target, by, { line: from, asWords });
@@ -769,7 +772,8 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const onResultContext = useStableHandler((row: VerseRow) => showContext(row));
   const onResultHowTo = useStableHandler(() => setPanel('help'));
   const onResultToggleBooks = useStableHandler(() => setAllBooks((now) => !now));
-  // «Все 9 — в Библии»: the found verses beside the text, the first of them in the Bible's order the one opened.
+  // «Все 9 — в Библии»: the found verses beside the text, the first of their list the one opened (`foundOrder.ts`).
+  const { by: foundBy } = foundOrder.useChoice();
   const foundHere = versesListed(model, hits);
   // The list at rest tells the history its number, so the history never has to make the list again.
   const isAtRest = panel === 'none' && deferred === line && !index.loading && index.wordFormsReady && index.indexed >= index.total && wordsRead && similar !== 'pending' && model.widen !== 'asking' && !thought?.waits && thought?.judging !== 'asking' && thought?.more !== 'asking';
@@ -780,7 +784,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     return () => clearTimeout(rest);
   }, [opened, searchedLine, bible, asWords, uid, history.length, history[0]?.at]);
   const openAllFound = useStableHandler(() => {
-    const first = foundInOrder(foundHere, order)[0];
+    const [first] = foundInOrder(foundBy === 'meaning' ? foundHere.slice(0, 1) : foundHere, order);
     if (!first || !onOpenFound) return;
     run({ kind: 'open', target: { bookId: first.bookId, chapter: first.chapter, verse: first.verse }, fromSearch: true, withFound: true });
   });

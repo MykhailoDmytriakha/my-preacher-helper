@@ -112,11 +112,36 @@ export type SearchModel = {
    * All the verses the rows list, in their order, for the list beside the text: by the thought, those in sight of the circle chosen; by
    * the words, with those like the line and those by the dictionary. Null — only what the line itself finds, so it can be searched again.
    */
-  found?: { verses: readonly VerseAt[]; matchers: readonly WordMatcher[] } | null;
+  found?: { verses: readonly VerseAt[]; groups: readonly FoundGroup[]; matchers: readonly WordMatcher[] } | null;
   widen: 'offer' | 'asking' | 'refused' | 'offline' | null;
   /** The circle that has the verse the search came back to (`holds`), and how far it is opened for it; 0 — the verse is in sight without that. */
   held?: { circle: Circle; limit: number } | null;
 };
+
+/** A heading of the list, as the window prints it, and the verse it stands over: the list beside the text by meaning has the same. */
+export type FoundGroup = { from: string; title: string };
+type Section = { title: (count: number) => string; verses: readonly VerseAt[] };
+
+/** The verses in the order they are listed, each part under its heading. */
+function inSections(sections: readonly Section[]): { verses: VerseAt[]; groups: FoundGroup[] } {
+  // A verse told by its place alone is not taken beside the text: its book is not on this device.
+  const filled = sections.map(({ title, verses }) => ({ title, verses: verses.filter(({ text }) => text !== '…') })).filter(({ verses }) => verses.length);
+  return {
+    verses: filled.flatMap(({ verses }) => verses),
+    groups: filled.map(({ title, verses: hits }) => ({ from: placeKey(hits[0].book, hits[0].chapter, hits[0].verse), title: title(hits.length) })),
+  };
+}
+
+const kinTitle = (t: TFunction, forms: readonly string[], count: number) => t('bible.search.kinHead', { words: forms.slice(0, KIN_FORMS_SHOWN).join(', '), count });
+const circleTitle = (t: TFunction, circle: Circle, count: number) => `${t(`bible.search.meaning.circles.${circle}`)} · ${count}`;
+
+/** The verses with the words of the line: the words themselves, then their kin. */
+const wordSections = (t: TFunction, { hits, kin }: SearchAnswer): Section[] => [
+  { title: (count) => circleTitle(t, 'own', count), verses: kin ? hits.slice(0, kin.own) : hits },
+  ...(kin ? [{ title: (count: number) => kinTitle(t, kin.forms, count), verses: hits.slice(kin.own) }] : []),
+];
+/** The headings of a search by its words alone. */
+export const wordGroups = (t: TFunction, answer: SearchAnswer): FoundGroup[] => inSections(wordSections(t, answer)).groups;
 
 type ChoiceRow = Extract<ModelRow, { type: 'place' | 'book' | 'verse' | 'showMore' }>;
 
@@ -641,10 +666,15 @@ const FEW_HOLDING = 5;
 const NEAREST_HOLDING = 3;
 type InCircle = { hit: VerseAt; group?: string };
 
-/** A circle's verses under the names of its groups, up to `limit`. */
-function groupedRows(input: ModelInput, verses: readonly InCircle[], limit: number, matchers: readonly WordMatcher[], named: boolean): ModelRow[] {
+function inGroups(verses: readonly InCircle[]): Map<string, VerseAt[]> {
   const groups = new Map<string, VerseAt[]>();
   verses.forEach(({ hit, group = '' }) => { const at = groups.get(group); if (at) at.push(hit); else groups.set(group, [hit]); });
+  return groups;
+}
+
+/** A circle's verses under the names of its groups, up to `limit`. */
+function groupedRows(input: ModelInput, verses: readonly InCircle[], limit: number, matchers: readonly WordMatcher[], named: boolean): ModelRow[] {
+  const groups = inGroups(verses);
   let left = limit;
   return [...groups].flatMap(([group, hits]): ModelRow[] => {
     if (left <= 0) return [];
@@ -808,7 +838,8 @@ function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, 
   ];
   // Under the thought, not under the last verse: there it was out of sight, and the search looked finished (the owner, 2026-12-26).
   const sayBusy = (key: string, text: string) => rows.splice(rows.findIndex(({ type }) => type === 'map') + 1, 0, { type: 'more', key, text, busy: true });
-  const headOf = (circle: Circle, count: number): ModelRow => ({ type: 'head', key: `circle-${circle}`, title: `${t(`bible.search.meaning.circles.${circle === 'own' && like ? 'like' : circle}`)} · ${count}` });
+  const titleOf = (circle: Circle, count: number) => circleTitle(t, circle === 'own' && like ? 'like' : circle, count);
+  const headOf = (circle: Circle, count: number): ModelRow => ({ type: 'head', key: `circle-${circle}`, title: titleOf(circle, count) });
   if (pressed?.by === 'findMore') rows.push(...newRows);
   if (chosen) {
     const verses = earlier(chosen.verses);
@@ -846,9 +877,11 @@ function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, 
       if (unread.length > unreadShown) rows.push({ type: 'showMore', key: 'more-unread', title: t('bible.search.showMore', { count: Math.min(SHOWN_VERSES, unread.length - unreadShown) }), meta: t('bible.search.shownOf', { shown: unreadShown, count: unread.length }), run: { kind: 'unread', limit: unreadShown + SHOWN_VERSES } });
     }
   }
-  const inSight = (chosen ? chosen.verses : [...meant, ...circles.flatMap(({ verses }): readonly InCircle[] => verses)]).map(({ hit }) => hit).filter(({ text }) => text !== '…');
+  const inSight = inSections(chosen
+    ? [...inGroups(chosen.verses)].map(([group, hits]) => ({ title: (count) => (group ? `${group} · ${count}` : titleOf(chosen.circle, count)), verses: hits }))
+    : [{ title: () => t('bible.search.meaning.meant'), verses: meant.map(({ hit }) => hit) }, ...circles.map(({ circle, verses }) => ({ title: (count: number) => titleOf(circle, count), verses: verses.map(({ hit }) => hit) }))]);
   const held = circles.flatMap(({ circle, verses }) => { const limit = heldFor(input, circle, earlier(verses)); return limit === null ? [] : [{ circle, limit }]; })[0] ?? null;
-  return { ...empty, rows, held, found: inSight.length && !waits ? { verses: inSight, matchers } : null, offline: offline ? t('bible.search.meaning.offlineTitle') : null };
+  return { ...empty, rows, held, found: inSight.verses.length && !waits ? { ...inSight, matchers } : null, offline: offline ? t('bible.search.meaning.offlineTitle') : null };
 }
 
 /** Not read for the thought, the farther ones say it less and less: so many are listed, counted and opened beside the text. */
@@ -877,7 +910,7 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
   answer.hits.slice(0, limit).forEach((hit, position) => {
     // After the word's own verses, its kin: named, so the person sees why «светильник» is there.
     if (answer.kin && position === answer.kin.own) {
-      rows.push({ type: 'head', key: 'kin-head', title: t('bible.search.kinHead', { words: answer.kin.forms.slice(0, KIN_FORMS_SHOWN).join(', '), count: answer.hits.length - answer.kin.own }) });
+      rows.push({ type: 'head', key: 'kin-head', title: kinTitle(t, answer.kin.forms, answer.hits.length - answer.kin.own) });
     }
     rows.push(verseRow(input, hit, highlightMatchers));
   });
@@ -906,7 +939,11 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
   const beside = [...(like?.hits ?? []), ...byDictionary.map(({ hit }) => hit)];
   return {
     rows,
-    found: beside.length ? { verses: [...answer.hits, ...beside], matchers: [...highlightMatchers, ...(like?.matchers ?? []), ...(byDictionary.length ? input.byDictionary?.matchers ?? [] : [])] } : null,
+    found: beside.length ? { ...inSections([
+      ...wordSections(t, answer),
+      { title: (count) => t('bible.search.similar.head', { count }), verses: like?.hits ?? [] },
+      { title: (count) => t('bible.search.meaning.byDictionary', { count }), verses: byDictionary.map(({ hit }) => hit) },
+    ]), matchers: [...highlightMatchers, ...(like?.matchers ?? []), ...(byDictionary.length ? input.byDictionary?.matchers ?? [] : [])] } : null,
     widen: input.canAsk !== false && hasThought(reading) ? (input.offline ? 'offline' : 'offer') : null,
     head: answer.hits.length ? searchHead(input, query, answer, coverage, answer.hits.length + beside.length) : null,
     offline: coverage === 'saved' || coverage === 'loaded' ? offlineNote(input, query.scope, coverage) : null,

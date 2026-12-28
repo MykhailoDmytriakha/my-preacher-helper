@@ -453,6 +453,19 @@ describe('the found verses on a phone and an open fold', () => {
     }
   }, 30000);
 
+  // Codex review, 2026-12-28: read on past the verse chosen, › of the list by meaning began again from its first.
+  it('by meaning › goes on from the verse chosen, though the reading stands at none of them', async () => {
+    screenWidth = 390;
+    renderRuthAt(2, 1);
+    await screen.findByTestId('cross-refs-2:1');
+    const verses = [[1, 5], [2, 2], [3, 4]].map(([chapter, verse]) => ({ key: `Ruth ${chapter}:${verse}`, bookId: 'Ruth', chapter, verse, text: 'слова' }));
+    const byThought = { verses, windowOrder: ['Ruth 3:4', 'Ruth 1:5', 'Ruth 2:2'], groups: [{ from: 'Ruth 3:4', title: 'Скорее всего, вы искали' }, { from: 'Ruth 1:5', title: 'Близкие слова · 2' }], matchers: [] };
+    act(() => showFound({ bible: 'rst', line: 'своими словами', asWords: false, byThought }, 'Ruth 1:5'));
+    const bar = await screen.findByRole('toolbar', { name: '«своими словами»' });
+    await userEvent.click(within(bar).getByRole('button', { name: 'bible.found.next' }));
+    await waitFor(() => expect(readPlaceTrail().links[readPlaceTrail().at]).toMatchObject({ book: 'Ruth', chapter: 2, verse: 2 }));
+  }, 30000);
+
   it('a phone\'s search offers «Все N — в Библии» and keeps the search in the bar', async () => {
     screenWidth = 390;
     renderRuthAt(1, 1);

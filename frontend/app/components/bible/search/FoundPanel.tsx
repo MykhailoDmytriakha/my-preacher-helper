@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowLeftIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { memo, useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { foundWordTone } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
@@ -45,15 +45,18 @@ const FOUND_LOOKS: Record<FoundLook, string> = {
 
 /**
  * What the list of words taken from a verse has of its own: the words in place of the title, what stands over the first verse
- * (`still` — kept as it is while the list waits: growing there, it would push the verses being read), the order, and `of` — what the person asked for, so that a list changed by him is read from its top.
+ * (`still` — kept as it is while the list waits: growing there, it would push the verses being read), and `of` — what the person asked for, so that a list changed by him is read from its top.
  */
-export type FoundOfWords = { chips: ReactNode; lead: (still: boolean) => ReactNode; by: FoundOrder; onOrder: (by: FoundOrder) => void; of: string };
+export type FoundOfWords = { chips: ReactNode; lead: (still: boolean) => ReactNode; of: string };
+/** The order the list stands in, where the verses have two: by meaning (`FoundVerses.nearest`, under the headings of the search window) and by the Bible's books. */
+export type FoundInOrder = { by: FoundOrder; isOffered: boolean; onOrder: (by: FoundOrder) => void };
 
-export function FoundPanel({ line, title = line, words, found, atKey, chosenKey = null, arrived = null, locale, look = 'column', keepAs, titleId: givenTitleId, onGo, onBack, onClose }: {
+export function FoundPanel({ line, title = line, words, order, found, atKey, chosenKey = null, arrived = null, locale, look = 'column', keepAs, titleId: givenTitleId, onGo, onBack, onClose }: {
   line: string;
   /** The search as its words are printed. */
   title?: string;
   words?: FoundOfWords;
+  order?: FoundInOrder;
   found: FoundVerses; atKey: string | null;
   /** The verse the person chose, framed until he chooses another. */
   chosenKey?: string | null;
@@ -76,29 +79,47 @@ export function FoundPanel({ line, title = line, words, found, atKey, chosenKey 
   // Words of a verse: read from the top, whatever verse the reading stands at. A new order is taken when the person asked for it or
   // still stands at the top; what comes by itself meanwhile — the sense, two seconds after the verses — waits for him to come back
   // there and never moves the verses under his eyes, nor when a verse of another book opens and the list is made anew.
-  const wanted = words?.by === 'meaning' ? found.nearest ?? found.verses : found.verses;
+  const byMeaning = order?.by === 'meaning';
+  const wanted = byMeaning ? found.nearest ?? found.verses : found.verses;
+  const asked = words?.of ?? order?.by;
   const [away, setAway] = useState((placeKept?.top ?? 0) > LIST_TOP_PX);
-  const [held, setHeld] = useState(() => ({ list: placeKept?.list ?? wanted, of: words?.of, piecesOf: found.piecesOf }));
-  const waits = Boolean(words) && away && held.of === words?.of;
+  const [held, setHeld] = useState(() => ({ list: placeKept?.list ?? wanted, of: asked, piecesOf: found.piecesOf, groups: found.groups }));
+  const holds = Boolean(words) || byMeaning;
+  const waits = holds && away && held.of === asked;
   const list = waits ? held.list : wanted;
   // The words lit wait too: one more made bold may take a line more, and the verses under it would move.
   const piecesOf = waits ? held.piecesOf : found.piecesOf;
-  if (!waits && (held.list !== wanted || held.of !== words?.of || held.piecesOf !== found.piecesOf)) setHeld({ list: wanted, of: words?.of, piecesOf: found.piecesOf });
+  const groups = waits ? held.groups : found.groups;
+  if (!waits && (held.list !== wanted || held.of !== asked || held.piecesOf !== found.piecesOf || held.groups !== found.groups)) setHeld({ list: wanted, of: asked, piecesOf: found.piecesOf, groups: found.groups });
   const at = atKey && !words ? list.findIndex((verse) => verse.key === atKey) : -1;
+  // By meaning the verses next to each other in the text stand far apart in the list: it goes after the verse chosen alone, or reading on
+  // would carry it from one end to the other.
+  const leads = byMeaning && !words;
+  const leading = leads ? chosenKey : atKey;
   const [range, setRange] = useState<FoundRange | null>(placeKept?.range ?? null);
-  const shown = drawnAround(range, at, SHOWN_VERSES, list.length);
+  const shown = drawnAround(range, leads ? list.findIndex((verse) => verse.key === leading) : at, SHOWN_VERSES, list.length);
   if (shown !== range) setRange(shown);
-  const [drawnOf, setDrawnOf] = useState(words?.of);
-  if (drawnOf !== words?.of) { setDrawnOf(words?.of); setRange(null); setAway(false); }
-  const asked = words?.of;
-  useLayoutEffect(() => { if (asked !== undefined && listRef.current) listRef.current.scrollTop = 0; }, [asked]);
+  const [drawnOf, setDrawnOf] = useState(asked);
+  if (drawnOf !== asked) { setDrawnOf(asked); setRange(null); setAway(false); }
   const drawn = list.slice(shown.from, shown.to);
+  const heads = useMemo(() => (byMeaning && groups?.length ? new Map(groups.map(({ from, title: head }) => [from, head])) : null), [byMeaning, groups]);
   const earlier = Math.min(SHOWN_VERSES, shown.from);
   const more = Math.min(SHOWN_VERSES, list.length - shown.to);
 
   const before = useRef<(FoundRange & { height: number }) | null>(null);
   const brought = useRef<object | null>(null);
   const shownOnce = useRef(false);
+  /** The place it was made at; an order asked for since has none. */
+  const madeAt = useRef(placeKept);
+  const askedLast = useRef(asked);
+  // Another order, or another word: read from the top — a line's verses with the one stood at in sight, as in a list just shown.
+  useLayoutEffect(() => {
+    if (askedLast.current === asked) return;
+    askedLast.current = asked;
+    madeAt.current = null;
+    shownOnce.current = false;
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [asked]);
   // The verse pressed in the list: under the finger it is in sight, though the list's edge cuts it.
   const pressed = useRef(placeKept?.pressed ?? null);
   // The place kept from the last book, until the list stands at it. Made anew, the list is laid out before the reader's
@@ -117,7 +138,7 @@ export function FoundPanel({ line, title = line, words, found, atKey, chosenKey 
   }, []);
   // An order of its own goes with the place: made anew, the list must not give the verses another order under the finger.
   const own = useRef<readonly FoundVerse[] | undefined>(undefined);
-  useLayoutEffect(() => { own.current = words ? list : undefined; });
+  useLayoutEffect(() => { own.current = holds ? list : undefined; });
   const keep = useCallback(() => {
     const drawnNow = before.current;
     if (unplaced.current) return;
@@ -150,7 +171,7 @@ export function FoundPanel({ line, title = line, words, found, atKey, chosenKey 
     shownOnce.current = true;
     takePlace();
     // Back after a reload the list stands as it was left, wherever the reading does.
-    const asLeft = first && Boolean(placeKept?.reloaded);
+    const asLeft = first && Boolean(madeAt.current?.reloaded);
     if (asLeft && arrived) brought.current = arrived.of;
     if (!unplaced.current) toBring.current = null;
     if (first && !asLeft && arrived && arrived.key !== atKey) { waiting.current = arrived.of; waitingFrom.current = atKey; }
@@ -158,9 +179,11 @@ export function FoundPanel({ line, title = line, words, found, atKey, chosenKey 
       brought.current = waiting.current;
       waiting.current = null;
     }
-    const fresh = arrived && arrived.of !== brought.current && (arrived.of !== waiting.current || arrived.key === atKey) ? arrived : null;
-    // Words of a verse are read from the top, wherever the reading stands.
-    const key = words || asLeft ? null : first ? (atKey ?? fresh?.key ?? null) : fresh?.key ?? null;
+    const isLed = !leads || arrived?.key === chosenKey;
+    const fresh = arrived && isLed && arrived.of !== brought.current && (arrived.of !== waiting.current || arrived.key === atKey) ? arrived : null;
+    // Words of a verse are read from the top, wherever the reading stands. By meaning the list made anew in another book is left where it was.
+    const standing = leads && madeAt.current ? null : leading;
+    const key = words || asLeft ? null : first ? (standing ?? fresh?.key ?? null) : fresh?.key ?? null;
     const row = key ? rowOf(list, key) : null;
     if (key && row) {
       if (fresh && fresh.key === key) brought.current = fresh.of;
@@ -203,14 +226,15 @@ export function FoundPanel({ line, title = line, words, found, atKey, chosenKey 
         </button>
       </div>
       {found.preparationFailed && found.retryPreparation && <SearchPreparationFailure onRetry={found.retryPreparation} />}
-      {words ? <FoundOrderRow by={words.by} count={list.length} onOrder={(by) => { if (by !== words.by) words.onOrder(by); else if (listRef.current) listRef.current.scrollTop = 0; }} /> : <div className="shrink-0 border-b border-gray-100 px-2.5 py-2.5 dark:border-gray-800">
+      {words ? null : <div className="shrink-0 border-b border-gray-100 px-2.5 py-2.5 dark:border-gray-800">
         <button type="button" onClick={onBack}
           className="flex h-9 w-full items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-left text-[13px] font-semibold text-indigo-700 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-indigo-500/40 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-950/70">
           <ArrowLeftIcon className="h-4 w-4 shrink-0" aria-hidden="true" />{t('bible.found.back')}
         </button>
       </div>}
+      {order?.isOffered ? <FoundOrderRow by={order.by} count={words ? list.length : undefined} onOrder={(by) => { if (by !== order.by) order.onOrder(by); else if (words && listRef.current) listRef.current.scrollTop = 0; }} /> : null}
       {/* The list keeps its own place when verses are drawn over those in sight: the browser's anchoring would move it twice. */}
-      <ol ref={listRef} onScroll={(event) => { if (words) setAway(event.currentTarget.scrollTop > LIST_TOP_PX); keep(); }} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-1.5 [overflow-anchor:none]">
+      <ol ref={listRef} onScroll={(event) => { if (holds) setAway(event.currentTarget.scrollTop > LIST_TOP_PX); keep(); }} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-1.5 [overflow-anchor:none]">
         {words && shown.from === 0 ? <li data-found-lead="">{words.lead(waits)}</li> : null}
         {earlier > 0 ? (
           <li>
@@ -219,9 +243,15 @@ export function FoundPanel({ line, title = line, words, found, atKey, chosenKey 
             </button>
           </li>
         ) : null}
-        {drawn.map((verse) => (
-          <FoundRow key={verse.key} verse={verse} here={verse.key === atKey} chosen={verse.key === chosenKey} locale={locale} piecesOf={piecesOf} onGo={go} />
-        ))}
+        {drawn.map((verse) => {
+          const heading = heads?.get(verse.key);
+          return (
+            <Fragment key={verse.key}>
+              {heading ? <li data-found-head="" className="px-2.5 pb-1 pt-3 text-xs font-semibold text-gray-500 first:pt-1.5 dark:text-gray-400">{heading}</li> : null}
+              <FoundRow verse={verse} here={verse.key === atKey} chosen={verse.key === chosenKey} locale={locale} piecesOf={piecesOf} onGo={go} />
+            </Fragment>
+          );
+        })}
         {more > 0 ? (
           <li>
             <button type="button" data-found-more="" onClick={() => setRange({ from: shown.from, to: shown.to + more })} className={MORE_CLASS}>

@@ -1,9 +1,9 @@
 import { deviceChoice } from '@/utils/deviceChoice';
 
 /**
- * The order of the verses found by words of a verse, the person's choice on this device (the owner, 2026-12-20: «нужен вариант по
- * порядку как в Библии, по книгам, или по смыслу»): `meaning` — the nearest to the verse the words came from first, `books` — as
- * the Bible goes.
+ * The order of the found verses beside the text, the person's choice on this device (the owner, 2026-12-20: «нужен вариант по
+ * порядку как в Библии, по книгам, или по смыслу»): `books` — as the Bible goes; `meaning` — the nearest first: to the verse, when
+ * its words are searched, and for a line as its window lists them, under the same headings (the owner, 2026-12-28).
  */
 export type FoundOrder = 'meaning' | 'books';
 type Choice = { by: FoundOrder };

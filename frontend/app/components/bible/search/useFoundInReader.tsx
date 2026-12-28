@@ -14,7 +14,7 @@ import { useVerseWordSenses } from '../wordPick/useVerseWordSenses';
 import { FoundBar } from './FoundBar';
 import { askForList, chooseFound, foundAt, foundKey, foundListKey, foundListPlace, foundSteps, type FoundVerse, type FoundByThought, type FoundWordsSearch, heldOrder, listSteps, setFoundSheet, standOn, sheetPlaceOf, showFound, shownFor, takeListAsked, takeSheetBack, useChosenFound, useFoundSearch } from './foundInBible';
 import { foundOrder } from './foundOrder';
-import { FoundPanel, type FoundOfWords } from './FoundPanel';
+import { FoundPanel, type FoundInOrder, type FoundOfWords } from './FoundPanel';
 import { FoundWordChips, FoundWordsLead } from './FoundWords';
 import { rememberOpened } from './lastSearch';
 import { endSearch } from './liveSearch';
@@ -88,10 +88,10 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   const ofWords: FoundOfWords | undefined = words && verses ? {
     chips: <FoundWordChips words={words} />,
     lead: (still) => <FoundWordsLead words={words} senses={senses} thought={thought} found={verses} by={by} still={still} />,
-    by,
-    onOrder: (order) => foundOrder.save({ by: order }),
     of: [by, ...words.terms, '+', ...words.close, '+', ...words.offered.map((word) => word.verse), ...senses.map((sense) => sense.again)].join(' '),
   } : undefined;
+  // Offered where it changes something: words that stand in the Bible's order in the window too have one order.
+  const inOrder: FoundInOrder = { by, isOffered: Boolean(verses?.nearest), onOrder: (next) => foundOrder.save({ by: next }) };
   const at = verses && placed ? foundAt(verses.verses, bookId, currentChapter, currentVerse) : null;
   const order = useMemo(() => bookSequence(booksOf(bible)), [bible]);
   const arrivedAt = verses && arrival ? foundAt(verses.verses, bookId, arrival.chapter, arrival.verse) : null;
@@ -159,18 +159,19 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
   // Words opened from the history: the list opens as at their first search, in the reader of their book.
   useEffect(() => { if (shown?.words && takeListAsked() && !column) setListOpened({}); }, [column, shown]);
 
-  // By meaning the bar's ‹ › go as the list goes, the nearest first; read on past a verse of it, they count from the last one
+  // By meaning the bar's ‹ › go as the list goes; read on past a verse of it, they count from the last one
   // stood at. The verse the words came from is where the search began, not a verse stepped to.
   const listKey = shown ? foundListKey(shown) : '';
-  // The place in a list of words is of what was asked there: another order or another word is read from the top.
-  const placeKey = ofWords ? `${listKey} ${ofWords.of}` : listKey;
-  const own = words && by === 'meaning' ? heldOrder(placeKey) ?? verses?.nearest : undefined;
-  const ofOwn = ofWords?.of ?? '';
+  // The place in a list is of what was asked there: another order or another word is read afresh.
+  const placeKey = ofWords ? `${listKey} ${ofWords.of}` : by === 'books' ? listKey : `${listKey} ${by}`;
+  const own = by === 'meaning' && verses?.nearest ? heldOrder(placeKey) ?? verses.nearest : undefined;
+  const ofOwn = placeKey;
   const standing = `${bookId} ${currentChapter}:${currentVerse}`;
   const began = words?.offered.some((word) => word.verse === standing) && stood?.of !== ofOwn;
   const inOwn = own && placed && !began && own.some((verse) => verse.key === standing) ? standing : null;
   useEffect(() => { if (inOwn) stood = { of: ofOwn, key: inOwn }; }, [inOwn, ofOwn]);
-  const ownKey = inOwn ?? (stood?.of === ofOwn ? stood.key : null);
+  // Of a line the verse chosen is where he stands until he steps: after another order is asked for, and after a reload.
+  const ownKey = inOwn ?? (stood?.of === ofOwn ? stood.key : words ? null : chosen);
   const stepList = own ?? verses?.verses ?? [];
   const steps = verses && !column ? (own ? listSteps(own, ownKey) : foundSteps(verses.verses, order, bookId, currentChapter, currentVerse)) : null;
   // A step pressed again before the reader reports arriving counts from where the last one went, not from the verse
@@ -210,6 +211,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
       line={shown.line}
       title={printed}
       words={ofWords}
+      order={inOrder}
       found={verses}
       atKey={at?.key ?? null}
       chosenKey={chosen}
@@ -247,6 +249,7 @@ export function useFoundInReader({ bible, bookId, locale, wide, textRef, drawn, 
         line={shown.line}
         title={printed}
         words={ofWords}
+        order={inOrder}
         found={verses}
         atKey={at?.key ?? null}
         chosenKey={chosen}
