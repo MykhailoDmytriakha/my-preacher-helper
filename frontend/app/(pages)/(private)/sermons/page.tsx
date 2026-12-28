@@ -219,7 +219,7 @@ export default function SermonsPage() {
           </nav>
 
           {/* Right Side: Search and Filters Container */}
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             {/* Collapsible Search */}
             <div className="relative group/search"
               // The field opens for the cursor in it, not for the press on the magnifier: grown at once, it took the button from under the mouse, and the
