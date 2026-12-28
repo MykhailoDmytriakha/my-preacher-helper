@@ -8,6 +8,7 @@ import { useClipboard } from '@/hooks/useClipboard';
 import { useGuestVisit } from '@/hooks/useGuestVisit';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useStableHandler } from '@/hooks/useStableHandler';
+import { useAuth } from '@/providers/AuthProvider';
 import { BIBLES, type BibleId } from '@/utils/bibles';
 import { asksSomething } from '@/utils/bibleSearch/asking';
 import { companionsOf } from '@/utils/bibleSearch/companions';
@@ -23,7 +24,7 @@ import { withinDeadline } from '@/utils/withinDeadline';
 import { useTranslation } from '@locales/useTranslation';
 
 import { booksOf, bookSequence } from '../bookOrder';
-import { clearSearchHistory, rememberSearch, rememberWords, restoreSearchHistory, useSearchHistory, type SearchHistoryEntry } from '../searchHistoryStore';
+import { clearSearchHistory, rememberSearch, rememberWords, restoreSearchHistory, tellCount, useSearchHistory, type SearchHistoryEntry } from '../searchHistoryStore';
 import { copyNamesOf } from '../verseCopy/useVerseCopy';
 import { VerseSheet, type SheetReference } from '../VerseSheet';
 
@@ -32,7 +33,7 @@ import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
 import { searchToKeep } from './searchKeeping';
-import { buildSearchModel, hasThought, rowForEnter, SHOWN_VERSES, versesListed, versesToJudge, withOpened, type Circle, type Intent, type MorePressed, type OpenTarget, type Unfolded } from './searchModel';
+import { buildSearchModel, hasThought, opensWith, rowForEnter, SHOWN_VERSES, versesListed, versesToJudge, withOpened, type Circle, type Intent, type MorePressed, type OpenTarget, type Unfolded } from './searchModel';
 import { SearchPreparationFailure } from './SearchPreparationFailure';
 import { SearchResults, type ReadLabels, type VerseRow } from './SearchResults';
 import { SignBar, type SearchSign } from './SignBar';
@@ -104,6 +105,8 @@ export type BibleSearchProps = {
 const BOOKS_AWAITED_MS = 8_000;
 const ICON_BUTTON = 'inline-flex shrink-0 items-center justify-center rounded-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
 
+/** What the dictionary of his searches adds comes half a second after the rest. */
+const COUNT_RESTS_MS = 1_000;
 /** A row that is a verse, «John 14:9». */
 const VERSE_KEY = /\d:\d+$/;
 
@@ -153,6 +156,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const { t, i18n } = useTranslation();
   // The search by the thought asks a model and is kept in the account: a guest searches by the words alone.
   const guest = useGuestVisit();
+  const uid = useAuth().user?.uid ?? null;
   const touch = useMediaQuery('(pointer: coarse)', false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -583,7 +587,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     }
   };
 
-  const historyCounts = useHistoryCounts(history, panel === 'history', { bible, books, order, index, guest, locale, t });
+  const historyCounts = useHistoryCounts(history, panel === 'history', { bible, books, order, index, guest, uid, locale, t });
   const historyRows: HistoryRow[] = history.map((entry, i) => ({ entry, count: historyCounts[i] }));
   const historyActive = history.length ? Math.min(historySelected, history.length - 1) : null;
 
@@ -767,6 +771,14 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const onResultToggleBooks = useStableHandler(() => setAllBooks((now) => !now));
   // «Все 9 — в Библии»: the found verses beside the text, the first of them in the Bible's order the one opened.
   const foundHere = versesListed(model, hits);
+  // The list at rest tells the history its number, so the history never has to make the list again.
+  const isAtRest = panel === 'none' && deferred === line && !index.loading && index.wordFormsReady && index.indexed >= index.total && wordsRead && similar !== 'pending' && model.widen !== 'asking' && !thought?.waits && thought?.judging !== 'asking' && thought?.more !== 'asking';
+  const opened = isAtRest ? opensWith(model, hits) : null;
+  useEffect(() => {
+    if (opened === null) return undefined;
+    const rest = setTimeout(() => tellCount({ line: searchedLine, bible, asWords }, uid, opened), COUNT_RESTS_MS);
+    return () => clearTimeout(rest);
+  }, [opened, searchedLine, bible, asWords, uid, history.length, history[0]?.at]);
   const openAllFound = useStableHandler(() => {
     const first = foundInOrder(foundHere, order)[0];
     if (!first || !onOpenFound) return;

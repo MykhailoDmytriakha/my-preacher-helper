@@ -917,6 +917,12 @@ function searchModel(input: ModelInput, reading: Extract<LineReading, { kind: 's
 /** Every verse the list has, those like the line too, or the circle chosen of a search by the thought (the owner, 2026-12-26); `hits` — those with the words of the line. */
 export const versesListed = <T extends VerseAt>({ found, head }: SearchModel, hits: readonly T[]): readonly VerseAt[] => found?.verses ?? (head ? hits : []);
 
+/** How many verses a search opens with. By the thought: of all its circles, those whose book is not on this device too, for they are told as well. */
+export function opensWith(model: SearchModel, hits: readonly VerseAt[]): number {
+  const map = model.rows.find((row) => row.type === 'map');
+  return map?.type === 'map' ? map.verses.size : versesListed(model, hits).length;
+}
+
 export function buildSearchModel(input: ModelInput, verseTextOf: VerseTextOf): SearchModel {
   const { reading, bible, t, layoutFixed } = input;
   const empty: SearchModel = { rows: [], head: null, offline: null, layout: layoutFixed, widen: null };

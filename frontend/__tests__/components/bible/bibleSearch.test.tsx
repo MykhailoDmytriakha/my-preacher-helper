@@ -17,7 +17,7 @@ import { rememberOpened, resetLastSearchForTests } from '@/components/bible/sear
 import { endSearch, liveSearch, resetLiveSearchForTests } from '@/components/bible/search/liveSearch';
 import { isByMeaning, lineOf, resetThoughtsForTests } from '@/components/bible/search/thoughts';
 import { useFoundVerses } from '@/components/bible/search/useFoundVerses';
-import { rememberSearch, rememberWords, resetSearchHistoryForTests } from '@/components/bible/searchHistoryStore';
+import { clearSearchHistory, rememberSearch, rememberWords, resetSearchHistoryForTests, useSearchCounts } from '@/components/bible/searchHistoryStore';
 import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
 import { SermonScripturePicker } from '@/components/sermon/SermonScripturePicker';
 import { fetchBibleThought, fetchVersesSaying } from '@/services/bibleThought.service';
@@ -968,6 +968,26 @@ describe('verses like the line, and the line by its thought', () => {
     } finally {
       jest.mocked(fetchBookText).mockImplementation(read);
     }
+  });
+
+  it('a list on the screen tells the history its number, and the history shows it at once, before the Bible is read again', async () => {
+    rememberSearch('звезда бога вашего римфана', 'rst');
+    const first = renderLine({ onOpenFound: jest.fn() });
+    fireEvent.change(first.line, { target: { value: 'звезда бога вашего римфана' } });
+    await screen.findByText('bible.search.similar.head{"count":2}', {}, { timeout: 5000 });
+    const kept = () => Object.values((JSON.parse(window.localStorage.getItem('bible:search-counts') ?? '{}') as { counts?: Record<string, number> }).counts ?? {});
+    await waitFor(() => expect(kept()).toEqual([2]), { timeout: 5000 });
+    // Another account has not asked what this one did: its number is its own.
+    expect(renderHook(() => useSearchCounts('owner')).result.current({ line: 'звезда бога вашего римфана', bible: 'rst' })).toBe(2);
+    expect(renderHook(() => useSearchCounts('another')).result.current({ line: 'звезда бога вашего римфана', bible: 'rst' })).toBeUndefined();
+    cleanup();
+    resetSearchIndexesForTests();
+    jest.mocked(fetchBookText).mockImplementationOnce(() => new Promise(() => undefined));
+    renderLine({ onOpenFound: jest.fn() });
+    await userEvent.click(screen.getByRole('button', { name: 'bible.search.history' }));
+    expect(screen.getByRole('button', { name: /^звезда бога.*"count":2/ })).toBeInTheDocument();
+    act(() => { clearSearchHistory(); });
+    expect(kept()).toEqual([]);
   });
 
   it('the history counts words taken from a verse as the list beside the text has them, the verses that say their thought too', async () => {
