@@ -11,6 +11,7 @@ import { readLine } from '@/utils/bibleSearch/query';
 import { answerSearch } from '@/utils/bibleSearch/results';
 import { BibleSearchIndex } from '@/utils/bibleSearch/searchIndex';
 import { bookSlug, type BookText } from '@/utils/bibleText';
+import { thoughtOf } from '@/utils/bibleThought';
 
 import type { SearchIndexState } from '@/utils/bibleSearch/searchIndexStore';
 import type { TFunction } from 'i18next';
@@ -55,6 +56,52 @@ describe('the other reading of first letters that may be books', () => {
     expect(shown.head?.asWordsLink?.run).toEqual({ kind: 'write', line: '1Кор 2Кор душ' });
     expect(shown.head?.asWordsLink?.label).toContain('bible.search.searchInBooks');
     expect(model('хлеб', {}, false, { booksBegun: { ...begun, found: 0, chosen: false } }).head?.asWordsLink).toBeNull();
+  });
+});
+
+// BUG-20261228-show-all-jumps: two lines took turns as every book came, one over the list and one under it, and the list went up and down.
+describe('a thought searched while the books still come', () => {
+  const known = thoughtOf([{ kind: 'answer', thought: 'Христос — хлеб.', ideas: [{ name: 'Хлеб', words: ['хлеб'] }], sets: [['хлеб']], shades: [{ says: 'Хлеб жизни', places: ['John 6:35', 'John 6:48'] }] }]);
+  const rowsWhile = (loading: boolean, wordsRead: boolean) => model('хлеб жизни', { loading, missing: 0, ...(!loading && { total: 1 }) }, false, { thought: { known, asking: false, refused: false }, wordsRead }).rows;
+  it('one line says so, in one place, whether the words of this book are read already or not', () => {
+    const reading = rowsWhile(true, false);
+    const busy = reading.findIndex((row) => row.type === 'more');
+    expect(reading[busy]).toMatchObject({ busy: true, text: 'bible.search.meaning.walking' });
+    expect(reading[busy - 1].type).toBe('map');
+    expect(reading.filter((row) => row.type === 'more')).toHaveLength(1);
+    expect(rowsWhile(true, true).map(({ key }) => key)).toEqual(reading.map(({ key }) => key));
+    expect(rowsWhile(false, false).map(({ key }) => key)).toEqual(reading.map(({ key }) => key));
+  });
+});
+
+// The same bug, its worst part: with every book the words are read anew, and meanwhile the verses they had found were gone with their button.
+describe('the verses found by near words while the words are read over one book more', () => {
+  const known = (words: string) => thoughtOf([
+    { kind: 'answer', thought: 'Христос питает.', ideas: [{ name: 'Хлеб', words: words.split(' ') }], sets: words.split(' ').map((word) => [word]), shades: [] },
+    { kind: 'judged', yes: ['John 2:9', 'John 2:10', 'John 6:55', 'John 4:46'], no: [] },
+  ]);
+  const near = (word: string, wordsRead: boolean) => model('свадьба радость', { loading: true, missing: 0 }, false, { thought: { known: known(word), asking: false, refused: false }, wordsRead })
+    .rows.filter((row) => row.type === 'verse').map(({ key }) => key);
+  // Codex review, 2026-12-28: the ideas a verse was found by are told by their numbers, and another phrase has others.
+  it('are not taken for another phrase that has their words, nor kept for a word put out meanwhile', () => {
+    type Part = Parameters<typeof thoughtOf>[0][number];
+    const judged: Part = { kind: 'judged', yes: ['John 2:9'], no: [] };
+    const answer = (ideas: { name: string; words: string[] }[], sets: string[][]): Part => ({ kind: 'answer', thought: 'Питает.', ideas, sets, shades: [] });
+    const shown = (parts: Part[], wordsRead: boolean) => model('свадьба радость', { loading: true, missing: 0 }, false, { thought: { known: thoughtOf(parts), asking: false, refused: false }, wordsRead })
+      .rows.filter((row) => row.type === 'verse').map(({ key }) => key);
+    const first = [answer([{ name: 'Хлеб', words: ['хлеб'] }, { name: 'Вино', words: ['вино'] }], [['вино']]), judged];
+    expect(shown(first, true)).toContain('John 2:9');
+    expect(shown([answer([{ name: 'Пища', words: ['хлеб', 'вино', 'пастырь'] }], [['вино'], ['пастырь']]), judged], false)).not.toContain('John 2:9');
+    expect(shown(first, true)).toContain('John 2:9');
+    expect(shown([...first, { kind: 'word', idea: 'Вино', word: 'вино', is: 'out' }], false)).not.toContain('John 2:9');
+  });
+  it('stay as they were found, and are not shown for other words', () => {
+    const found = near('вино', true);
+    expect(found).toContain('John 2:9');
+    expect(near('вино', false)).toEqual(found);
+    // A word he adds to them is looked up the same way.
+    expect(near('вино пастырь', false)).toEqual(found);
+    expect(near('пастырь', false)).not.toContain('John 2:9');
   });
 });
 

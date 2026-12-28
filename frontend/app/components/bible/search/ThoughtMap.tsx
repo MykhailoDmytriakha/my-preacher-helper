@@ -8,6 +8,8 @@ import { HelpMark } from '@/components/ui/HelpMark';
 import { TOUCH_AREA } from '@/utils/touchTarget';
 import { useTranslation } from '@locales/useTranslation';
 
+import { openInPlace } from './openInPlace';
+
 import type { Intent, ModelRow } from './searchModel';
 
 type Map = Extract<ModelRow, { type: 'map' }>;
@@ -79,7 +81,10 @@ export function ThoughtMap({ row, touch, textLang, onRun }: Props) {
   return (
     <div data-thought-map="" className="border-b border-gray-100 px-4 pb-3 dark:border-gray-800">
       {row.ideas.length ? (
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        <button type="button" aria-expanded={open} onClick={(event) => {
+            const map = event.currentTarget.closest('[data-thought-map]');
+            openInPlace(map?.parentElement ?? null, () => setOpen(!open), { pressed: map });
+          }}
           className={`-mx-1 flex w-full items-start gap-2 rounded-lg px-1 py-1 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60 ${FOCUS}`}>
           <span className="min-w-0 flex-1 text-[13px] leading-relaxed text-gray-600 dark:text-gray-300">
             {open ? <span className="text-gray-500 dark:text-gray-400">{t('bible.search.meaning.wordsMap')}</span> : row.ideas.map((idea) => {
@@ -132,7 +137,7 @@ export function ReadMoreRow({ row, touch, onRun }: { row: Extract<ModelRow, { ty
   const { run, all } = row;
   const button = `inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-800 ${touch ? 'h-11' : 'h-9'} ${FOCUS}`;
   return (
-    <div className="space-y-2 border-t border-gray-100 px-4 py-3 dark:border-gray-800">
+    <div data-read-more="" className="space-y-2 border-t border-gray-100 px-4 py-3 dark:border-gray-800">
       <p role="status" className="text-[13px] font-medium text-gray-900 empty:hidden dark:text-gray-100">{row.note}</p>
       {run ? (
         <>

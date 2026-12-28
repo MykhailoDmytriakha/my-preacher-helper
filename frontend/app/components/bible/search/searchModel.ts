@@ -600,12 +600,32 @@ export const wantsSimilar = (reading: LineReading, answer: SearchAnswer | null):
   hasThought(reading) && answer !== null && answer.hits.length <= FEW_HITS && (answer.hits.length === 0 || reading.query.terms.length > 1);
 
 /** The walk over the whole Bible is kept for the answer shown: «Показать ещё» and a row chosen do not make it again. */
-let lastFound: { of: string; found: SetsFound } | null = null;
+type Searched = Pick<BibleThought, 'ideas' | 'sets'>;
+let lastFound: { bible: number; version: number; of: string; by: Searched; found: SetsFound } | null = null;
 function foundByWords({ index, version }: SearchIndexState, { ideas, sets }: BibleThought, language: SearchQuery['language']): SetsFound {
   // By what is searched, not by the thought: verses read for it do not change what the words find.
-  const of = `${index.id} ${version} ${JSON.stringify([ideas, sets])}`;
-  if (lastFound?.of !== of) lastFound = { of, found: versesOfSets(index, { ideas, sets }, language) };
+  const of = JSON.stringify([ideas, sets]);
+  if (!lastFound || lastFound.bible !== index.id || lastFound.version !== version || lastFound.of !== of) {
+    lastFound = { bible: index.id, version, of, by: { ideas, sets }, found: versesOfSets(index, { ideas, sets }, language) };
+  }
   return lastFound.found;
+}
+/** The same words asked, and more of them: every idea at its number with the words it had, none of them put out, and every set. */
+function hasGrown(now: Searched, before: Searched): boolean {
+  const sets = new Set(now.sets.map((set) => set.join(' ')));
+  return before.sets.every((set) => sets.has(set.join(' '))) && before.ideas.every(({ name, words }, at) => {
+    const idea = now.ideas[at];
+    return idea?.name === name && words.every(({ word, out }) => idea.words.some((one) => one.word === word && one.out === out));
+  });
+}
+/**
+ * While the words are looked up — over one book more, or one word more — what they had found stands. With nothing instead, the circle
+ * and its button went away and came back with every book of the Bible (BUG-20261228-show-all-jumps).
+ */
+function foundMeanwhile({ index }: SearchIndexState, { ideas, sets }: BibleThought): SetsFound | null {
+  if (!lastFound || lastFound.bible !== index.id) return null;
+  if (lastFound.of === JSON.stringify([ideas, sets])) return lastFound.found;
+  return hasGrown({ ideas, sets }, lastFound.by) ? { ...lastFound.found, ideas } : null;
 }
 
 const isWhole = (index: SearchIndexState): boolean => index.wordFormsReady && index.indexed >= index.total;
@@ -759,7 +779,7 @@ function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, 
   const keyOf = (hit: VerseAt) => placeKey(hit.book, hit.chapter, hit.verse);
   const taken = new Set<string>();
   const fresh = <T extends InCircle>(verses: readonly T[]) => verses.filter(({ hit }) => !taken.has(keyOf(hit)) && taken.add(keyOf(hit)));
-  const found = index.wordFormsReady && input.wordsRead !== false ? foundByWords(index, known, query.language) : null;
+  const found = !index.wordFormsReady ? null : input.wordsRead === false ? foundMeanwhile(index, known) : foundByWords(index, known, query.language);
   // «Что такое Сион» has the word «Сион»; «что» and «такое» only ask.
   const line = known.about || known.heard;
   const heard = line && index.wordFormsReady ? heardAnswer(input, query, line) : null;
@@ -852,8 +872,9 @@ function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, 
     });
   }
   if (pressed?.by === 'readMore') rows.push(...newRows);
-  if (!working && input.wordsRead === false) sayBusy('words-read', t('bible.search.meaning.walking'));
-  else if (!working && waits) rows.push({ type: 'more', key: 'loading', busy: true, text: t('bible.search.stillLoadingTitle', { done: index.indexed, total: index.total }) });
+  // One line in one place until the whole Bible is searched: with every book that came, its words were read anew, and two lines that took
+  // turns, over the list and under it, threw the list up and down (the owner, 2026-12-28: «иногда что-то прыгает»).
+  if (!working && waits) sayBusy('words-read', t('bible.search.meaning.walking'));
   else if (offline) {
     if (!taken.size) rows.push({ type: 'more', key: 'nothing', text: t('bible.search.meaning.nothingText') });
     if (unread.length) rows.push({ type: 'more', key: 'unread', text: t('bible.search.meaning.unread', { count: unread.length }) });

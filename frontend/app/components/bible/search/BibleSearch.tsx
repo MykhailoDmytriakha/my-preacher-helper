@@ -31,6 +31,7 @@ import { VerseSheet, type SheetReference } from '../VerseSheet';
 import { foundInOrder, foundKey, foundPlaceOf, type FoundWordsSearch, type FromSearch } from './foundInBible';
 import { foundOrder } from './foundOrder';
 import { lastSearchOf, openedFrom, rememberOpened } from './lastSearch';
+import { endMotion, openInPlace } from './openInPlace';
 import { SearchHelp } from './SearchHelp';
 import { SearchHistory, type HistoryRow } from './SearchHistory';
 import { searchToKeep } from './searchKeeping';
@@ -41,7 +42,7 @@ import { SignBar, type SearchSign } from './SignBar';
 import { askMoreOfThought, askThought, askWhichSay, changeWord, comesFrom, isByMeaning, learnedNow, lineOf, setByMeaning, thoughtNow, useThought, useThoughtParts, useThoughtsRead, type ThoughtPhrase } from './thoughts';
 import { knownTo, useDictionary } from './useDictionary';
 import { useHistoryCounts } from './useHistoryCounts';
-import { scrollerOf, useLineOverReload } from './useLineOverReload';
+import { useLineOverReload } from './useLineOverReload';
 import { useSearchKeeping } from './useSearchKeeping';
 import { useSimilar } from './useSimilar';
 import { useWordsRead } from './useWordsRead';
@@ -115,14 +116,6 @@ const VERSE_KEY = /\d:\d+$/;
 const litKeyOf = (touch: boolean, chosenKey: string | null, activeKey: string | null): string | null => {
   if (!touch) return activeKey;
   return chosenKey !== null && chosenKey === activeKey ? chosenKey : null;
-};
-
-/**
- * The line let go: the bar of signs leaves after the press that took the focus has landed — it stands above the
- * results, and gone at once it moved them under the finger, a pressed verse was missed (2026-10-27).
- */
-const blurAfterPress = (input: HTMLInputElement | null, setFocused: (focused: boolean) => void) => {
-  window.setTimeout(() => { if (document.activeElement !== input) setFocused(false); }, 0);
 };
 
 /** ⌘C / Ctrl+C on the line with nothing selected in it: the chosen verse is copied, a selection stays the line's. */
@@ -341,17 +334,43 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     requestAnimationFrame(() => document.getElementById(optionId(key))?.scrollIntoView?.({ block: 'nearest' }));
   }, [optionId]);
   /**
-   * What a press on «Показать все N» or «Свернуть» brings stands where it was pressed: the first verse added, or the button itself again.
-   * Left to the browser, the page kept its place by whatever row it had in sight, and a long list folded took the person far below it.
+   * A press that opens or folds a part of the results: the list moves apart in its place (`openInPlace.ts`). The bar of signs, when the
+   * press took the focus from the line, leaves in the same step — after it, it moved the whole list once more.
    */
-  const settleAt = useRef<{ key: string; top: number } | null>(null);
-  useLayoutEffect(() => {
-    const at = settleAt.current;
-    settleAt.current = null;
-    const row = at && document.getElementById(optionId(at.key));
-    const pane = row && scrollerOf(rootRef.current);
-    if (at && row && pane) pane.scrollTop += row.getBoundingClientRect().top - at.top;
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const unfoldBy = (pressed: Element | null, change: () => string | null) => {
+    let to: string | null = null;
+    openInPlace(resultsRef.current, () => {
+      if (document.activeElement !== inputRef.current) setFocused(false);
+      to = change();
+    }, {
+      pressed,
+      // An answer opens in several of its parts: the arrows go on from a verse on the screen, not from one far above it.
+      goesOn: ({ dataset: { row } }) => {
+        if (to === null || !row) return;
+        setSelectedKey(row);
+        setChosenKey((now) => (now === to ? row : now));
+      },
+    });
+  };
+  useLayoutEffect(() => endMotion(resultsRef.current), [line, circle, bible]);
+  /**
+   * The line let go: the bar of signs leaves after the press that took the focus has landed — it stands above the
+   * results, and gone at once it moved them under the finger, a pressed verse was missed (2026-10-27).
+   */
+  const onLineLeft = useStableHandler(() => {
+    if (focused && document.activeElement !== inputRef.current) openInPlace(resultsRef.current, () => setFocused(false));
   });
+  /**
+   * The arrows go on from what a press on the list's last row brought. A verse the person chose stays his, unless it is put away: its
+   * buttons gone, the rows under it moved up at every press. Told where they went, or null.
+   */
+  const goOnFrom = (to: string, hides: readonly string[] = []) => {
+    if (selectedKey !== null && selectedKey === chosenKey && VERSE_KEY.test(selectedKey) && !hides.includes(selectedKey)) return null;
+    setSelectedKey(to);
+    setChosenKey((now) => (now === null || VERSE_KEY.test(now) ? (now !== null && hides.includes(now) ? null : now) : to));
+    return to;
+  };
   // A verse chosen stays in sight: read for the thought meanwhile, others came before it, and it went into the folded part of its circle.
   const isPutAway = circle === null && chosenKey !== null && VERSE_KEY.test(chosenKey) && deferred === line && !pickable.some(({ key }) => key === chosenKey);
   useEffect(() => {
@@ -375,10 +394,10 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     bringIntoSight(activeKey);
   }, [activeKey, bringIntoSight]);
 
-  const focusLine = () => requestAnimationFrame(() => {
+  const focusLine = (options?: FocusOptions) => requestAnimationFrame(() => {
     const input = inputRef.current;
     if (!input) return;
-    input.focus();
+    input.focus(options);
     input.setSelectionRange(input.value.length, input.value.length);
   });
 
@@ -553,18 +572,15 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       case 'unfold':
       case 'fold': {
         const of = lineOf(bible, typed, asWords);
-        const to = intent.kind === 'unfold' ? intent.next : intent.by;
-        const hides = (key: string | null) => intent.kind === 'fold' && key !== null && intent.hides.includes(key);
-        const pressed = document.getElementById(optionId(intent.by));
-        if (pressed) settleAt.current = { key: to, top: pressed.getBoundingClientRect().top };
+        const hides = intent.kind === 'fold' ? intent.hides : [];
         if (intent.kind === 'unfold') keepShown();
-        setUnfoldedOn((was) => {
-          const { circles = {}, holds = null } = was?.line === of ? was : {};
-          return { line: of, circles: { ...circles, [intent.circle]: intent.kind === 'unfold' ? intent.limit : 0 }, holds: hides(holds) ? null : holds };
+        unfoldBy(document.getElementById(optionId(intent.by)), () => {
+          setUnfoldedOn((was) => {
+            const { circles = {}, holds = null } = was?.line === of ? was : {};
+            return { line: of, circles: { ...circles, [intent.circle]: intent.kind === 'unfold' ? intent.limit : 0 }, holds: holds !== null && hides.includes(holds) ? null : holds };
+          });
+          return goOnFrom(intent.kind === 'unfold' ? intent.next : intent.by, hides);
         });
-        setSelectedKey(to);
-        // The arrows came to the button: they go on from what it brought. A verse put away is chosen no more.
-        setChosenKey((now) => (hides(now) ? null : now !== null && !VERSE_KEY.test(now) ? to : now));
         break;
       }
       case 'mapWord':
@@ -573,19 +589,28 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
         void changeThought(intent);
         break;
       case 'unread':
-        setUnreadOn({ line: lineOf(bible, typed, asWords), limit: intent.limit });
+        unfoldBy(resultsRef.current?.querySelector('[data-read-more]') ?? null, () => {
+          setUnreadOn({ line: lineOf(bible, typed, asWords), limit: intent.limit });
+          // «Показать ещё» of this list goes with its last hundred, and its verses with the list: nothing is left chosen that is not there.
+          const listed = model.rows.slice(model.rows.findIndex(({ key }) => key === 'unread-head') + 1).map(({ key }) => key);
+          if (!intent.limit && selectedKey !== null && listed.includes(selectedKey)) {
+            setSelectedKey(null);
+            setChosenKey(null);
+          }
+          return selectedKey === 'more-unread' ? selectedKey : null;
+        });
         break;
       case 'showChapters':
         setFixChapters(true);
         break;
       case 'more':
         keepShown();
-        setMore({ line: lineKey(typed), asWords, limit: intent.limit });
-        setSelectedKey(intent.next);
-        if (!touch) {
-          awaitedInSight.current = intent.next;
-          focusLine();
-        }
+        unfoldBy(null, () => {
+          setMore({ line: lineKey(typed), asWords, limit: intent.limit });
+          return goOnFrom(intent.next);
+        });
+        // The keys go on from the line, the page stays by the verses.
+        if (!touch) focusLine({ preventScroll: true });
         break;
     }
   };
@@ -771,7 +796,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const onResultCopy = useStableHandler(copyVerse);
   const onResultContext = useStableHandler((row: VerseRow) => showContext(row));
   const onResultHowTo = useStableHandler(() => setPanel('help'));
-  const onResultToggleBooks = useStableHandler(() => setAllBooks((now) => !now));
+  const onResultToggleBooks = useStableHandler(() => unfoldBy(resultsRef.current?.querySelector('[data-books]') ?? null, () => { setAllBooks((now) => !now); return null; }));
   // «Все 9 — в Библии»: the found verses beside the text, the first of their list the one opened (`foundOrder.ts`).
   const { by: foundBy } = foundOrder.useChoice();
   const foundHere = versesListed(model, hits);
@@ -841,7 +866,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             onFocus={() => setFocused(true)}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}
-            onBlur={() => blurAfterPress(inputRef.current, setFocused)}
+            onBlur={() => window.setTimeout(onLineLeft, 0)}
             autoFocus={takesFocus}
             autoComplete="off"
             autoCorrect="off"
@@ -930,6 +955,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
       {showResults ? (
         <div className={`${card} ${surface === 'window' ? '-mx-1' : ''}`}>
           <SearchResults
+            listRef={resultsRef}
             model={model}
             listId={listId}
             textLang={language}

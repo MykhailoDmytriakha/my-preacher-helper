@@ -1,13 +1,14 @@
 'use client';
 
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, DocumentDuplicateIcon, EyeIcon, QuestionMarkCircleIcon, SignalSlashIcon, SparklesIcon } from '@heroicons/react/24/outline';
-import { memo } from 'react';
+import { memo, type RefObject } from 'react';
 
 import { BusyCircle } from '@/components/ui/BusyCircle';
 import { HelpMark } from '@/components/ui/HelpMark';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
+import { HeldPlace } from './HeldPlace';
 import { HOVER_ROW, KEYCAP, SELECTED_ROW } from './searchStyles';
 import { ReadMoreRow, ThoughtMap } from './ThoughtMap';
 
@@ -23,6 +24,8 @@ import type { Intent, ModelRow, SearchModel } from './searchModel';
  */
 type Props = {
   model: SearchModel;
+  /** The results' own element: what opens or folds in it moves apart in its place (`openInPlace.ts`). */
+  listRef: RefObject<HTMLDivElement | null>;
   /** The key of the row the arrows are on, or the verse pressed. */
   selectedKey: string | null;
   wide: boolean;
@@ -103,6 +106,7 @@ function Option({ row, selected, wide, touch, id, onRun, onChoose, className, ch
   return (
     <li
       id={id}
+      data-row={row.key}
       role="option"
       aria-selected={selected}
       // A mouse keeps the line its keys, in a narrow window too; a finger lets the phone's keyboard down.
@@ -364,7 +368,7 @@ function SearchHeadView({ head, chipHeight, onRun, onToggleBooks }: { head: NonN
         ) : null}
       </div>
       {head.books.length ? (
-        <div className="border-b border-gray-100 px-4 py-2.5 dark:border-gray-800">
+        <div data-books="" className="border-b border-gray-100 px-4 py-2.5 dark:border-gray-800">
           <p className="text-[13px] text-gray-500 dark:text-gray-400">{t('bible.search.narrow')}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {head.books.map((book) => (
@@ -386,7 +390,7 @@ function SearchHeadView({ head, chipHeight, onRun, onToggleBooks }: { head: NonN
 }
 
 /** Memoized: the line's letters do not draw the results again; a new model, choice or copy does. */
-export const SearchResults = memo(function SearchResults({ model, selectedKey, wide, touch, showHowTo, keysHint, listId, textLang, optionId, onRun, onChoose, onCopy, copiedKey, onContext, onHowTo, onToggleBooks, actionLabel, readLabels }: Props) {
+export const SearchResults = memo(function SearchResults({ model, listRef, selectedKey, wide, touch, showHowTo, keysHint, listId, textLang, optionId, onRun, onChoose, onCopy, copiedKey, onContext, onHowTo, onToggleBooks, actionLabel, readLabels }: Props) {
   const { t } = useTranslation();
   const { head } = model;
   const chipHeight = touch ? 'h-11' : 'h-7';
@@ -421,34 +425,36 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
     }
   };
   return (
-    <div>
-      {model.offline ? (
-        <p role="status" className="flex items-start gap-2 border-b border-gray-100 bg-gray-50 px-4 py-2.5 text-[13px] leading-snug text-gray-700 dark:border-gray-800 dark:bg-gray-800/60 dark:text-gray-200">
-          <SignalSlashIcon className="mt-px h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
-          {model.offline}
-        </p>
-      ) : null}
-      {model.layout ? (
-        <p className="border-b border-gray-100 px-4 py-2.5 text-[13px] text-gray-500 dark:border-gray-800 dark:text-gray-400">
-          {t('bible.search.layoutFixed')} <span className="font-semibold text-gray-900 dark:text-white">«{model.layout}»</span>
-        </p>
-      ) : null}
-      {model.widen ? <WidenBar widen={model.widen} touch={touch} wide={wide} onRun={onRun} /> : null}
-      {head ? <SearchHeadView head={head} chipHeight={chipHeight} onRun={onRun} onToggleBooks={onToggleBooks} /> : null}
-      {before.map(other)}
-      {choices.length ? <ul id={listId} role="listbox" aria-label={t('bible.search.results')}>{choices.map(option)}</ul> : null}
-      {chosenVerse ? <ChosenVerseActions row={chosenVerse} onRun={onRun} onCopy={onCopy} onContext={onContext} actionLabel={readLabels?.verse ?? actionLabel} /> : null}
-      {after.map(other)}
-      {unread.length ? <ul role="listbox" aria-label={unread[0].type === 'head' ? unread[0].title : undefined}>{unread.map(option)}</ul> : null}
-      {keysHint ? (
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-gray-100 px-4 py-2.5 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-          <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>↑</kbd><kbd className={KEYCAP}>↓</kbd> {t('bible.search.keysPick')}</span>
-          <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>↵</kbd> {t('bible.search.keysOpen')}</span>
-          {keysHint.copy ? <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>{keysHint.copy}</kbd> {t('bible.search.keysCopy')}</span> : null}
-          {keysHint.context ? <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>Shift ↵</kbd> {t('bible.search.keysContext')}</span> : null}
-          <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>Esc</kbd> {keysHint.esc}</span>
-        </p>
-      ) : null}
-    </div>
+    <HeldPlace list={listRef}>
+      <div ref={listRef} className="relative">
+        {model.offline ? (
+          <p role="status" className="flex items-start gap-2 border-b border-gray-100 bg-gray-50 px-4 py-2.5 text-[13px] leading-snug text-gray-700 dark:border-gray-800 dark:bg-gray-800/60 dark:text-gray-200">
+            <SignalSlashIcon className="mt-px h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
+            {model.offline}
+          </p>
+        ) : null}
+        {model.layout ? (
+          <p className="border-b border-gray-100 px-4 py-2.5 text-[13px] text-gray-500 dark:border-gray-800 dark:text-gray-400">
+            {t('bible.search.layoutFixed')} <span className="font-semibold text-gray-900 dark:text-white">«{model.layout}»</span>
+          </p>
+        ) : null}
+        {model.widen ? <WidenBar widen={model.widen} touch={touch} wide={wide} onRun={onRun} /> : null}
+        {head ? <SearchHeadView head={head} chipHeight={chipHeight} onRun={onRun} onToggleBooks={onToggleBooks} /> : null}
+        {before.map(other)}
+        {choices.length ? <ul id={listId} role="listbox" aria-label={t('bible.search.results')}>{choices.map(option)}</ul> : null}
+        {chosenVerse ? <ChosenVerseActions row={chosenVerse} onRun={onRun} onCopy={onCopy} onContext={onContext} actionLabel={readLabels?.verse ?? actionLabel} /> : null}
+        {after.map(other)}
+        {unread.length ? <ul role="listbox" aria-label={unread[0].type === 'head' ? unread[0].title : undefined}>{unread.map(option)}</ul> : null}
+        {keysHint ? (
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-gray-100 px-4 py-2.5 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
+            <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>↑</kbd><kbd className={KEYCAP}>↓</kbd> {t('bible.search.keysPick')}</span>
+            <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>↵</kbd> {t('bible.search.keysOpen')}</span>
+            {keysHint.copy ? <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>{keysHint.copy}</kbd> {t('bible.search.keysCopy')}</span> : null}
+            {keysHint.context ? <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>Shift ↵</kbd> {t('bible.search.keysContext')}</span> : null}
+            <span className="inline-flex items-center gap-1"><kbd className={KEYCAP}>Esc</kbd> {keysHint.esc}</span>
+          </p>
+        ) : null}
+      </div>
+    </HeldPlace>
   );
 });

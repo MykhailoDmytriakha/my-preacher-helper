@@ -1173,6 +1173,29 @@ describe('verses like the line, and the line by its thought', () => {
       expect(lists()).toEqual(folded);
     });
 
+    // The owner, 2026-12-28: «когда я нажимаю „показать“, иногда что-то прыгает». His buttons gone, the rows under the verse moved up.
+    it('a verse he chose keeps its buttons on a touch screen, whatever is opened or folded under it, until it is folded away', async () => {
+      const media = jest.mocked(window.matchMedia).getMockImplementation()!;
+      jest.mocked(window.matchMedia).mockImplementation((query) => ({ ...media(query), matches: query.includes('coarse') }));
+      await searchLong();
+      const lit = () => options().flatMap((row, at) => (row.getAttribute('aria-selected') === 'true' ? [lists()[at]] : []));
+      const [first] = lists();
+      fireEvent.click(options()[0]);
+      expect(lit()).toEqual([first]);
+      const at = showAll();
+      fireEvent.click(options()[at]);
+      expect(lit()).toEqual([first]);
+      fireEvent.click(options()[fold()]);
+      expect(lit()).toEqual([first]);
+      fireEvent.click(options()[at]);
+      const inside = lists()[at];
+      fireEvent.click(options()[at]);
+      expect(lit()).toEqual([inside]);
+      fireEvent.click(options()[fold()]);
+      expect(lists()).not.toContain(inside);
+      expect(lit()).toEqual([]);
+    });
+
     it('stands open when the search comes back', async () => {
       await searchLong(WINDOW);
       fireEvent.click(options()[showAll()]);
