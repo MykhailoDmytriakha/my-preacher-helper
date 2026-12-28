@@ -25,7 +25,7 @@ const order = bookSequence(SYNODAL_BOOKS);
 const johnOnly = new BibleSearchIndex(order);
 johnOnly.addBook(JSON.parse(fs.readFileSync(path.join(process.cwd(), 'public/bible-text/rst/v1', `${bookSlug('John')}.json`), 'utf8')) as BookText);
 
-function model(line: string, index: Partial<SearchIndexState>, offline: boolean, more: Partial<ModelInput> = {}) {
+function model(line: string, index: Partial<SearchIndexState>, offline: boolean, more: Partial<ModelInput> = {}, textOf: (book: string, chapter: number, verse: number) => string | null = () => null) {
   const state = { index: johnOnly, indexed: 1, total: 66, loading: false, missing: 65, version: 1, wordFormsReady: true, wordFormsError: null, ...index } as SearchIndexState;
   const reading = readLine(line, { bible: 'rst', books: SYNODAL_BOOKS });
   const answer = reading.kind === 'search' ? answerSearch(johnOnly, reading.query, SYNODAL_BOOKS) : null;
@@ -33,7 +33,7 @@ function model(line: string, index: Partial<SearchIndexState>, offline: boolean,
     reading, books: SYNODAL_BOOKS, answer, index: state, bible: 'rst', locale: 'ru', t, wide: true, asWords: false, bookReadAs: null,
     allBooks: false, fixChapters: false, opened: new Set(), offline, layoutFixed: null, limit: 40, booksBegun: null, ...more,
   };
-  return buildSearchModel(input, () => null);
+  return buildSearchModel(input, textOf);
 }
 
 // BUG-20261027-search-related-words: «Слова на «корин»: душу коринф» — the label of a beginning stood over every form found.
@@ -102,6 +102,51 @@ describe('the verses found by near words while the words are read over one book 
     // A word he adds to them is looked up the same way.
     expect(near('вино пастырь', false)).toEqual(found);
     expect(near('пастырь', false)).not.toContain('John 2:9');
+  });
+});
+
+// The owner, 2026-12-28, «что такое Сион» on the site: «когда нажимаешь кнопку раскрытий, то страница не двигается». The button stood
+// under the last part, and the verses it opened came into the parts far above it, out of sight.
+describe('an answer of several parts', () => {
+  const known = thoughtOf([{ kind: 'answer', thought: 'Что такое вода.', about: 'вода', ideas: [{ name: 'Вода', words: ['вода'] }], sets: [], shades: [
+    { says: 'Рождение', places: ['John 3:5', 'John 3:23', 'John 1:26', 'John 1:33'] },
+    { says: 'Живая вода', places: ['John 4:10', 'John 4:11', 'John 4:13', 'John 4:14', 'John 4:15', 'John 7:38'] },
+    { says: 'Знамение', places: ['John 2:7'] },
+  ] }]);
+  const rows = (unfolded: Record<string, number> = {}, holds: string | null = null) => {
+    const all = model('что такое вода', { missing: 0 }, false, { thought: { known, asking: false, refused: false }, wordsRead: true, unfolded, holds }, (...place) => johnOnly.verseText(...place)).rows;
+    return all.slice(all.findIndex(({ key }) => key === 'circle-answers') + 1, all.findIndex(({ key }) => key === 'John 2:7') + 1);
+  };
+  const named = (shown: readonly ModelRow[]) => shown.map((row) => (row.type === 'verse' ? row.key : 'title' in row ? row.title : row.type));
+  const button = (shown: readonly ModelRow[]) => shown.find((row) => row.type === 'showMore') as Extract<ModelRow, { type: 'showMore' }>;
+
+  it('opens each part at its own button, right under its verses; a part of four needs none', () => {
+    const folded = rows();
+    expect(named(folded)).toEqual(['Рождение', 'John 3:5', 'John 3:23', 'John 1:26', 'John 1:33', 'Живая вода', 'John 4:10', 'John 4:11', 'bible.search.meaning.showCircle{"count":6}', 'Знамение', 'John 2:7']);
+    const { run } = button(folded);
+    if (run.kind !== 'unfold') throw new Error('it opens the part');
+    expect(run.next).toBe('John 4:13');
+    const open = rows({ [run.of]: run.limit });
+    expect(named(open)).toEqual(['Рождение', 'John 3:5', 'John 3:23', 'John 1:26', 'John 1:33', 'Живая вода', 'John 4:10', 'John 4:11', 'John 4:13', 'John 4:14', 'John 4:15', 'John 7:38', 'bible.search.collapse', 'Знамение', 'John 2:7']);
+    expect(button(open).run).toMatchObject({ kind: 'fold', of: run.of, hides: ['John 4:13', 'John 4:14', 'John 4:15', 'John 7:38'] });
+  });
+  it('a part he opened is told by its name: another one that comes or goes changes nothing in it', () => {
+    const places = ['John 4:10', 'John 4:11', 'John 4:13', 'John 4:14', 'John 4:15', 'John 7:37', 'John 7:38', 'John 3:5'];
+    const answer = (shades: { says: string; places: string[] }[], unfolded: Record<string, number> = {}) => model('что такое вода', { missing: 0 }, false, {
+      thought: { known: thoughtOf([{ kind: 'answer', thought: 'Что такое вода.', about: 'вода', ideas: [{ name: 'Вода', words: ['вода'] }], sets: [], shades }]), asking: false, refused: false }, wordsRead: true, unfolded,
+    }, (...place) => johnOnly.verseText(...place)).rows;
+    const one = answer([{ says: 'Живая вода', places }]);
+    // An answer of one part is a list like any other: five verses, and no name over them.
+    expect(one.filter(({ key }) => places.includes(key))).toHaveLength(5);
+    const pressed = button(one);
+    if (pressed.run.kind !== 'unfold') throw new Error('it opens the part');
+    const two = answer([{ says: 'Знамение', places: ['John 2:7'] }, { says: 'Живая вода', places }], { [pressed.run.of]: 100 });
+    expect(two.filter(({ key }) => places.includes(key))).toHaveLength(8);
+    expect(button(two)).toMatchObject({ key: pressed.key, folds: true });
+  });
+  it('has the part of the verse he came back to open, and no other', () => {
+    expect(named(rows({}, 'John 4:15'))).toContain('John 7:38');
+    expect(button(rows({}, 'John 3:23')).run.kind).toBe('unfold');
   });
 });
 

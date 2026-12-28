@@ -106,7 +106,6 @@ function Option({ row, selected, wide, touch, id, onRun, onChoose, className, ch
   return (
     <li
       id={id}
-      data-row={row.key}
       role="option"
       aria-selected={selected}
       // A mouse keeps the line its keys, in a narrow window too; a finger lets the phone's keyboard down.

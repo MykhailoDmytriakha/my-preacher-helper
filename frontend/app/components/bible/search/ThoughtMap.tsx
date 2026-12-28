@@ -83,7 +83,7 @@ export function ThoughtMap({ row, touch, textLang, onRun }: Props) {
       {row.ideas.length ? (
         <button type="button" aria-expanded={open} onClick={(event) => {
             const map = event.currentTarget.closest('[data-thought-map]');
-            openInPlace(map?.parentElement ?? null, () => setOpen(!open), { pressed: map });
+            openInPlace(map?.parentElement ?? null, () => setOpen(!open), map);
           }}
           className={`-mx-1 flex w-full items-start gap-2 rounded-lg px-1 py-1 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60 ${FOCUS}`}>
           <span className="min-w-0 flex-1 text-[13px] leading-relaxed text-gray-600 dark:text-gray-300">

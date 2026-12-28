@@ -133,45 +133,31 @@ describe('on the page', () => {
     fill([...ten, 'button', ...ten.map((name) => `after ${name}`)]);
     pane.scrollTop = 400;
     const pressed = [...ul.children].find((row) => row.textContent === 'button')!;
-    openInPlace(list, () => fill([...ten.slice(0, 5), 'button', ...ten.map((name) => `after ${name}`)]), { pressed });
+    openInPlace(list, () => fill([...ten.slice(0, 5), 'button', ...ten.map((name) => `after ${name}`)]), pressed);
     expect(topOf('button')).toBe(100);
   });
 
-  it('opened wholly out of sight, it glides to the nearest of the new rows', () => {
-    const scrollTo = jest.fn();
-    pane.scrollTo = scrollTo;
-    fill([...ten, 'button']);
-    pane.scrollTop = 250;
-    openInPlace(list, () => fill(['v0', 'far', 'v1', 'near1', 'near2', ...ten.slice(2), 'button']));
-    // The first of those two stands fourth: a quarter of the screen is left over it.
-    expect(scrollTo).toHaveBeenCalledWith({ top: 3 * ROW - 75, behavior: 'smooth' });
-  });
-
-  it('opened out of sight in a long run, it goes to the end he is near, half a screen of it, and the arrows with it', () => {
-    const [scrollTo, goesOn] = [jest.fn(), jest.fn()];
-    pane.scrollTo = scrollTo;
-    fill([...ten, 'button']);
-    pane.scrollTop = 250;
-    openInPlace(list, () => fill(['v0', ...ten.map((name) => `run ${name}`), ...ten.slice(1), 'button']), { goesOn });
-    // The run stands from the second row to the eleventh; its last is the nearest, and three before it make half of the six in sight.
-    expect(scrollTo).toHaveBeenCalledWith({ top: 7 * ROW - 75, behavior: 'smooth' });
-    expect(goesOn.mock.calls.map(([verse]) => verse.textContent)).toEqual(['run v6']);
-  });
-
-  it('opened past the bottom edge, it glides there too, and not when enough of it is seen', () => {
-    const scrollTo = jest.fn();
-    pane.scrollTo = scrollTo;
-    fill([...ten, 'button']);
-    pane.scrollTop = 250;
-    // Six rows are in sight, «button» the last of them: opened in its place, the first new row is all there is to see.
-    openInPlace(list, () => fill([...ten, 'new0', 'new1', 'new2', 'button']));
-    expect(scrollTo).toHaveBeenCalledWith({ top: 10 * ROW - 150, behavior: 'smooth' });
-    scrollTo.mockClear();
+  it('the button is the first row in sight: what it brings comes to its place, not above the screen', () => {
     fill([...ten, 'button', ...ten.map((name) => `after ${name}`)]);
+    pane.scrollTop = 500;
+    openInPlace(list, () => fill([...ten, 'new0', 'new1', 'button', ...ten.map((name) => `after ${name}`)]), [...ul.children].find((row) => row.textContent === 'button'));
+    expect(topOf('new0')).toBe(0);
+  });
+
+  it('opened at the bottom edge, the page goes on by as much as shows a quarter of the screen of it, and by nothing when that is seen', () => {
+    const after = ten.map((name) => `after ${name}`);
+    fill([...ten, 'button', ...after]);
+    // «button» is the last of the six rows in sight: the first new row stands there, 250 to 300, and a quarter of 300 is 75.
+    pane.scrollTop = 250;
+    openInPlace(list, () => fill([...ten, 'new0', 'new1', 'new2', 'button', ...after]));
+    expect(pane.scrollTop).toBe(275);
+    fill([...ten, 'button', ...after]);
+    pane.scrollTop = 250;
+    openInPlace(list, () => fill([...ten, 'only one', 'button', ...after]));
+    expect(pane.scrollTop).toBe(250);
     pane.scrollTop = 400;
-    openInPlace(list, () => fill([...ten, 'new0', 'new1', 'button', ...ten.map((name) => `after ${name}`)]));
-    expect(scrollTo).not.toHaveBeenCalled();
-    expect(topOf('new0')).toBe(100);
+    openInPlace(list, () => fill([...ten, 'only one', 'new0', 'new1', 'button', ...after]));
+    expect(pane.scrollTop).toBe(400);
   });
 
   describe('while it moves', () => {
@@ -189,9 +175,9 @@ describe('on the page', () => {
     it('pressed again in the middle, it goes back to where it stood', () => {
       fill([...ten, 'button', ...after]);
       pane.scrollTop = 400;
-      openInPlace(list, () => fill([...ten, ...after.map((name) => `new ${name}`), 'button', ...after]), { pressed: button() });
+      openInPlace(list, () => fill([...ten, ...after.map((name) => `new ${name}`), 'button', ...after]), button());
       expect(pane.scrollTop).toBe(400);
-      openInPlace(list, () => fill([...ten, 'button', ...after]), { pressed: button() });
+      openInPlace(list, () => fill([...ten, 'button', ...after]), button());
       expect(pane.scrollTop).toBe(400);
       expect(topOf('button')).toBe(100);
     });
@@ -199,17 +185,17 @@ describe('on the page', () => {
     it('another part folded in the middle: the button pressed stands under the finger', () => {
       fill([...ten, 'button', 'x0', 'x1', 'x2', 'other', ...after]);
       pane.scrollTop = 400;
-      openInPlace(list, () => fill([...ten, 'new0', 'button', 'x0', 'x1', 'x2', 'other', ...after]), { pressed: button() });
+      openInPlace(list, () => fill([...ten, 'new0', 'button', 'x0', 'x1', 'x2', 'other', ...after]), button());
       const other = [...ul.children].find((row) => row.textContent === 'other')!;
       const at = topOf('other');
-      openInPlace(list, () => fill([...ten, 'new0', 'button', 'other', ...after]), { pressed: other });
+      openInPlace(list, () => fill([...ten, 'new0', 'button', 'other', ...after]), other);
       expect(topOf('other')).toBe(at);
     });
 
     it('what is folded is only a picture no key can reach, and a finger that scrolls ends it', () => {
       fill([...ten, 'button', ...after]);
       pane.scrollTop = 400;
-      openInPlace(list, () => fill([...ten.slice(0, 5), 'button', ...after]), { pressed: button() });
+      openInPlace(list, () => fill([...ten.slice(0, 5), 'button', ...after]), button());
       expect(layer()).toHaveAttribute('inert');
       expect(layer()!.children).toHaveLength(2);
       // The browser's own scroll, by which it keeps the place, is no finger.
@@ -224,7 +210,7 @@ describe('on the page', () => {
     it('a verse more comes meanwhile: the motion goes on, and the rows that stand are held', () => {
       fill([...ten, 'button', ...after]);
       pane.scrollTop = 400;
-      openInPlace(list, () => fill([...ten, 'new0', 'new1', 'button', ...after]), { pressed: button() });
+      openInPlace(list, () => fill([...ten, 'new0', 'new1', 'button', ...after]), button());
       const seen = seenIn(list);
       fill(['more', ...ten, 'new0', 'new1', 'button', ...after]);
       holdSeen(list, seen);
@@ -235,13 +221,13 @@ describe('on the page', () => {
     it('other results come meanwhile: nothing of the old ones lies over them', () => {
       fill([...ten, 'button', ...after]);
       pane.scrollTop = 400;
-      openInPlace(list, () => fill([...ten.slice(0, 5), 'button', ...after]), { pressed: button() });
+      openInPlace(list, () => fill([...ten.slice(0, 5), 'button', ...after]), button());
       fill(['another', 'line']);
       holdSeen(list, null);
       expect(layer()).toBeNull();
       // Another circle of the same search has many of the same rows: it says so itself.
       fill([...ten, 'button', ...after]);
-      openInPlace(list, () => fill([...ten.slice(0, 5), 'button', ...after]), { pressed: button() });
+      openInPlace(list, () => fill([...ten.slice(0, 5), 'button', ...after]), button());
       expect(layer()).not.toBeNull();
       endMotion(list);
       expect(layer()).toBeNull();
@@ -263,14 +249,6 @@ describe('on the page', () => {
     covers(300);
     expect(seenIn(list)!.rows[0][0].textContent).toBe('v2');
     delete (document as Partial<Document>).elementFromPoint;
-  });
-
-  it('the arrows are told the first new verse on the screen', () => {
-    const goesOn = jest.fn();
-    fill([...ten, 'button', ...ten.map((name) => `after ${name}`)]);
-    pane.scrollTop = 250;
-    openInPlace(list, () => fill(['v0', 'far', ...ten.slice(1, 7), 'near', 'near too', ...ten.slice(7), 'button', ...ten.map((name) => `after ${name}`)]), { goesOn });
-    expect(goesOn.mock.calls.map(([verse]) => verse.textContent)).toEqual(['near']);
   });
 
   it('changed by itself, the first verse in sight is held where the browser does not hold it', () => {

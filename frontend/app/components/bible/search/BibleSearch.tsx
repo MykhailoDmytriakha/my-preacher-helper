@@ -155,7 +155,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const baseId = useId();
-  const optionId = useCallback((key: string) => `${baseId}-option-${key.replace(/[^a-zA-Z0-9-]/g, '-')}`, [baseId]);
+  const optionId = useCallback((key: string) => `${baseId}-option-${key.replace(/[^\p{L}\p{N}-]/gu, '-')}`, [baseId]);
   // Words taken from a verse are shown beside the text: a window that cannot open it there does not offer them.
   const history = useSearchHistory().filter((entry) => entry.bible === bible && (!entry.words || onOpenFound)).slice(0, 10);
   const [line, setLine] = useState(live?.line ?? '');
@@ -338,21 +338,10 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
    * press took the focus from the line, leaves in the same step — after it, it moved the whole list once more.
    */
   const resultsRef = useRef<HTMLDivElement | null>(null);
-  const unfoldBy = (pressed: Element | null, change: () => string | null) => {
-    let to: string | null = null;
-    openInPlace(resultsRef.current, () => {
-      if (document.activeElement !== inputRef.current) setFocused(false);
-      to = change();
-    }, {
-      pressed,
-      // An answer opens in several of its parts: the arrows go on from a verse on the screen, not from one far above it.
-      goesOn: ({ dataset: { row } }) => {
-        if (to === null || !row) return;
-        setSelectedKey(row);
-        setChosenKey((now) => (now === to ? row : now));
-      },
-    });
-  };
+  const unfoldBy = (pressed: Element | null, change: () => void) => openInPlace(resultsRef.current, () => {
+    if (document.activeElement !== inputRef.current) setFocused(false);
+    change();
+  }, pressed);
   useLayoutEffect(() => endMotion(resultsRef.current), [line, circle, bible]);
   /**
    * The line let go: the bar of signs leaves after the press that took the focus has landed — it stands above the
@@ -363,13 +352,12 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   });
   /**
    * The arrows go on from what a press on the list's last row brought. A verse the person chose stays his, unless it is put away: its
-   * buttons gone, the rows under it moved up at every press. Told where they went, or null.
+   * buttons gone, the rows under it moved up at every press.
    */
   const goOnFrom = (to: string, hides: readonly string[] = []) => {
-    if (selectedKey !== null && selectedKey === chosenKey && VERSE_KEY.test(selectedKey) && !hides.includes(selectedKey)) return null;
+    if (selectedKey !== null && selectedKey === chosenKey && VERSE_KEY.test(selectedKey) && !hides.includes(selectedKey)) return;
     setSelectedKey(to);
     setChosenKey((now) => (now === null || VERSE_KEY.test(now) ? (now !== null && hides.includes(now) ? null : now) : to));
-    return to;
   };
   // A verse chosen stays in sight: read for the thought meanwhile, others came before it, and it went into the folded part of its circle.
   const isPutAway = circle === null && chosenKey !== null && VERSE_KEY.test(chosenKey) && deferred === line && !pickable.some(({ key }) => key === chosenKey);
@@ -384,7 +372,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const isAll = !index.loading && index.indexed >= index.total;
   useEffect(() => {
     if (!held || !isAll) return;
-    setUnfoldedOn((was) => was && { ...was, circles: held.limit ? { ...was.circles, [held.circle]: held.limit } : was.circles, holds: null });
+    setUnfoldedOn((was) => was && { ...was, circles: held.limit ? { ...was.circles, [held.of]: Math.max(was.circles[held.of] ?? 0, held.limit) } : was.circles, holds: null });
     setCircle((now) => (now === held.circle ? now : null));
   }, [held, isAll]);
   const awaitedInSight = useRef<string | null>(null);
@@ -577,9 +565,9 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
         unfoldBy(document.getElementById(optionId(intent.by)), () => {
           setUnfoldedOn((was) => {
             const { circles = {}, holds = null } = was?.line === of ? was : {};
-            return { line: of, circles: { ...circles, [intent.circle]: intent.kind === 'unfold' ? intent.limit : 0 }, holds: holds !== null && hides.includes(holds) ? null : holds };
+            return { line: of, circles: { ...circles, [intent.of]: intent.kind === 'unfold' ? intent.limit : 0 }, holds: holds !== null && hides.includes(holds) ? null : holds };
           });
-          return goOnFrom(intent.kind === 'unfold' ? intent.next : intent.by, hides);
+          goOnFrom(intent.kind === 'unfold' ? intent.next : intent.by, hides);
         });
         break;
       }
@@ -597,7 +585,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             setSelectedKey(null);
             setChosenKey(null);
           }
-          return selectedKey === 'more-unread' ? selectedKey : null;
+          if (intent.next && selectedKey === 'more-unread') goOnFrom(intent.next);
         });
         break;
       case 'showChapters':
@@ -605,9 +593,9 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
         break;
       case 'more':
         keepShown();
-        unfoldBy(null, () => {
+        unfoldBy(document.getElementById(optionId('show-more')), () => {
           setMore({ line: lineKey(typed), asWords, limit: intent.limit });
-          return goOnFrom(intent.next);
+          goOnFrom(intent.next);
         });
         // The keys go on from the line, the page stays by the verses.
         if (!touch) focusLine({ preventScroll: true });
@@ -796,7 +784,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const onResultCopy = useStableHandler(copyVerse);
   const onResultContext = useStableHandler((row: VerseRow) => showContext(row));
   const onResultHowTo = useStableHandler(() => setPanel('help'));
-  const onResultToggleBooks = useStableHandler(() => unfoldBy(resultsRef.current?.querySelector('[data-books]') ?? null, () => { setAllBooks((now) => !now); return null; }));
+  const onResultToggleBooks = useStableHandler(() => unfoldBy(resultsRef.current?.querySelector('[data-books]') ?? null, () => setAllBooks((now) => !now)));
   // «Все 9 — в Библии»: the found verses beside the text, the first of their list the one opened (`foundOrder.ts`).
   const { by: foundBy } = foundOrder.useChoice();
   const foundHere = versesListed(model, hits);

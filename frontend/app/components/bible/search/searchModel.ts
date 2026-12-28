@@ -32,8 +32,8 @@ export type ModelAction = { label: string; primary: boolean; run: Intent };
 
 /** Verses with his words · with the words near them · with the same thought in other words · like his words. */
 export type Circle = 'answers' | 'own' | 'near' | 'thought' | 'like';
-/** The circles that go on in their place, each up to so many verses. */
-export type Unfolded = Partial<Record<Circle, number>>;
+/** The lists that go on in their place (`Run.of`), each up to so many verses. */
+export type Unfolded = Readonly<Record<string, number>>;
 
 /** What a choice asks the line to do; the component carries it out. */
 export type Intent =
@@ -45,15 +45,15 @@ export type Intent =
   | { kind: 'byMeaning'; on: boolean }
   /** One circle whole, or all of them again; a word of an idea added, put out, or back in; more verses read; more asked for. */
   | { kind: 'circle'; circle: Circle | null }
-  /** «Показать все N» under a circle: it goes on in its place, up to `limit`; `next` — the first verse it brings; `by` — the row pressed. */
-  | { kind: 'unfold'; circle: Circle; limit: number; next: string; by: string }
-  /** The circle back at its first verses; `hides` — those put away. */
-  | { kind: 'fold'; circle: Circle; hides: readonly string[]; by: string }
+  /** «Показать все N» under a list: it goes on in its place, up to `limit`; `next` — the first verse it brings; `by` — the row pressed. */
+  | { kind: 'unfold'; of: string; limit: number; next: string; by: string }
+  /** The list back at its first verses; `hides` — those put away. */
+  | { kind: 'fold'; of: string; hides: readonly string[]; by: string }
   | { kind: 'mapWord'; idea: string; word: string; is: 'own' | 'out' | 'in' }
   | { kind: 'readMore'; verses: string[] }
   | { kind: 'findMore' }
-  /** The verses with near words not read for the thought, so many of them; 0 — put away. */
-  | { kind: 'unread'; limit: number }
+  /** The verses with near words not read for the thought, so many of them; 0 — put away; `next` — the first of those a press adds. */
+  | { kind: 'unread'; limit: number; next?: string }
   | { kind: 'showChapters' }
   /** Show the verses up to `limit`; the arrows go to `next`, the first of the new ones. */
   | { kind: 'more'; limit: number; next: string };
@@ -115,7 +115,7 @@ export type SearchModel = {
   found?: { verses: readonly VerseAt[]; groups: readonly FoundGroup[]; matchers: readonly WordMatcher[] } | null;
   widen: 'offer' | 'asking' | 'refused' | 'offline' | null;
   /** The circle that has the verse the search came back to (`holds`), and how far it is opened for it; 0 — the verse is in sight without that. */
-  held?: { circle: Circle; limit: number } | null;
+  held?: { circle: Circle; of: string; limit: number } | null;
 };
 
 /** A heading of the list, as the window prints it, and the verse it stands over: the list beside the text by meaning has the same. */
@@ -704,53 +704,54 @@ function groupedRows(input: ModelInput, verses: readonly InCircle[], limit: numb
   });
 }
 
-/** A circle's verses while it is folded: of an answer the first of every part, else its first five. */
-function firstOfCircle(circle: Circle, verses: readonly InCircle[]): readonly InCircle[] {
-  const seen = new Map<string, number>();
-  const first = circle === 'answers'
-    ? verses.filter(({ group = '' }) => { const at = seen.get(group) ?? 0; seen.set(group, at + 1); return at < FIRST_OF_ANSWER; })
-    : verses.slice(0, FIRST_OF_CIRCLE);
-  // One or two more are not worth a press.
-  return verses.length - first.length <= 2 ? verses : first;
+/**
+ * A list with a button of its own under it. A circle is one; an answer is as many as it has parts: with one button under the last of them
+ * the verses it opened came into parts far above it, and nothing moved under the finger (the owner, 2026-12-28, «что такое Сион»).
+ */
+type Run = { of: string; title: string; verses: readonly InCircle[]; first: number };
+function runsOf(circle: Circle, verses: readonly InCircle[]): Run[] {
+  if (circle !== 'answers') return [{ of: circle, title: '', verses, first: FIRST_OF_CIRCLE }];
+  const parts = new Map<string, InCircle[]>();
+  verses.forEach((verse) => { const at = parts.get(verse.group ?? ''); if (at) at.push(verse); else parts.set(verse.group ?? '', [verse]); });
+  // Told by its name and not by its number: parts come and go while more is asked, and what he opened stays open.
+  return [...parts].map(([title, inPart]) => ({ of: `${circle}/${title}`, title: parts.size > 1 ? title : '', verses: inPart, first: parts.size > 1 ? FIRST_OF_ANSWER : FIRST_OF_CIRCLE }));
 }
+/** So many verses of it are shown while it is folded. One or two more are not worth a press. */
+const firstOf = ({ verses, first }: Run): number => (verses.length - first <= 2 ? verses.length : first);
 
 const keyInCircle = ({ hit }: InCircle) => placeKey(hit.book, hit.chapter, hit.verse);
 
-/** How far a circle is opened for the verse the search came back to: 0 — it is among the first, or he folded the circle; null — not in it. */
-function heldFor({ holds, unfolded }: ModelInput, circle: Circle, verses: readonly InCircle[]): number | null {
-  const at = holds ? verses.findIndex((verse) => keyInCircle(verse) === holds) : -1;
+/** How far a list is opened for the verse the search came back to: 0 — it is among the first, or he folded the list; null — not in it. */
+function heldFor({ holds, unfolded }: ModelInput, run: Run): number | null {
+  const at = holds ? run.verses.findIndex((verse) => keyInCircle(verse) === holds) : -1;
   if (at < 0) return null;
-  return unfolded?.[circle] === 0 || firstOfCircle(circle, verses).includes(verses[at]) ? 0 : Math.ceil((at + 1) / SHOWN_VERSES) * SHOWN_VERSES;
+  return unfolded?.[run.of] === 0 || at < firstOf(run) ? 0 : Math.ceil((at + 1) / SHOWN_VERSES) * SHOWN_VERSES;
 }
 
 /**
- * A circle among the others: its first verses, and «Показать все N» goes on with them right there, a hundred at a time — it does not
- * leave for the circle's own tab (the owner, 2026-12-28: «не раскрывает список дальше»). It stands open too for the verse the search
- * came back to (`heldFor`), unless he folded it himself.
+ * A circle among the others: the first verses of its lists, and «Показать все N» goes on with them right there, a hundred at a time — it
+ * does not leave for the circle's own tab (the owner, 2026-12-28: «не раскрывает список дальше»). A list stands open too for the verse the
+ * search came back to (`heldFor`), unless he folded it himself.
  */
-function circleRows(input: ModelInput, circle: Circle, verses: readonly InCircle[], matchers: readonly WordMatcher[]): ModelRow[] {
-  const { t, unfolded } = input;
-  const first = firstOfCircle(circle, verses);
-  const inFirst = new Set(first);
-  const hidden = verses.filter((verse) => !inFirst.has(verse));
-  const open = Math.max(unfolded?.[circle] ?? 0, heldFor(input, circle, verses) ?? 0);
-  // An answer is short and its parts are all in sight already: it opens whole.
-  const shown = !open ? first : circle === 'answers' ? verses : verses.slice(0, open);
-  const rows = circle === 'answers'
-    ? groupedRows(input, shown, shown.length, matchers, true).map((row) => (row.type === 'head' ? { ...row, title: row.title.replace(/ · \d+$/, '') } : row))
-    : shown.map(({ hit }) => verseRow(input, hit, matchers));
+const circleRows = (input: ModelInput, circle: Circle, verses: readonly InCircle[], matchers: readonly WordMatcher[]): ModelRow[] => runsOf(circle, verses).flatMap((run): ModelRow[] => {
+  const { t } = input;
+  const first = firstOf(run);
+  const open = Math.max(input.unfolded?.[run.of] ?? 0, heldFor(input, run) ?? 0);
+  const shown = open ? run.verses.slice(0, open) : run.verses.slice(0, first);
+  const rows: ModelRow[] = [...(run.title ? [{ type: 'head' as const, key: `group-${run.title}`, title: run.title }] : []), ...shown.map(({ hit }) => verseRow(input, hit, matchers))];
+  const hidden = run.verses.slice(first);
   if (!hidden.length) return rows;
-  const by = `all-${circle}`;
-  if (!open) return [...rows, { type: 'showMore', key: by, title: t('bible.search.meaning.showCircle', { count: verses.length }), meta: '', run: { kind: 'unfold', circle, limit: SHOWN_VERSES, next: keyInCircle(hidden[0]), by } }];
-  if (shown.length < verses.length) {
-    const more = `more-${circle}`;
+  const by = `all-${run.of}`;
+  if (!open) return [...rows, { type: 'showMore', key: by, title: t('bible.search.meaning.showCircle', { count: run.verses.length }), meta: '', run: { kind: 'unfold', of: run.of, limit: SHOWN_VERSES, next: keyInCircle(hidden[0]), by } }];
+  if (shown.length < run.verses.length) {
+    const more = `more-${run.of}`;
     rows.push({
-      type: 'showMore', key: more, title: t('bible.search.showMore', { count: Math.min(SHOWN_VERSES, verses.length - shown.length) }), meta: t('bible.search.shownOf', { shown: shown.length, count: verses.length }),
-      run: { kind: 'unfold', circle, limit: open + SHOWN_VERSES, next: keyInCircle(verses[shown.length]), by: more },
+      type: 'showMore', key: more, title: t('bible.search.showMore', { count: Math.min(SHOWN_VERSES, run.verses.length - shown.length) }), meta: t('bible.search.shownOf', { shown: shown.length, count: run.verses.length }),
+      run: { kind: 'unfold', of: run.of, limit: open + SHOWN_VERSES, next: keyInCircle(run.verses[shown.length]), by: more },
     });
   }
-  return [...rows, { type: 'showMore', key: by, folds: true, title: t('bible.search.collapse'), meta: '', run: { kind: 'fold', circle, hides: hidden.map(keyInCircle), by } }];
-}
+  return [...rows, { type: 'showMore', key: by, folds: true, title: t('bible.search.collapse'), meta: '', run: { kind: 'fold', of: run.of, hides: hidden.map(keyInCircle), by } }];
+});
 
 /**
  * ONE SEARCH THAT WIDENS IN CIRCLES (the owner, 2026-12-25: «когда я переключаюсь, я могу увидеть меньше стихов… хотелось бы понимать,
@@ -895,13 +896,13 @@ function thoughtModel(input: ModelInput, reading: Reading, state: ThoughtState, 
     if (isMore && unreadShown) {
       // Apart from the verses read: many of these say something else (the owner, 2026-12-26: «показать все 420 стихов, без проверки»).
       rows.push({ type: 'head', key: 'unread-head', title: t('bible.search.meaning.unreadHead', { count: unread.length }) }, ...unread.slice(0, unreadShown).map(({ hit }) => verseRow(input, hit, matchers)));
-      if (unread.length > unreadShown) rows.push({ type: 'showMore', key: 'more-unread', title: t('bible.search.showMore', { count: Math.min(SHOWN_VERSES, unread.length - unreadShown) }), meta: t('bible.search.shownOf', { shown: unreadShown, count: unread.length }), run: { kind: 'unread', limit: unreadShown + SHOWN_VERSES } });
+      if (unread.length > unreadShown) rows.push({ type: 'showMore', key: 'more-unread', title: t('bible.search.showMore', { count: Math.min(SHOWN_VERSES, unread.length - unreadShown) }), meta: t('bible.search.shownOf', { shown: unreadShown, count: unread.length }), run: { kind: 'unread', limit: unreadShown + SHOWN_VERSES, next: keyOf(unread[unreadShown].hit) } });
     }
   }
   const inSight = inSections(chosen
     ? [...inGroups(chosen.verses)].map(([group, hits]) => ({ title: (count) => (group ? `${group} · ${count}` : titleOf(chosen.circle, count)), verses: hits }))
     : [{ title: () => t('bible.search.meaning.meant'), verses: meant.map(({ hit }) => hit) }, ...circles.map(({ circle, verses }) => ({ title: (count: number) => titleOf(circle, count), verses: verses.map(({ hit }) => hit) }))]);
-  const held = circles.flatMap(({ circle, verses }) => { const limit = heldFor(input, circle, earlier(verses)); return limit === null ? [] : [{ circle, limit }]; })[0] ?? null;
+  const held = circles.flatMap(({ circle, verses }) => runsOf(circle, earlier(verses)).flatMap((run) => { const limit = heldFor(input, run); return limit === null ? [] : [{ circle, of: run.of, limit }]; }))[0] ?? null;
   return { ...empty, rows, held, found: inSight.verses.length && !waits ? { ...inSight, matchers } : null, offline: offline ? t('bible.search.meaning.offlineTitle') : null };
 }
 

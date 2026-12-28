@@ -7,9 +7,9 @@ import { scrollerOf } from './useLineOverReload';
  *
  * The press changes the list at once, and the person is shown how it went: the rows on the screen glide from where they stood to where they
  * stand now, the new ones come out from under the row above them, those put away go back under it. Nothing else may move:
- * - opened, the first row in sight stays, and everything opens below it — new rows may come into several places of the list;
+ * - opened, the first row in sight stays, and everything opens below it;
  * - folded, the row pressed stays, as far as the shorter page can scroll;
- * - opened out of sight, past an edge of the screen, the page glides to the nearest of the new rows: a press is never without an answer.
+ * - opened at the bottom edge of the screen, the page goes on by as much as shows what opened.
  *
  * Only what is painted is animated (`transform`, `clip-path`): the layout and the scroll are final from the first frame. A finger that scrolls
  * ends the motion there, another press goes on from what is on the screen. A long list moves no farther than the screen.
@@ -17,10 +17,8 @@ import { scrollerOf } from './useLineOverReload';
 const MOTION = { duration: 320, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' };
 /** What scrolls the page by hand. Not every scroll: the browser itself keeps the place by one, and `holdSeen` does. */
 const HANDS = ['wheel', 'touchmove'] as const;
-/** Less of the new rows than this on the screen is as good as nothing. */
-const LEAST_SEEN = 64;
-/** Where the nearest new row is brought to then, from above and from below: under the rows known already. */
-const GLIDES_TO = { above: 0.25, below: 0.5 };
+/** So much of the screen is given to what a press opened, when it opened at the bottom edge: a press is never without an answer. */
+const SHOWS = 0.25;
 
 export type Box = { top: number; bottom: number };
 type Path = { from: number; to: number };
@@ -142,19 +140,13 @@ const framesOf = ({ by, hides, cut = 0 }: Move): Keyframe[] => (hides ?? [{ at: 
   offset: at, transform: `translateY(${by.from + (by.to - by.from) * at}px)`, ...(hides && { clipPath: `inset(${cut}px 0px ${px}px 0px)` }),
 }));
 
-/** Hardly any of the new rows came into sight: the nearest of them, or one before it that came together with it, half a screen at most. Null — enough is seen. */
-function nearestNew(view: Box, now: ReadonlyMap<HTMLElement, Box>, brought: readonly HTMLElement[]): HTMLElement | null {
-  const boxes = brought.map((row) => now.get(row) as Box);
-  const all = boxes.reduce((sum, { top, bottom }) => sum + bottom - top, 0);
-  const inSight = boxes.reduce((sum, { top, bottom }) => sum + Math.max(0, Math.min(bottom, view.bottom) - Math.max(top, view.top)), 0);
-  if (inSight >= Math.min(LEAST_SEEN, all)) return null;
-  const off = ({ top, bottom }: Box) => Math.max(view.top - bottom, top - view.bottom);
-  const rows = [...now.keys()];
-  let at = rows.indexOf(brought.reduce((best, row) => (off(now.get(row) as Box) < off(now.get(best) as Box) ? row : best)));
-  const isNew = new Set(brought);
-  const { top: from } = now.get(rows[at]) as Box;
-  while (at > 0 && isNew.has(rows[at - 1]) && from - (now.get(rows[at - 1]) as Box).top <= (view.bottom - view.top) / 2) at -= 1;
-  return rows[at];
+/**
+ * How far the page goes on, so that what opened past the bottom edge of the screen is seen: its first `SHOWS` of the screen, or all of it.
+ * `opened` — the new rows, or what the row pressed has grown by.
+ */
+function goesOnBy(view: Box, opened: Box): number {
+  const seen = opened.top + Math.min(opened.bottom - opened.top, (view.bottom - view.top) * SHOWS);
+  return opened.top > view.top && seen > view.bottom ? Math.round(seen - view.bottom) : 0;
 }
 
 /** `rows` — of the list it is a motion of, `moved` — those on their way. */
@@ -183,15 +175,11 @@ export const endMotion = (list: HTMLElement | null): void => { if (list) running
 /** How much of a row that lets its own part out is still covered. */
 const coveredNow = (row: Element): number => parseFloat(/^inset\(\S+ \S+ ([\d.]+)px/.exec(window.getComputedStyle(row).clipPath)?.[1] ?? '0');
 
-type Press = {
-  /** The row pressed: folded, it stands; grown shorter itself, what it had goes back into it. */
-  pressed?: Element | null;
-  /** Told the first new verse on the screen, for the arrows to go on from it. */
-  goesOn?: (verse: HTMLElement) => void;
-};
-
-/** Runs `change`, which opens or folds something in `list`, and shows it move apart. */
-export function openInPlace(list: HTMLElement | null, change: () => void, { pressed = null, goesOn }: Press = {}): void {
+/**
+ * Runs `change`, which opens or folds something in `list`, and shows it move apart. `pressed` — the row pressed: folded, it stands; grown
+ * shorter itself, what it had goes back into it.
+ */
+export function openInPlace(list: HTMLElement | null, change: () => void, pressed: Element | null = null): void {
   const pane = scrollerOf(list);
   if (!list || !pane) {
     change();
@@ -213,31 +201,24 @@ export function openInPlace(list: HTMLElement | null, change: () => void, { pres
   const folds = was.size - kept.length > brought.length;
   // The same button once more in the middle of its own motion: the list goes back to where it was, and the button with it.
   const stands = (folds && motion?.pressed !== pressed && kept.find((row) => row === pressed)) || kept.find((row) => isIn(view, was.get(row) as Box));
-  const settled = () => {
-    const drift = stands ? boxOf(stands).top - (was.get(stands) as Box).top : 0;
-    if (Math.abs(drift) > 0.5) pane.scrollTop += drift;
-    return rowsIn(list);
-  };
-  let now = settled();
-  const nearest = folds ? null : nearestNew(view, now, brought);
-  const verse = goesOn && brought.slice(nearest ? brought.indexOf(nearest) : 0).find((row) => row.getAttribute('role') === 'option' && (nearest || isIn(view, now.get(row) as Box)));
-  if (goesOn && verse) {
-    flushSync(() => goesOn(verse));
-    now = settled();
-  }
+  // The button pressed is itself the first row in sight, right under the bar: what it brings comes to its place, not above the screen.
+  const first = stands === pressed && brought.length && parts.indexOf(brought[0]) < parts.indexOf(stands as HTMLElement) ? brought[0] : stands;
+  const drift = stands && first ? boxOf(first).top - (was.get(stands) as Box).top : 0;
+  if (Math.abs(drift) > 0.5) pane.scrollTop += drift;
+  const now = rowsIn(list);
   const isStill = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-  if (nearest) {
-    const { top } = now.get(nearest) as Box;
-    const share = top < view.top ? GLIDES_TO.above : GLIDES_TO.below;
-    pane.scrollTo?.({ top: pane.scrollTop + top - view.top - (view.bottom - view.top) * share, behavior: isStill ? 'auto' : 'smooth' });
-    return;
-  }
-  if (!isStill && typeof list.animate === 'function') move({ list, view, folds, was, listWas, now, pressed, looked });
+  const [before, after] = pressed instanceof HTMLElement ? [was.get(pressed), now.get(pressed)] : [];
+  const opened = brought.length ? { top: (now.get(brought[0]) as Box).top, bottom: (now.get(brought[brought.length - 1]) as Box).bottom }
+    : before && after ? { top: after.top + before.bottom - before.top, bottom: after.bottom } : null;
+  const ahead = !folds && opened ? goesOnBy(view, opened) : 0;
+  if (isStill || typeof list.animate !== 'function') pane.scrollTop += ahead;
+  // What the page goes on to is on its way with the rest.
+  else move({ list, pane, ahead, view: { top: view.top, bottom: view.bottom + ahead }, folds, was, listWas, now, pressed, looked });
 }
 
 /** Shows the way from `was` to `now`; it gives way to a finger that scrolls. */
-function move({ list, view, folds, was, listWas, now, pressed, looked }: {
-  list: HTMLElement; view: Box; folds: boolean; was: Map<HTMLElement, Box>; listWas: Box; now: Map<HTMLElement, Box>; pressed: Element | null; looked: { picture: HTMLElement; covered: number } | null;
+function move({ list, pane, ahead, view, folds, was, listWas, now, pressed, looked }: {
+  list: HTMLElement; pane: Element; ahead: number; view: Box; folds: boolean; was: Map<HTMLElement, Box>; listWas: Box; now: Map<HTMLElement, Box>; pressed: Element | null; looked: { picture: HTMLElement; covered: number } | null;
 }): void {
   const listNow = boxOf(list);
   const { rows, end } = movesApart({ open: [...(folds ? was : now)], closed: folds ? now : was, openList: folds ? listWas : listNow, closedList: folds ? listNow : listWas, view, folds });
@@ -275,8 +256,29 @@ function move({ list, view, folds, was, listWas, now, pressed, looked }: {
   const card = list.parentElement;
   if (folds && end.from > 1) motions.push(list.animate([{ paddingBottom: `${end.from}px` }, { paddingBottom: '0px' }], MOTION));
   else if (!folds && card && end.from < -1) motions.push(card.animate([end.from, end.to].map((px) => ({ clipPath: `inset(-8px -8px ${Math.max(0, -px)}px -8px)` })), MOTION));
-  if (!motions.length) return;
+  if (!motions.length) {
+    pane.scrollTop += ahead;
+    return;
+  }
+  // The page goes on in step with the rows: by a scroll of its own pace they went down and a little up again.
+  let [gone, frame] = [0, 0];
+  let left = pane.scrollTop;
+  const goOn = (share: number) => {
+    // Scrolled by something else meanwhile, to a verse the arrows came to: the page is no longer ours to move.
+    if (Math.abs(pane.scrollTop - left) > 2) gone = ahead;
+    const due = Math.round(ahead * share) - gone;
+    if (due <= 0) return;
+    gone += due;
+    pane.scrollTop += due;
+    left = pane.scrollTop;
+  };
+  const step = () => {
+    goOn(motions[0].effect?.getComputedTiming().progress ?? 1);
+    if (gone < ahead) frame = requestAnimationFrame(step);
+  };
+  if (ahead) frame = requestAnimationFrame(step);
   const finish = () => {
+    cancelAnimationFrame(frame);
     running.delete(list);
     HANDS.forEach((name) => window.removeEventListener(name, finish, { capture: true }));
     motions.forEach((motion) => motion.cancel());
@@ -284,5 +286,9 @@ function move({ list, view, folds, was, listWas, now, pressed, looked }: {
   };
   HANDS.forEach((name) => window.addEventListener(name, finish, { passive: true, capture: true }));
   running.set(list, { rows: [...now.keys()], moved: new Set(rows.keys()), pressed, finish });
-  void Promise.all(motions.map(({ finished }) => finished)).then(() => { if (running.get(list)?.finish === finish) finish(); }, () => undefined);
+  void Promise.all(motions.map(({ finished }) => finished)).then(() => {
+    if (running.get(list)?.finish !== finish) return;
+    goOn(1);
+    finish();
+  }, () => undefined);
 }
