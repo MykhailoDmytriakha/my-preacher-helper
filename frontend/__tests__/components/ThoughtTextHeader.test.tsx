@@ -9,7 +9,7 @@ jest.mock('@/components/FocusRecorderButton', () => ({ FocusRecorderButton: ({ d
   <button type="button" disabled={disabled} title={title} onClick={() => onError({ key: 'errors.microphoneUnavailable' })}>Record</button>
   <button type="button" onClick={onRetry}>Retry</button><button type="button" onClick={onClearError}>Clear</button>
 </div> }));
-const dictation = () => ({ isProcessing: false, isRecording: false, setIsRecording: jest.fn(), canChangeDestination: jest.fn(() => true), transcriptionBlocked: false,
+const dictation = () => ({ isProcessing: false, isRecording: false, setIsRecording: jest.fn(), canChangeDestination: jest.fn(() => true), onlyHere: false, transcriptionBlocked: false,
   blockedLabelKey: null, error: null, complete: jest.fn(), retry: jest.fn(), clear: jest.fn(), discard: jest.fn(async () => undefined), accept: jest.fn(async () => undefined), attempt: jest.fn(async () => ({ kind: 'untouched' as const })), recover: jest.fn(async () => false), appliedDraftIds: [], shownDraftIds: [], recordingContext: undefined, recordingKey: "owner-field", captureAcceptance: jest.fn(() => async () => undefined), releaseApplied: jest.fn(), carryTo: jest.fn(async () => undefined), inWork: 0, failedAudio: null });
 
 it('forwards retry/discard and reports recorder errors', () => {

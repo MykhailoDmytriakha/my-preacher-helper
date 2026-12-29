@@ -168,7 +168,7 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
     if (text.trim() && !speaking && !dictation.error) void Promise.resolve(dictation.accept()).catch(() => undefined);
     onClose();
   };
-  const layer = useModalLayer({ onClose: close, closeDisabled: dictation.isRecording });
+  const layer = useModalLayer({ onClose: close, closeDisabled: dictation.isRecording || dictation.onlyHere });
   const body = useRef<HTMLDivElement>(null);
   const viewport = useSheetViewport(true, body);
 
@@ -213,14 +213,14 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
             <h2 id={titleId} className="truncate text-lg font-bold text-gray-900 dark:text-gray-100">{t('plan.edits.title')}</h2>
             <p className="truncate text-sm text-gray-600 dark:text-gray-400">{pointName}</p>
           </div>
-          <button type="button" onClick={close} disabled={dictation.isRecording}
+          <button type="button" onClick={close} disabled={dictation.isRecording || dictation.onlyHere}
             className="min-h-11 shrink-0 rounded-lg px-3 text-base font-semibold text-blue-700 transition-colors hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50 dark:text-blue-300 dark:hover:bg-gray-800">{t('plan.edits.done')}</button>
         </div>
         <div className="shrink-0 space-y-3 border-b border-gray-200 px-3 pb-3 pt-2 dark:border-gray-700 sm:px-4">
           <EditHistory edits={edits} atId={atId} road={road} atStart={atStart} onGoTo={onGoTo} />
           {draft.dialog}
           <RecordingDraftBanner context="plan-edit" contextId={record} onResend={(_blob, kept) => dictation.recover(kept)}
-            excludeDraftIds={dictation.shownDraftIds} isProcessing={speaking} resendDisabled={dictation.transcriptionBlocked} />
+            excludeDraftIds={dictation.shownDraftIds} isProcessing={speaking} resendDisabled={dictation.transcriptionBlocked || dictation.onlyHere} />
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3">
             <div className="relative flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center" title={dictation.blockedLabelKey ? t(dictation.blockedLabelKey) : undefined}>
               <FocusRecorderButton key={dictation.recordingKey} inviting inWork={dictation.inWork} onRecordingComplete={dictation.complete} failedAudio={dictation.failedAudio}

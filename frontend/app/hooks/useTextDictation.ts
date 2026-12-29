@@ -357,6 +357,8 @@ export function useTextDictation(options: TextDictationOptions) {
     setIsRecording: (recording: boolean) => { ownership.recording = recording; patch({ recording }); },
     canChangeDestination: () => !ownership.recording && !ownership.busy && !ownership.waiting.length && (!ownership.held || ownership.held.persisted),
     error: shown.error,
+    /** The device refused to keep the failed take: closing the field now would throw his words away. */
+    onlyHere: Boolean(shown.error) && keptOnlyHere(),
     transcriptionBlocked,
     blockedLabelKey: blockedLabelKey('dictation'),
     complete, retry, clear, discard, accept, attempt, recover, captureAcceptance, releaseApplied, carryTo,

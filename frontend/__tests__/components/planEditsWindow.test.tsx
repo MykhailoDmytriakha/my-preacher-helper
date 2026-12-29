@@ -135,3 +135,9 @@ it('keeps typed words when it closes and brings them back by itself, and none af
   render(<PlanEditsWindow {...props()} />);
   expect(field()).toHaveValue('');
 });
+
+it('does not close over a recording the device could not keep: it is nowhere else', () => {
+  mockDictation = { ...mockDictation, onlyHere: true, error: { key: 'audio.draft.saveFailed' } };
+  render(<PlanEditsWindow {...props()} />);
+  expect(screen.getByRole('button', { name: 'plan.edits.done' })).toBeDisabled();
+});
