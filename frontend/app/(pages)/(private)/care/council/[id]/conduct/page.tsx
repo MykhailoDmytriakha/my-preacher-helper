@@ -165,7 +165,7 @@ function CouncilConductContent({ councilId, source }: { councilId: string; sourc
   return (
     <ScriptureWrittenIn language={councilLanguage(council)}>
     <Shell>
-      <header className="flex items-center gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
+      <header className="clear-window-controls flex items-center gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
         <button type="button" onClick={backToCouncil} className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-700 dark:text-indigo-300">
           <ArrowLeft className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           {t('council.conduct.back')}

@@ -75,7 +75,7 @@ export default function FlowEditor({
                 aria-labelledby={modal ? titleId : undefined}
                 className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-gray-900 xl:static xl:z-auto xl:max-h-[var(--flow-editor-max-h,calc(100dvh-2rem))] xl:rounded-2xl xl:border xl:border-gray-200 xl:shadow-sm xl:dark:border-gray-800">
                 {/* Header */}
-                <div className="flex shrink-0 items-center justify-between gap-3 px-5 pb-6 pt-5">
+                <div className={`flex shrink-0 items-center justify-between gap-3 px-5 pb-6 pt-5 ${modal ? 'clear-window-controls' : ''}`}>
                     <h3 id={titleId} className="min-w-0 flex-1 break-words text-lg font-bold text-gray-900 dark:text-gray-100 xl:text-base xl:font-semibold">
                         {flowItem.instanceTitle || template.title}
                     </h3>

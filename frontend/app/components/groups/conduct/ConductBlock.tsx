@@ -127,7 +127,7 @@ export default function ConductBlock({
     <ScriptureLinks onOpen={setVerse} writtenIn={written}>
     <div className="flex h-full flex-col">
       {/* Header */}
-      <div ref={headerRef} className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-700">
+      <div ref={headerRef} className="clear-window-controls flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-700">
         {/* "≡" peek */}
         <button
           onClick={onPeek}

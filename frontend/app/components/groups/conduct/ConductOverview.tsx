@@ -46,7 +46,7 @@ export default function ConductOverview({
   return (
     <div className="flex h-full flex-col">
       {/* Header */}
-      <div className="border-b border-gray-200 px-5 py-5 dark:border-gray-700">
+      <div className="clear-window-controls border-b border-gray-200 px-5 py-5 dark:border-gray-700">
         <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">
           {t('conduct.overview.title', { defaultValue: 'Meeting Flow' })}
         </h1>

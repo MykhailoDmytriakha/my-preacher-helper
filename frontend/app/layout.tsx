@@ -9,6 +9,7 @@ import { LocalizedToaster } from "./components/LocalizedToaster";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { ServerUnavailableNoticeProvider } from "./providers/ServerUnavailableNoticeProvider";
 import ClockStrip from "./components/navigation/ClockStrip";
+import WindowControlsRoom from "./components/navigation/WindowControlsRoom";
 import { SkipLink } from "./components/navigation/SkipLink";
 import { ThemeWatcher } from "./components/ThemeWatcher";
 import { WindowHistoryPosition } from "./components/navigation/WindowHistoryPosition";
@@ -74,6 +75,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <DeviceMirror />
         <SkipLink />
         <ClockStrip />
+        <WindowControlsRoom />
         <ThemeWatcher />
         <WindowHistoryPosition />
         <TextScaleProvider>

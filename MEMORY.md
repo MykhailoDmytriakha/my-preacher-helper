@@ -156,6 +156,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 - прокрутка, возврат — the scroll place on Back and Forward → `utils/windowHistoryPosition.client.ts` · read-while-offline
 - прокрутка, загрузка — marking a screen that is still loading → `globals.css` · read-while-offline
 - шапка на телефоне — lending the app's header to a page → `components/navigation/shellHeader.tsx` · lend-the-phone-header
+- кнопки окна iPad поверх шапки — room for the buttons iPadOS draws over an app's window: class `clear-window-controls` on a bar at the top → `components/navigation/WindowControlsRoom.tsx`, `utils/pwaEnv.ts` · lend-the-phone-header
 - раздел, меню — pages of the navigation → `components/navigation/navConfig.ts` · add-a-page-to-navigation
 
 ## Map: look and touch

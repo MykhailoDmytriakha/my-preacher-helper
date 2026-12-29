@@ -572,3 +572,9 @@ body:has([aria-modal="true"]:not([data-note-sheet])) [data-note-sheet-scroll] {
   .md-table-box table[data-records] td > p,
   .md-table-box table[data-records] th > p { display: inline; margin: 0; }
 }
+
+/* A bar at the top of the window begins right of the three buttons iPadOS draws over an app's window: they end at 61px, and 35px
+   from the top (`WindowControlsRoom`). */
+[data-ipad-window] .clear-window-controls {
+  padding-left: 4.5rem;
+}

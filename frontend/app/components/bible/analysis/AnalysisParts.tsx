@@ -82,7 +82,7 @@ export function AnalysisHeader({ title, parts, mode, onMode, canUndo, onUndo, on
 }) {
   const { t } = useTranslation();
   return (
-    <header className="relative z-10 flex shrink-0 flex-wrap items-center gap-3 border-b border-gray-200 px-4 py-2.5 dark:border-gray-800 sm:px-5">
+    <header className="clear-window-controls relative z-10 flex shrink-0 flex-wrap items-center gap-3 border-b border-gray-200 px-4 py-2.5 dark:border-gray-800 sm:px-5">
       <button type="button" onClick={onClose} className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold ${OUTLINE}`}>
         <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />{backLabel ?? t('analysis.back')}
       </button>

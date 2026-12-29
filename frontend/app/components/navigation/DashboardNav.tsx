@@ -493,7 +493,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
     return (
     // Over both halves when the Bible stands beside the page: its widths are the window's (`utils/pageWidth.ts`).
     <nav className={`sticky top-0 z-40 [&:has(>[data-sync-notice-open])]:z-[60] border-b border-gray-200 shadow-sm dark:border-gray-700/70 ${TOP_BAR_SURFACE}`} data-whole-window="">
-      <div className={`relative w-full px-4 sm:px-6 lg:px-8 ${modeToggle ? 'lg:grid lg:h-16 lg:grid-cols-[max-content_minmax(0,1fr)_max-content] lg:items-center lg:gap-4' : ''} ${modesInRow ? MODES_ROW : ''}`}>
+      <div className={`clear-window-controls relative w-full px-4 sm:px-6 lg:px-8 ${modeToggle ? 'lg:grid lg:h-16 lg:grid-cols-[max-content_minmax(0,1fr)_max-content] lg:items-center lg:gap-4' : ''} ${modesInRow ? MODES_ROW : ''}`}>
         {/* Desktop Layout */}
         <div className={modeToggle ? 'hidden lg:contents' : 'hidden lg:flex h-16 items-center gap-4 relative'}>
           {/*

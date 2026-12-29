@@ -34,3 +34,18 @@ export function isIPadStandalonePwa(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   return isIPadDevice() && isStandalonePwa();
 }
+
+/**
+ * Whether the installed iPad app stands in a window of its own rather than on the whole screen. iPadOS 26 then draws the
+ * window's three buttons over the page's top left corner and says nothing about it: the safe-area insets are 0 there and
+ * `titlebar-area-*` is not known (measured in the simulator, iPadOS 26.1, 2026-12-29). What the page does know is that its window
+ * is smaller than the screen; the screen's sides may be told in either order, whichever way the iPad is held.
+ */
+export function isIPadAppWindow(): boolean {
+  if (!isIPadStandalonePwa()) return false;
+  const { outerWidth, outerHeight, screen } = window;
+  // Nothing measured yet (a page still opening): not a window.
+  if (!outerWidth || !outerHeight || !screen?.width || !screen.height) return false;
+  return Math.min(outerWidth, outerHeight) < Math.min(screen.width, screen.height)
+    || Math.max(outerWidth, outerHeight) < Math.max(screen.width, screen.height);
+}

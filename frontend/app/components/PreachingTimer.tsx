@@ -416,7 +416,7 @@ const PreachingTimer: React.FC<PreachingTimerProps> = ({
         role="region"
         aria-label={t("plan.timer.regionLabel", { defaultValue: "Preaching Timer Controls" })}
       >
-        <div className="w-full px-2 sm:px-4 md:px-6 lg:px-8">
+        <div className="clear-window-controls w-full px-2 sm:px-4 md:px-6 lg:px-8">
           {/* Desktop Layout - Timer & Controls */}
           <div className="hidden lg:flex lg:items-center lg:justify-between lg:h-16 lg:px-4">
             {/* Left: Exit preaching mode */}

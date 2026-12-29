@@ -393,7 +393,7 @@ function TrailDrawer({ open, onClose, children }: { open: boolean; onClose: () =
     <Dialog ref={historyRef} open={open} onClose={onClose} className="relative z-[90]">
       <DialogBackdrop data-testid="trail-drawer-backdrop" className="fixed inset-0 bg-gray-950/40 backdrop-blur-sm" />
       <DialogPanel className="fixed inset-y-0 left-0 flex h-dvh w-[min(300px,80vw)] flex-col border-r border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
-        <div className="flex shrink-0 items-center justify-between border-b border-gray-200 px-3 dark:border-gray-700">
+        <div className="clear-window-controls flex shrink-0 items-center justify-between border-b border-gray-200 px-3 dark:border-gray-700">
           <DialogTitle className="font-semibold text-gray-900 dark:text-gray-100">{t(TRAIL_TITLE)}</DialogTitle>
           <button type="button" onClick={onClose} aria-label={t('common.close')} className="flex h-11 w-11 items-center justify-center rounded-xl text-gray-500 hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-gray-300 dark:hover:bg-gray-800">
             <XMarkIcon className="h-5 w-5" aria-hidden="true" />
