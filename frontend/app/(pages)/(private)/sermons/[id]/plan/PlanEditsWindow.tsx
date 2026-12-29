@@ -14,6 +14,7 @@ import { useModalLayer } from '@/hooks/useModalLayer';
 import { useTextDictation } from '@/hooks/useTextDictation';
 import { useWindowDraft } from '@/hooks/useWindowDraft';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
+import { withDictatedWords } from '@/utils/dictatedWords';
 import { pageMatches } from '@/utils/pageWidth';
 import { PLAN_EDIT_LIMIT, type PlanEdit } from '@/utils/planEdits';
 import { useTranslation } from '@locales/useTranslation';
@@ -132,10 +133,6 @@ export type PlanEditsWindowProps = {
   planScrollKey?: string;
 };
 
-const added = (before: string, words: string): string => {
-  const kept = before.replace(/\s+$/, '');
-  return `${kept}${kept ? '\n' : ''}${words}`;
-};
 /** The two panes stand side by side from here on; below, one is open at a time. */
 const SIDE_BY_SIDE = '(min-width: 1024px)';
 
@@ -161,7 +158,7 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
   const dictation = useTextDictation({
     recordingContext: { context: 'plan-edit', contextId: record },
     onStart: () => setError(null),
-    onText: (words) => setText((previous) => added(previous, words)),
+    onText: (words) => setText((previous) => withDictatedWords(previous, words)),
     onEmpty: () => setError({ key: 'plan.edits.empty' }),
     fallbackErrorKey: 'plan.edits.dictationError',
   });
@@ -177,7 +174,7 @@ export default function PlanEditsWindow({ sermonId, pointId, pointName, edits, a
 
   useEffect(() => {
     if (!unsent) return;
-    setText((previous) => (previous.includes(unsent) ? previous : added(unsent, previous).trim()));
+    setText((previous) => (previous.includes(unsent) ? previous : withDictatedWords(unsent, previous).trim()));
     onUnsentTaken();
   }, [unsent, onUnsentTaken]);
 
