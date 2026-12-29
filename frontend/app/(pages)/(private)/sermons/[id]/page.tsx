@@ -29,6 +29,7 @@ import TextContextStepContent from '@/components/sermon/prep/TextContextStepCont
 import ThesisStepContent from '@/components/sermon/prep/ThesisStepContent';
 import SermonHeader from "@/components/sermon/SermonHeader";
 import SermonOutline from "@/components/sermon/SermonOutline";
+import SermonStructureCard from "@/components/sermon/SermonStructureCard";
 import { structureChoicePending } from '@/components/sermon/structureChoicePending';
 import StructureStats from "@/components/sermon/StructureStats";
 import { SermonDetailSkeleton } from "@/components/skeletons/SermonDetailSkeleton";
@@ -738,6 +739,7 @@ function SermonPageContent({ id }: { id: string }) {
                 {awaitingStructureChoice && (
                   <p role="status" className="mb-2 text-sm font-medium">{t('structure.answerBeforeEditing')}</p>
                 )}
+                {sermon && !isReadOnly && !awaitingStructureChoice && <SermonStructureCard key={sermon.id} sermon={sermon} />}
                 <SermonOutline
                   sermon={sermon!}
                   thoughtsPerSermonPoint={thoughtsPerSermonPoint}

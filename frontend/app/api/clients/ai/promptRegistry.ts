@@ -143,6 +143,16 @@ export const PROMPT_REGISTRY: Record<string, PromptDescriptor> = {
     hasPrompt: true,
     legacyNames: ["section_hints"],
   },
+  "sermon.structure.overview": {
+    area: "sermon",
+    areaLabel: "Проповедь",
+    stageLabel: "Структура",
+    step: "3.9",
+    display: "Проповедь · Структура · вся структура из мыслей и её правка словами",
+    where: "страница проповеди → «Собрать структуру» → окно «Структура проповеди»",
+    hasPrompt: true,
+    legacyNames: [],
+  },
   "sermon.structure.focus.generate_outline": {
     area: "sermon",
     areaLabel: "Проповедь",

@@ -181,6 +181,7 @@ Before you write a rule of your own, find the module that already owns it: `grep
 ## Map: AI, voice, server, offline copies of pages
 
 - ИИ, JSON, неверный ответ модели — how every text answer of a model is asked and checked → `api/clients/structuredOutput.ts` · call-ai-with-structured-output
+- структура проповеди одним взглядом — the names of points and sub-points the model finds in the thoughts, what may be replaced by them → `utils/sermonStructure.ts`; one command of the whole plan with its «Отменить» → `components/sermon/useWholePlanChange.ts` · call-ai-with-structured-output
 - лимит ИИ, тариф — who may call and what is counted → `services/usageLimits.server.ts` · gate-and-meter-an-ai-call; the message about a limit → `components/usage/UsageCapGlobalHandler.tsx` · show-an-error-once
 - какая модель, цена → `api/clients/ai/functionCatalog.ts` · gate-and-meter-an-ai-call, handle-gemini-rate-limits
 - запись голоса, расшифровка → `utils/transcriptionRetryClient.ts` · record-and-transcribe-audio

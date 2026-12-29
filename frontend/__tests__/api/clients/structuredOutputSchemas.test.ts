@@ -31,6 +31,7 @@ import { PlanPointEditSchema } from '@/config/schemas/zod/planPointEdit.zod';
 import { PolishTranscriptionSchema } from '@/config/schemas/zod/polishTranscription.zod';
 import { SectionHintsResponseSchema } from '@/config/schemas/zod/sectionHints.zod';
 import { SermonPointsResponseSchema } from '@/config/schemas/zod/sermonPoints.zod';
+import { SermonStructureResponseSchema } from '@/config/schemas/zod/sermonStructure.zod';
 import { SortingResponseSchema } from '@/config/schemas/zod/sorting.zod';
 import { SpeechOptimizationResponseSchema } from '@/config/schemas/zod/speechOptimization.zod';
 import { StudyNoteAnalysisSchema } from '@/config/schemas/zod/studyNote.zod';
@@ -52,6 +53,7 @@ const STRUCTURED_OUTPUT_SCHEMAS: Array<[string, z.ZodType]> = [
   ['verses', VersesResponseSchema],
   ['section_hints', SectionHintsResponseSchema],
   ['sermon_points', SermonPointsResponseSchema],
+  ['sermon_structure', SermonStructureResponseSchema],
   ['compose_plan_from_scratch', ComposePlanResponseSchema],
   ['brainstorm', BrainstormSuggestionSchema],
   ['plan_point_edit', PlanPointEditSchema],

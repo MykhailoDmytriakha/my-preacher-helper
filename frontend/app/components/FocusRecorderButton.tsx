@@ -26,11 +26,13 @@ interface FocusRecorderButtonProps {
   onError?: (error: FailureWords) => void;
   disabled?: boolean;
   title?: string;
-  size?: 'normal' | 'small'; // Size variant for different contexts
+  size?: 'normal' | 'small' | 'field'; // Size variant for different contexts
   /** The window is about speaking: the microphone at rest is green, as «New recording» is. */
   inviting?: boolean;
   /** Recordings whose words are still on their way: the circle itself says so, and is free for the next one. Absent where the page shows them another way. */
   inWork?: number;
+  /** Where the panel of a take whose words did not come opens. Over a microphone at the foot of a window: under it there is no room, and the whole window was carried up by it. */
+  recoverySide?: 'below' | 'above';
   onRetry?: () => void;
   /** Kept as words and said here, in the language on screen when drawn. */
   transcriptionError?: FailureWords | null;
@@ -59,7 +61,11 @@ type SizeConfig = {
   fontSize: string;
   workRing: string;
   countSize: string;
+  /** How far the pause and the cancel stand out of the circle: over a small one they would cover «Stop». */
+  controlOffset: { left: string; right: string };
 };
+
+const CONTROLS_AT_EDGE = { left: '-top-1 -left-1', right: '-top-1 -right-1' };
 
 const SIZE_CONFIG: Record<SizeVariant, SizeConfig> = {
   small: {
@@ -71,6 +77,7 @@ const SIZE_CONFIG: Record<SizeVariant, SizeConfig> = {
     fontSize: 'text-xs',
     workRing: 'inset-1 border-2',
     countSize: 'h-4 min-w-4 text-[10px]',
+    controlOffset: CONTROLS_AT_EDGE,
   },
   normal: {
     buttonSize: 'w-16 h-16', // 64px for focus mode sidebar
@@ -81,6 +88,18 @@ const SIZE_CONFIG: Record<SizeVariant, SizeConfig> = {
     fontSize: 'text-sm',
     workRing: 'inset-1.5 border-[3px]',
     countSize: 'h-6 min-w-6 text-xs',
+    controlOffset: CONTROLS_AT_EDGE,
+  },
+  field: {
+    buttonSize: 'w-12 h-12', // 48px inside a text field, beside its words
+    iconSize: 'w-6 h-6',
+    spinnerSize: 'h-5 w-5',
+    cancelSize: 'w-7 h-7',
+    controlIconSize: 'w-4 h-4',
+    fontSize: 'text-xs',
+    workRing: 'inset-1 border-[3px]',
+    countSize: 'h-5 min-w-5 text-xs',
+    controlOffset: { left: '-top-5 -left-3', right: '-top-5 -right-3' },
   },
 };
 
@@ -269,7 +288,7 @@ const PauseResumeButton = ({
           onPause();
         }
       }}
-      className={`absolute -top-1 -left-1 ${sizeConfig.cancelSize} rounded-full ${stateClasses} shadow-md transition-all duration-200 hover:scale-125 active:scale-110 focus:outline-none focus:ring-2 flex items-center justify-center group z-10`}
+      className={`absolute ${sizeConfig.controlOffset.left} ${sizeConfig.cancelSize} rounded-full ${stateClasses} shadow-md transition-all duration-200 hover:scale-125 active:scale-110 focus:outline-none focus:ring-2 flex items-center justify-center group z-10`}
       aria-label={label}
       title={label}
     >
@@ -322,7 +341,7 @@ const CancelButton = ({
         console.log('FocusRecorderButton: Cancel button (X) clicked');
         onCancel();
       }}
-      className={`absolute -top-1 -right-1 ${sizeConfig.cancelSize} rounded-full bg-white hover:bg-gray-100 shadow-md transition-all duration-200 hover:scale-125 active:scale-110 focus:outline-none focus:ring-2 focus:ring-red-400 flex items-center justify-center group z-10`}
+      className={`absolute ${sizeConfig.controlOffset.right} ${sizeConfig.cancelSize} rounded-full bg-white hover:bg-gray-100 shadow-md transition-all duration-200 hover:scale-125 active:scale-110 focus:outline-none focus:ring-2 focus:ring-red-400 flex items-center justify-center group z-10`}
       aria-label={t('audio.cancelRecording')}
       title={t('audio.cancelRecording')}
     >
@@ -351,6 +370,7 @@ export const FocusRecorderButton = ({
   size = 'normal',
   inviting = false,
   inWork,
+  recoverySide = 'below',
   onRetry,
   transcriptionError,
   transcriptionLimitReached = false,
@@ -758,9 +778,8 @@ export const FocusRecorderButton = ({
   const counted = takes > (isRecording ? 0 : 1);
   const mainButtonLabel = t(MAIN_BUTTON_LABEL_KEYS[buttonState]);
   const shouldShowRecovery = Boolean(transcriptionError && storedAudioUrl && storedAudioBlob && !isRecording);
-  const recoveryPanelClassName = size === 'small'
-    ? 'absolute right-0 top-full z-50 mt-2 w-[320px] max-w-[calc(100vw-2rem)]'
-    : 'absolute left-1/2 top-full z-50 mt-3 w-[340px] max-w-[calc(100vw-2rem)] -translate-x-1/2';
+  const recoverySideClass = recoverySide === 'above' ? 'bottom-full mb-3' : size === 'small' ? 'top-full mt-2' : 'top-full mt-3';
+  const recoveryPanelClassName = `absolute z-50 max-w-[calc(100vw-2rem)] ${recoverySideClass} ${size === 'small' ? 'right-0 w-[320px]' : 'left-1/2 w-[340px] -translate-x-1/2'}`;
 
   const handleControlMouseDown: MouseEventHandler<HTMLButtonElement> = event => {
     // The browser moves focus before click. A start or stop can then disable the focused button.

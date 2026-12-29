@@ -47,6 +47,9 @@
     "app/api/sermons/[id]/compose-plan-from-scratch/route.ts": {
       "maxDuration": 60
     },
+    "app/api/sermons/[id]/propose-structure/route.ts": {
+      "maxDuration": 60
+    },
     "app/api/sermons/[id]/generate-outline-points/route.ts": {
       "maxDuration": 60
     },

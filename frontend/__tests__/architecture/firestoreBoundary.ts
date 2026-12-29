@@ -195,7 +195,7 @@ function legacyWritePath(value: string): string | undefined {
   const endpoint = match[0].replace(/\/$/, '');
   // Delivery acknowledgement retires operational bytes; it never edits saved person data.
   if (/^\/api\/sermons\/[^/]+\/audio\/generate\/ack$/.test(endpoint)) return undefined;
-  if (/\/(?:brainstorm|generate-outline-points|compose-plan-from-scratch|cut|analyze|transcribe)$/.test(endpoint)) return undefined;
+  if (/\/(?:brainstorm|generate-outline-points|compose-plan-from-scratch|propose-structure|cut|analyze|transcribe)$/.test(endpoint)) return undefined;
   return endpoint;
 }
 

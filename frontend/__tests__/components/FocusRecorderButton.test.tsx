@@ -171,6 +171,12 @@ describe('FocusRecorderButton', () => {
       expect(button).toHaveClass('h-10');
     });
 
+    it('stands inside a text field at the size of a finger', () => {
+      render(<FocusRecorderButton onRecordingComplete={jest.fn()} size="field" />);
+
+      expect(screen.getByRole('button')).toHaveClass('w-12', 'h-12');
+    });
+
     it('should show microphone icon in idle state', () => {
       const { container } = render(<FocusRecorderButton onRecordingComplete={jest.fn()} />);
 
