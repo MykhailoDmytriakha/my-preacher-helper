@@ -69,12 +69,14 @@ describe('DashboardNav layout', () => {
     expect(wrapper).toHaveClass('lg:grid-cols-[max-content_minmax(0,1fr)_max-content]');
 
     // In normal desktop flow the mode picker owns its column, so adjacent controls
-    // cannot occupy the same space. Mobile placement uses the reserved title slot.
+    // cannot occupy the same space. Below `lg` the bar is a grid of the same
+    // three columns, so however many buttons stand on the right, the picker begins after them.
     const classicToggle = screen.getByTestId('toggle-classic');
     expect(screen.getAllByTestId('toggle-classic')).toHaveLength(1);
-    const modeToggleContainer = classicToggle.closest('.lg\\:col-start-2');
+    const modeToggleContainer = classicToggle.closest('.col-start-2');
     expect(modeToggleContainer).toBeInTheDocument();
-    expect(modeToggleContainer).toHaveClass('lg:static', 'lg:row-start-1');
+    expect(modeToggleContainer).toHaveClass('row-start-1');
+    expect(modeToggleContainer).not.toHaveClass('absolute');
     expect(modeToggleContainer?.parentElement).toBe(wrapper);
     expect(wrapper?.querySelector('.lg\\:col-start-1')).toBeInTheDocument();
     expect(wrapper?.querySelector('.lg\\:col-start-3')).toBeInTheDocument();

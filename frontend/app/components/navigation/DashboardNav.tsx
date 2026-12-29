@@ -20,6 +20,7 @@ import {
 } from '@/components/usage/UsageGraceIndicator';
 import { useAuth } from "@/hooks/useAuth";
 import { useFeedback } from "@/hooks/useFeedback";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { sermonIsMissing, useSermonRead } from '@/hooks/useSermonRead';
 import { useShellPathname } from "@/hooks/useShellPathname";
 import { recordDiagnostic } from "@/utils/appDiagnostics";
@@ -34,13 +35,21 @@ import { useTranslation } from "@locales/useTranslation";
 import { AppUpdateButton } from "./AppUpdateButton";
 import ModeToggle, { type SermonMode } from "./ModeToggle";
 import { OfflineIndicator } from "./OfflineIndicator";
-import { PhoneUpdateButton, usePhoneUpdate } from './PhoneUpdateButton';
+import { PhoneReloadButton, PhoneUpdateButton, usePhoneUpdate } from './PhoneUpdateButton';
 import { PHONE_ROW_PADDING, PublishedRow, type PhoneRow } from './PublishedRow';
 import { usePublishedShellHeader, useShellHeaderCollapse } from './shellHeader';
 import { useKeyboardStays } from './useKeyboardStays';
 
 /** The gap a word leaves behind on the bar when it is dropped. */
 const BAR_GAP = 8;
+
+/**
+ * ONE ROW UNDER `lg`, whatever stands on it: the sides are equal while there is room, so the middle keeps to the window's centre;
+ * where there is none, the side with more buttons takes what it needs and the middle gets the rest.
+ */
+const TITLE_ROW = 'grid grid-cols-[minmax(min-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2';
+/** The same row with the sermon's modes in the middle: one switcher for both bars, so the row is the bar itself. */
+const MODES_ROW = 'max-lg:grid max-lg:grid-cols-[minmax(min-content,1fr)_minmax(0,20rem)_minmax(max-content,1fr)] max-lg:items-center max-lg:gap-2 max-lg:py-3';
 
 const PHONE_MENU_SIZE: Record<PhoneRow, string> = { own: 'h-12 w-12', open: 'h-12 w-12', folded: 'h-9 w-9' };
 
@@ -60,6 +69,8 @@ const NO_APP_NAME: BarRung = { compact: false, tight: false, wordmark: false, fe
 const SECTION_NAMES_ONLY: BarRung = { compact: false, tight: false, wordmark: false, feedbackLabel: false };
 const SQUEEZED_ROW: BarRung = { compact: false, tight: true, wordmark: false, feedbackLabel: false };
 const ICONS: BarRung = { compact: true, tight: false, wordmark: true, feedbackLabel: true };
+const ICONS_NO_APP_NAME: BarRung = { compact: true, tight: false, wordmark: false, feedbackLabel: true };
+const ICONS_ONLY: BarRung = { compact: true, tight: false, wordmark: false, feedbackLabel: false };
 
 /**
  * Passes in a row that each gave a different answer from the pass before. A ladder that is right
@@ -95,6 +106,11 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const phoneUpdate = usePhoneUpdate(mobileMenuOpen);
   const header = usePublishedShellHeader();
+  // An iPad's narrow window: beside the reload button the middle has no room, so «Feedback» goes into the menu, as it does under a page's own header.
+  // The query answers for the page; the bar has the whole window, and a window shared with the Bible is wide enough.
+  const wideRow = useMediaQuery('(min-width: 480px)');
+  const pageShared = usePageShared();
+  const roomForFeedback = wideRow || pageShared || !phoneUpdate.rowButton;
   const hasHeader = header !== null;
   const { rowRef: phoneRowRef, collapsed: headerCollapsed, expand: expandHeader } = useShellHeaderCollapse(hasHeader);
   const phoneRow: PhoneRow = !header ? 'own' : headerCollapsed ? 'folded' : 'open';
@@ -156,6 +172,8 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
   const feedbackLabelShownRef = useRef(true);
   /** The width the labelled list needs once the row is squeezed; taken from a tight render. */
   const tightWidthRef = useRef<number | null>(null);
+  /** The width the icon row needs; taken from a render that shows it. */
+  const iconsWidthRef = useRef<number | null>(null);
   /** The answer of the pass before, and how many passes in a row have each given a different one. */
   const lastRungRef = useRef<BarRung | null>(null);
   const restlessPassesRef = useRef(0);
@@ -175,6 +193,8 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
       // below stays a pure function of the window and cannot flip between two rungs for ever.
       if (navTightShownRef.current) tightWidthRef.current = list.scrollWidth;
       else labelledWidthRef.current = list.scrollWidth;
+    } else {
+      iconsWidthRef.current = list.scrollWidth;
     }
     // Plus the gap each one leaves behind when it goes.
     if (wordmarkShownRef.current && wordmarkRef.current) {
@@ -203,7 +223,8 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
       the app's own name (its square icon still says what the app is, and the person reading
       it is already inside the app), then the word on the feedback button (the speech bubble
       is unmistakable). Only when neither is enough do the sections collapse into icons — and
-      then both words come back, because the icon row leaves room for them.
+      then the words come back, each while the icon row leaves room for it: at 1024px with an
+      iPad's reload button on the bar it does not, and the calendar's icon went out of sight.
 
       `base` is the width the list would have if EVERY word were on the bar, so the ladder is
       a pure function of the window and cannot oscillate: giving a word back never changes
@@ -231,11 +252,17 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
     const tight = tightWidthRef.current;
     const tightFits = tight === null || tight + FIT_SLACK <= bare;
 
-    let rung = ICONS;
+    // Not known before the icon row has been on screen: it is tried with both words, and the next pass measures it.
+    const icons = iconsWidthRef.current;
+    const iconsFit = (room: number) => icons === null || icons + FIT_SLACK <= room;
+
+    let rung = ICONS_ONLY;
     if (fits(base)) rung = EVERY_WORD;
     else if (fits(base + wordmark)) rung = NO_APP_NAME;
     else if (fits(bare)) rung = SECTION_NAMES_ONLY;
     else if (tightFits) rung = SQUEEZED_ROW;
+    else if (iconsFit(base)) rung = ICONS;
+    else if (iconsFit(base + wordmark)) rung = ICONS_NO_APP_NAME;
 
     /*
       THE BAR MAY BE WRONG ABOUT ITS WIDTH; IT MAY NOT TAKE THE APP DOWN.
@@ -254,7 +281,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
     restlessPassesRef.current = lastRungRef.current !== null && lastRungRef.current !== rung ? restlessPassesRef.current + 1 : 0;
     lastRungRef.current = rung;
     if (restlessPassesRef.current > MAX_RESTLESS_PASSES) {
-      rung = ICONS;
+      rung = ICONS_ONLY;
       stoppedAtRef.current = 'unmeasured';
       recordDiagnostic('bar-fit', { result: 'gave-up', route: window.location.pathname });
     }
@@ -273,6 +300,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
   const resetNavFit = useCallback(() => {
     labelledWidthRef.current = null;
     tightWidthRef.current = null;
+    iconsWidthRef.current = null;
     wordmarkWidthRef.current = 0;
     feedbackLabelWidthRef.current = 0;
     restlessPassesRef.current = 0;
@@ -433,7 +461,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
   const sermonForNav = useSermonRead(isSermonRoot ? (sermonIdForMode ?? '') : '');
   const sermonMissing = isSermonRoot && sermonIsMissing(sermonForNav.sermon, sermonForNav);
 
-  const modesInPage = usePageShared() && pageControls !== null;
+  const modesInPage = pageShared && pageControls !== null;
   const modesRef = useRef<HTMLDivElement>(null);
   const keyboardStays = useKeyboardStays(modesRef, modesInPage);
   const modes = isSermonRoot && !sermonMissing ? (
@@ -454,15 +482,18 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
   ) : null;
   /** The switcher on the bar itself. */
   const modeToggle = modesInPage ? null : modes;
+  const modesInRow = modeToggle !== null && phoneRow === 'own';
 
   const renderNavigation = (usageGrace: UsageGraceViewModel | null) => {
-    // The indicators that exist, in the phone's own row or in a page's open header.
-    const indicators = <>{usageGrace && <UsageGraceIndicator model={usageGrace} placement="mobile" />}{phoneUpdate.rowButton && <AppUpdateButton />}<OfflineIndicator /></>;
+    // The indicators that exist, beside the menu button: never a row of their own. In an iPad's narrow window the usage dot gives way (the settings say the same):
+    // with it and a lost connection the search or the sermon's modes stood under them. The reload button is one element in every state, so it keeps the focus.
+    const reload = phoneUpdate.rowButton && <PhoneReloadButton kind={phoneUpdate.rowButton} sizeClass={PHONE_MENU_SIZE[phoneRow]} folded={phoneRow === 'folded'} />;
+    const indicators = <>{usageGrace && roomForFeedback && <UsageGraceIndicator model={usageGrace} placement="mobile" />}<OfflineIndicator /></>;
     // A solid colour, no blur: the same the iPad's clock strip takes (`ClockStrip`), or the page smears through it.
     return (
     // Over both halves when the Bible stands beside the page: its widths are the window's (`utils/pageWidth.ts`).
     <nav className={`sticky top-0 z-40 [&:has(>[data-sync-notice-open])]:z-[60] border-b border-gray-200 shadow-sm dark:border-gray-700/70 ${TOP_BAR_SURFACE}`} data-whole-window="">
-      <div className={`relative w-full px-4 sm:px-6 lg:px-8 ${modeToggle ? 'lg:grid lg:h-16 lg:grid-cols-[max-content_minmax(0,1fr)_max-content] lg:items-center lg:gap-4' : ''}`}>
+      <div className={`relative w-full px-4 sm:px-6 lg:px-8 ${modeToggle ? 'lg:grid lg:h-16 lg:grid-cols-[max-content_minmax(0,1fr)_max-content] lg:items-center lg:gap-4' : ''} ${modesInRow ? MODES_ROW : ''}`}>
         {/* Desktop Layout */}
         <div className={modeToggle ? 'hidden lg:contents' : 'hidden lg:flex h-16 items-center gap-4 relative'}>
           {/*
@@ -605,24 +636,24 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
         </div>
 
         {/* Mobile Layout */}
-        <div ref={phoneRowRef} className={`lg:hidden ${PHONE_ROW_PADDING[phoneRow]}`}>
-          <div data-testid="mobile-navigation-controls" className={header ? 'flex min-w-0 items-center gap-1' : 'grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-2'}>
-            {header ? <PublishedRow header={header} folded={phoneRow === 'folded'} onExpand={expandHeader} /> : (
+        <div ref={phoneRowRef} className={modesInRow ? 'contents lg:hidden' : `lg:hidden ${PHONE_ROW_PADDING[phoneRow]}`}>
+          <div data-testid="mobile-navigation-controls" className={header ? 'flex min-w-0 items-center gap-1' : modesInRow ? 'contents' : TITLE_ROW}>
+            {header ? <PublishedRow header={header} folded={phoneRow === 'folded'} onExpand={expandHeader} buttons={reload ? 2 : 1} /> : (
               <>
-                <button
+                {roomForFeedback && <button
                   type="button"
                   onClick={handleFeedbackClick}
-                  className="flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-xl text-gray-500 transition hover:bg-gray-100 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-gray-300 dark:hover:bg-white/10 dark:hover:text-gray-100"
+                  className="col-start-1 row-start-1 flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-xl text-gray-500 transition hover:bg-gray-100 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 dark:text-gray-300 dark:hover:bg-white/10 dark:hover:text-gray-100"
                   aria-label={t('feedback.button', { defaultValue: 'Feedback' })}
                 >
                   <ChatBubbleLeftEllipsisIcon className="h-6 w-6 text-purple-600 dark:text-purple-400" aria-hidden="true" />
                   <span className="text-[10px] font-medium leading-tight">{t('navigation.feedbackShort', { defaultValue: 'Feedback' })}</span>
-                </button>
+                </button>}
 
-                {modeToggle ? <div aria-hidden="true" /> : <Link
+                {modeToggle ? null : <Link
                   href={currentNavItem?.href || "/dashboard"}
                   prefetch
-                  className="min-w-0 break-words bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-center text-lg font-bold leading-tight text-transparent"
+                  className="col-start-2 row-start-1 min-w-0 break-words bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-center text-lg font-bold leading-tight text-transparent"
                 >
                   <span suppressHydrationWarning={true}>
                     {currentNavItem?.label || t('navigation.dashboard')}
@@ -631,7 +662,9 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
 
               </>
             )}
-            {phoneRow === 'open' ? <div className="flex shrink-0 items-center gap-1 empty:hidden">{indicators}</div> : null}
+            <div className={header ? 'contents' : 'col-start-3 row-start-1 flex items-center gap-1 justify-self-end'}>
+            {phoneRow === 'folded' ? null : <div className={`flex shrink-0 items-center gap-1 empty:hidden ${header ? '' : '[&_button]:min-h-12 [&_button]:min-w-12'}`}>{indicators}</div>}
+            {reload}
             {phoneUpdate.menuPlace ? <PhoneUpdateButton sizeClass={PHONE_MENU_SIZE[phoneRow]} folded={phoneRow === 'folded'} /> : <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -646,11 +679,11 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
               </svg>
               {phoneRow === 'folded' ? null : <span className="text-[10px] font-medium leading-tight">{t('navigation.menu', { defaultValue: 'Menu' })}</span>}
             </button>}
+            </div>
           </div>
-          {phoneRow === 'own' ? <div className="flex justify-end gap-2 empty:hidden [&_button]:min-h-12 [&_button]:min-w-12">{indicators}</div> : null}
         </div>
-        {modeToggle && phoneRow === 'own' && (
-          <div className="absolute left-[4.5rem] right-[4.5rem] top-3 flex h-12 min-w-0 items-center justify-center sm:left-20 sm:right-20 lg:static lg:col-start-2 lg:row-start-1 lg:h-auto">
+        {modesInRow && (
+          <div className="col-start-2 row-start-1 flex h-12 min-w-0 items-center justify-center lg:h-auto">
             {modeToggle}
           </div>
         )}
@@ -663,7 +696,7 @@ export default function DashboardNav({ syncNotices, pageControls = null }: { syn
       {/* Mobile menu */}
       <MobileMenu
         isOpen={mobileMenuOpen}
-        onFeedback={header ? handleFeedbackClick : undefined}
+        onFeedback={header || !roomForFeedback ? handleFeedbackClick : undefined}
         onUpdate={phoneUpdate.menuList ? reloadPage : undefined}
         onLogout={handleLogout}
         user={user}

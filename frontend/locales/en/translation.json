@@ -5210,6 +5210,7 @@
     },
     "reload": {
       "action": "Reload page",
+      "short": "Reload",
       "hint": "Reload page"
     }
   },

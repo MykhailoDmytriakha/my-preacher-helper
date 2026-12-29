@@ -7,11 +7,13 @@ import { reloadPage } from '@/utils/reloadPage';
 let mockNewer = false;
 let mockOnline = true;
 let mockIPad = false;
+let mockWideRow = true;
 let mockHeader: { content: React.ReactNode; compact: string } | null = null;
 let mockFolded = false;
 jest.mock('@/hooks/useNewerBuildReady', () => ({ useNewerBuildReady: () => mockNewer }));
 jest.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => mockOnline }));
 jest.mock('@/hooks/useIPadStandalonePwa', () => ({ useIPadStandalonePwa: () => mockIPad }));
+jest.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => mockWideRow }));
 jest.mock('@/utils/reloadPage', () => ({ reloadPage: jest.fn() }));
 jest.mock('@/components/navigation/shellHeader', () => ({
   usePublishedShellHeader: () => mockHeader,
@@ -26,7 +28,8 @@ jest.mock('@/components/usage/UsageGraceIndicator', () => ({
   UsageGraceController: ({ children }: { children: (model: null) => React.ReactNode }) => children(null),
   UsageGraceIndicator: () => null,
 }));
-jest.mock('@/components/navigation/OfflineIndicator', () => ({ OfflineIndicator: () => null }));
+let mockOffline = false;
+jest.mock('@/components/navigation/OfflineIndicator', () => ({ OfflineIndicator: () => (mockOffline ? <button type="button">offline</button> : null) }));
 jest.mock('@/components/navigation/UserProfileDropdown', () => () => null);
 jest.mock('@/components/navigation/LanguageSwitcher', () => () => null);
 jest.mock('@/components/navigation/ThemeModeToggle', () => () => null);
@@ -49,6 +52,8 @@ describe('a new version on a phone', () => {
     mockNewer = true;
     mockOnline = true;
     mockIPad = false;
+    mockWideRow = true;
+    mockOffline = false;
     mockHeader = null;
     mockFolded = false;
     jest.mocked(reloadPage).mockClear();
@@ -71,7 +76,7 @@ describe('a new version on a phone', () => {
     rerender(<DashboardNav />);
     expect(update()).toHaveClass(...size);
     expect(menu()).toBeNull();
-    expect(phone().children[1]).toBeEmptyDOMElement();
+    expect(phone().children).toHaveLength(1);
     expect(within(phone()).queryByTestId('app-update-button')).toBeNull();
     expect(desktopUpdate()).toBeInTheDocument();
     fireEvent.click(update()!);
@@ -121,11 +126,60 @@ describe('a new version on a phone', () => {
     expect(update()).toBeInTheDocument();
   });
 
-  it("keeps the menu in an iPad's home-screen app, where the reload button has always had its row", () => {
+  it.each([
+    ['its own header', null, false, 'h-12'],
+    ["a page's open header", { content: <p>Ruth</p>, compact: 'Ruth 1' }, false, 'h-12'],
+    ["a page's folded header", { content: <p>Ruth</p>, compact: 'Ruth 1' }, true, 'h-9'],
+  ])("has the reload button beside the menu in an iPad's home-screen app, in %s, and no row under them", (_, header, folded, height) => {
     mockIPad = true;
-    render(<DashboardNav />);
+    mockHeader = header;
+    mockFolded = folded;
+    mockNewer = false;
+    const { rerender } = render(<DashboardNav />);
+    const reload = () => row().getByTestId('phone-reload-button');
+    expect(phone().children).toHaveLength(1);
+    expect(reload()).toHaveClass(height);
+    expect(reload()).toHaveAttribute('data-kind', 'reload');
+    expect(menu()).toBeInTheDocument();
+    fireEvent.click(reload());
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+    // A new version changes its look, and takes nothing away.
+    mockNewer = true;
+    rerender(<DashboardNav />);
+    expect(reload()).toHaveAttribute('data-kind', 'update');
     expect(menu()).toBeInTheDocument();
     expect(update()).toBeNull();
-    expect(within(phone()).getByTestId('app-update-button')).toBeInTheDocument();
+  });
+
+  it("moves «Feedback» into the menu in an iPad's narrow window, and keeps it on a phone of the same width", () => {
+    mockNewer = false;
+    mockWideRow = false;
+    const feedback = () => row().queryByRole('button', { name: /feedback/i });
+    const { rerender } = render(<DashboardNav />);
+    expect(feedback()).toBeInTheDocument();
+    mockIPad = true;
+    rerender(<DashboardNav />);
+    expect(feedback()).toBeNull();
+    fireEvent.click(menu()!);
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: /feedback/i })).toBeInTheDocument();
+  });
+
+  it('keeps the focus on the reload button as the header folds', () => {
+    mockIPad = true;
+    mockHeader = { content: <p>Ruth</p>, compact: 'Ruth 1' };
+    const { rerender } = render(<DashboardNav />);
+    const button = row().getByTestId('phone-reload-button');
+    button.focus();
+    mockFolded = true;
+    rerender(<DashboardNav />);
+    expect(row().getByTestId('phone-reload-button')).toBe(button);
+    expect(button).toHaveFocus();
+  });
+
+  it('says there is no connection in the same row', () => {
+    mockOffline = true;
+    render(<DashboardNav />);
+    expect(row().getByRole('button', { name: 'offline' })).toBeInTheDocument();
+    expect(phone().children).toHaveLength(1);
   });
 });

@@ -44,7 +44,7 @@ import { UPDATE_DOT, UPDATE_PAD } from './updatePad';
  * this reload button remains accessible so users can refresh the page without needing
  * a physical keyboard (⌘+R) or force-quitting the app from App Switcher.
  * There it is a quiet icon; a genuine new build turns it into the filled pad with a blue dot, as on every device.
- * On a phone a new version stands in the menu button's place instead: `PhoneUpdateButton`.
+ * This is the button of the wide bar. Below `lg` both the reload and a new version stand in the phone's row: `PhoneUpdateButton`.
  *
  * ⚠️ AN EVENT IS NOT AN ANSWER, and this is the whole correction.
  *
