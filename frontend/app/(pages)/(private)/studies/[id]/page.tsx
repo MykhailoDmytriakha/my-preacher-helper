@@ -520,7 +520,7 @@ function EditorHeader({
     );
 
     const pager = !isEditing && filteredNotes.length > 1 && (
-        <div className="flex items-center border-l border-gray-200 dark:border-gray-700 pl-2 gap-0.5">
+        <div className={`flex shrink-0 items-center gap-0.5 ${roomy ? 'border-l border-gray-200 pl-2 dark:border-gray-700' : ''}`}>
             <button
                 onClick={() => router.push(`/studies/${prevNoteId}?${searchParams.toString()}`)}
                 disabled={!prevNoteId}
@@ -530,7 +530,7 @@ function EditorHeader({
                 <ChevronLeftIcon className="h-4 w-4" />
             </button>
             <span className={`text-xs font-mono ${NEUTRAL_CAPTION} min-w-[3rem] text-center select-none tabular-nums`}>
-                {currentIndex >= 0 ? `${currentIndex + 1} / ${filteredNotes.length}` : '—'}
+                {currentIndex >= 0 ? `${currentIndex + 1}${roomy ? ' / ' : '/'}${filteredNotes.length}` : '—'}
             </span>
             <button
                 onClick={() => router.push(`/studies/${nextNoteId}?${searchParams.toString()}`)}
@@ -570,12 +570,14 @@ function EditorHeader({
                     className={`relative transition-all duration-200 ${controlsOpen ? '' : 'overflow-hidden'} ${collapsed ? 'h-0 opacity-0' : 'h-11 opacity-100'}`}
                     inert={collapsed}
                 >
-                    <div className="flex h-11 items-center justify-between gap-2">
-                        <div className="flex items-center gap-1">
+                    <div className="flex h-11 items-center justify-between gap-1">
+                        {/* Read on a narrow phone, the note's kind gives way, never a button: with no room beside the
+                            pager it wraps to a second line, which is cut off (BUG-20261229-note-buttons-past-the-edge). */}
+                        <div className={`flex items-center gap-1 ${isEditing ? '' : 'h-9 min-w-0 flex-1 flex-wrap overflow-hidden [&>*]:h-9 [&>*]:justify-center'}`}>
                             {pager}
                             {typeControl}
                         </div>
-                        <div className="flex items-center gap-1.5">{actions}</div>
+                        <div className="flex shrink-0 items-center gap-1">{actions}</div>
                     </div>
                 </div>
                 {/* A newly shown tag takes its own space immediately. Its row still folds with the controls on scroll. */}

@@ -14,7 +14,7 @@ interface CalendarHeaderProps {
 export default function CalendarHeader({ view, onViewChange, currentMonth, onGoToToday }: CalendarHeaderProps) {
     const { t } = useTranslation();
     const inactiveViewClasses = "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200";
-    const viewButtonBaseClasses = "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors";
+    const viewButtonBaseClasses = "flex items-center gap-1.5 px-2 py-1.5 rounded-md text-sm font-medium transition-colors sm:gap-2 sm:px-3";
     const activeViewClasses = "bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-sm";
 
     const isCurrentMonth = currentMonth ? (
