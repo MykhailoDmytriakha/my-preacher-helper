@@ -2,7 +2,7 @@
 
 import { Fragment, type ReactNode } from 'react';
 
-import { SCRIPTURE_LINK_CLASSES, SCRIPTURE_LINK_MARK, useScriptureLinks, WrittenInMark } from '@/components/bible/ScriptureLinks';
+import { PressedReference, useScriptureLinks, WrittenInMark } from '@/components/bible/ScriptureLinks';
 
 import type { LinkedReference } from '@/utils/bibleLink';
 
@@ -27,17 +27,15 @@ export default function ScriptureOpening({ text, places = [], onOpen }: Scriptur
   if (places.length === 0 || (!links && !onOpen)) return <>{text}</>;
   const link = (place: LinkedReference) => (
     <>
-      <button
-        type="button"
-        onClick={() => {
+      <PressedReference
+        raw={text.slice(place.start, place.end)}
+        onPress={() => {
           if (links) links.onOpen(place.citationBible ? { ...place.reference, visitBible: place.citationBible } : place.reference);
           else onOpen?.(place.href, place);
         }}
-        className={SCRIPTURE_LINK_CLASSES}
-        {...{ [SCRIPTURE_LINK_MARK]: '' }}
       >
         {text.slice(place.start, place.end)}
-      </button>
+      </PressedReference>
       {place.writtenIn ? <WrittenInMark bible={place.writtenIn} /> : null}
     </>
   );

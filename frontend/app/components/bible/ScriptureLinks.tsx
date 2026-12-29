@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import HighlightedText from '@/components/HighlightedText';
 import { Chip } from '@/components/ui/Chip';
@@ -20,7 +20,7 @@ import type { BibleId } from '@/utils/bibles';
  * note, a shared page or a PDF is untouched.
  */
 
-const SCRIPTURE_LINK_BASE_CLASSES = 'rounded font-semibold underline underline-offset-4 transition [&_strong]:text-inherit';
+const SCRIPTURE_LINK_BASE_CLASSES = 'cursor-pointer rounded font-semibold underline underline-offset-4 transition [&_strong]:text-inherit';
 
 /** Default references stand apart from ordinary reading text, including a sermon's opening verse. */
 export const SCRIPTURE_LINK_CLASSES =
@@ -99,10 +99,78 @@ export const SCRIPTURE_BIBLE_MARK = 'data-scripture-bible';
 export function WrittenInMark({ bible }: { bible: BibleId }) {
   const { t } = useTranslation();
   return (
-    <span className="ml-1 select-none align-middle" {...{ [SCRIPTURE_BIBLE_MARK]: '' }}>
+    // The chip runs in the line as words do: a box of its own would let the bracket after it wrap away alone.
+    <span className="ml-1 select-none whitespace-nowrap align-middle [&>*]:inline" {...{ [SCRIPTURE_BIBLE_MARK]: '' }}>
       <Chip tone="amber" size="xs" weight="bold" title={t('bible.writtenIn', { translation: t(`bible.translations.${bible}.name`) })}>
         {t(`bible.translations.${bible}.short`)}
       </Chip>
+    </span>
+  );
+}
+
+/** "1 Кор 13:4–7" stays on one line; a longer place, or one written over a line break, wraps as words do. */
+const WHOLE_REFERENCE_MAX_LENGTH = 16;
+const wrapClasses = (raw: string) =>
+  raw.length > WHOLE_REFERENCE_MAX_LENGTH || /[\r\n]/.test(raw)
+    ? ''
+    // At the largest text size a heading is wider than a phone, and any text is on the narrowest one: there it wraps too.
+    : 'min-[360px]:whitespace-nowrap max-sm:[:is(h1,h2,h3,h4)_&]:whitespace-normal';
+
+/** A press that moved this far with words chosen under it was a sweep over the text. */
+const SWEEP_PX = 4;
+
+/** Words of this element are chosen. */
+function wordsChosenIn(element: Element): boolean {
+  const selection = window.getSelection();
+  return Boolean(selection && !selection.isCollapsed && selection.rangeCount > 0 && selection.getRangeAt(0).intersectsNode(element));
+}
+
+/**
+ * The words of a reference that can be pressed — the one piece every link to Scripture is drawn with. It is a `span`
+ * and not a `button` on purpose: browsers lay a button out as a box, and a line may break on either side of a box,
+ * so "(" stayed at the end of a line with the reference on the next, and ")." came away from it. Words in a line
+ * keep the brackets, quotes and full stops beside them (BUG-20261229-bracket-left-alone-before-reference).
+ */
+export function PressedReference({ raw, onPress, tone = 'default', reference, children }: {
+  /** The reference as written: its length decides whether it may wrap. */
+  raw: string;
+  onPress: () => void;
+  tone?: ScriptureLinkTone;
+  /** What the link opens, for a screen that asks which places its text names (`referenceOfLink`). */
+  reference?: SheetReference;
+  children: ReactNode;
+}) {
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
+  const onClick = (event: MouseEvent<HTMLElement>) => {
+    // The text may sit in something pressable — a block row selects its block: the press is the link's.
+    event.stopPropagation();
+    // The mouse choosing these words ends in a click too, and opens nothing. The words alone do not say it: Safari keeps
+    // the earlier choice through a plain press on it, and that press must open.
+    const from = pressedAt.current;
+    pressedAt.current = null;
+    const moved = from !== null && Math.hypot(event.clientX - from.x, event.clientY - from.y) > SWEEP_PX;
+    if (moved && wordsChosenIn(event.currentTarget)) return;
+    onPress();
+  };
+  // What a button does with its keys: Enter and Space press it, a key held down presses once, and the page does not scroll.
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) onPress();
+  };
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      onMouseDown={(event) => { pressedAt.current = { x: event.clientX, y: event.clientY }; }}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+      onDoubleClick={(event) => event.stopPropagation()}
+      className={`${tone === 'inherit' ? SCRIPTURE_LINK_INHERITED_CLASSES : SCRIPTURE_LINK_CLASSES} ${wrapClasses(raw)}`}
+      {...{ [SCRIPTURE_LINK_MARK]: '', ...(reference ? { [SCRIPTURE_REFERENCE_MARK]: JSON.stringify(reference) } : {}) }}
+    >
+      {children}
     </span>
   );
 }
@@ -112,16 +180,10 @@ type ScriptureLinkData = Pick<ReferenceInText, 'raw' | 'reference' | 'writtenIn'
 function ScriptureLink({ found, children, tone = 'default' }: { found: ScriptureLinkData; children: ReactNode; tone?: ScriptureLinkTone }) {
   const links = useScriptureLinks();
   if (!links) return <>{children}</>;
-  const open = (event: MouseEvent) => {
-    // The text may sit in something pressable — a block row selects its block: the press is the link's.
-    event.stopPropagation();
-    links.onOpen(found.citationBible ? { ...found.reference, visitBible: found.citationBible } : found.reference);
-  };
+  const open = () => links.onOpen(found.citationBible ? { ...found.reference, visitBible: found.citationBible } : found.reference);
   return (
     <>
-      <button type="button" onClick={open} onDoubleClick={(event) => event.stopPropagation()} className={tone === 'inherit' ? SCRIPTURE_LINK_INHERITED_CLASSES : SCRIPTURE_LINK_CLASSES} {...{ [SCRIPTURE_LINK_MARK]: '', [SCRIPTURE_REFERENCE_MARK]: JSON.stringify(found.reference) }}>
-        {children}
-      </button>
+      <PressedReference raw={found.raw} onPress={open} tone={tone} reference={found.reference}>{children}</PressedReference>
       {found.writtenIn ? <WrittenInMark bible={found.writtenIn} /> : null}
     </>
   );

@@ -75,7 +75,7 @@ it('turns the passages named under the title into links too', async () => {
   });
   render(<SharedNotePage />);
   // The line under the title, not the passage's chip in the wide screen's panel.
-  const line = (await screen.findByText(/Руфь 1:2/, { selector: 'button' })).closest('p')!;
+  const line = (await screen.findByText(/Руфь 1:2/, { selector: '[data-scripture-link]' })).closest('p')!;
   fireEvent.click(within(line).getByRole('button', { name: /1:2/ }));
   expect(await within(await screen.findByRole('dialog')).findByText(/Второй/)).toBeInTheDocument();
 });

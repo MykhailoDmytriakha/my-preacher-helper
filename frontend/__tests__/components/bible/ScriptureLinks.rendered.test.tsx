@@ -133,7 +133,7 @@ describe('ScriptureLinks — a reference in text is a link where a screen opens 
     const onOpen = jest.fn();
     render(<ScriptureLinks onOpen={onOpen}><MarkdownDisplay content={'[Quote: Прочитайте Рим 12:1–2 вслух]'} searchQuery="прочитайте 12:1" /></ScriptureLinks>);
     // The accessible name the test library computes puts a space around the <mark> («Рим 12:1 –2»); a browser does not.
-    const link = screen.getByText((_, element) => element?.tagName === 'BUTTON' && element.textContent === 'Рим 12:1–2');
+    const link = screen.getByText((_, element) => element?.getAttribute('role') === 'button' && element.textContent === 'Рим 12:1–2');
     expect(link.querySelector('mark')).toHaveTextContent('12:1');
     expect(screen.getByText('Прочитайте', { selector: 'mark' })).toBeInTheDocument();
     fireEvent.click(link);
@@ -274,4 +274,62 @@ it('keeps a reference click and double-click out of a display-text editor', () =
   fireEvent.doubleClick(link);
   expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ book: 'Ruth', chapter: 1, fromVerse: 2 }));
   expect(edit).not.toHaveBeenCalled();
+});
+
+// BUG-20261229-bracket-left-alone-before-reference: a line ended with "(" and the reference stood on the next one. A browser lays
+// a <button> out as a box and may break the line on either side of it; words in a line keep their brackets. jsdom draws no
+// lines, so what is held here is the cause: no box of any kind stands between the bracket and the reference.
+describe('ScriptureLinks — a reference keeps the bracket beside it', () => {
+  const words = 'Едом — это Исав (Авд 1:6). Продал первородство («Быт 25:30-34»), а горы Сеир (Второзаконие 2:4-12) его.';
+  const boxes = 'button, [class*="inline-block"], [class*="inline-flex"], [class*="inline-grid"]';
+
+  it.each([
+    ['a comment or a note', <MarkdownDisplay key="note" pencil content={words} />],
+    ['a plan', <PlanMarkdown key="plan" markdown={words} />],
+    ['plain text', <p key="text"><ScriptureText text={words} /></p>],
+    ['a sermon\'s verse', <p key="verse"><ScriptureOpening text={words} places={verseReferences(words, { locale: 'ru' })} /></p>],
+  ])('draws references as words of the line in %s', (_place, content) => {
+    const { container } = render(<ScriptureLinks onOpen={jest.fn()} writtenIn="ru">{content}</ScriptureLinks>);
+    const links = screen.getAllByRole('button');
+    expect(links.map((link) => link.textContent)).toEqual(['Авд 1:6', 'Быт 25:30-34', 'Второзаконие 2:4-12']);
+    expect(container.querySelector(boxes)).toBeNull();
+    // Nothing is slipped into the text to hold it together: a copy takes the words as written.
+    expect(container.textContent).toBe(words);
+  });
+
+  it('keeps a short reference on one line and lets a long one wrap, so it never leaves a narrow screen', () => {
+    render(<ScriptureLinks onOpen={jest.fn()} writtenIn="ru"><MarkdownDisplay content={words} /></ScriptureLinks>);
+    expect(screen.getByRole('button', { name: 'Быт 25:30-34' })).toHaveClass('min-[360px]:whitespace-nowrap');
+    expect(screen.getByRole('button', { name: 'Второзаконие 2:4-12' })).not.toHaveClass('min-[360px]:whitespace-nowrap');
+  });
+
+  it('is pressed by Enter and Space once, as a button is, and the press stays its own', () => {
+    const onOpen = jest.fn();
+    const row = jest.fn();
+    render(<ScriptureLinks onOpen={onOpen}><div onKeyDown={row}><ScriptureText text="(Рим 12:1)" /></div></ScriptureLinks>);
+    const link = screen.getByRole('button', { name: 'Рим 12:1' });
+    expect(link).toHaveAttribute('tabindex', '0');
+    // `fireEvent` answers false for a prevented key: Space does not scroll the page.
+    expect(fireEvent.keyDown(link, { key: 'Enter' })).toBe(false);
+    expect(fireEvent.keyDown(link, { key: ' ' })).toBe(false);
+    fireEvent.keyDown(link, { key: 'Enter', repeat: true });
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(row).not.toHaveBeenCalled();
+    fireEvent.keyDown(link, { key: 'Tab' });
+    expect(row).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open when the mouse was choosing its words, and opens on a plain press over the words chosen', () => {
+    const onOpen = jest.fn();
+    render(<ScriptureLinks onOpen={onOpen}><ScriptureText text="Прочитайте (Рим 12:1) вслух" /></ScriptureLinks>);
+    const link = screen.getByRole('button', { name: 'Рим 12:1' });
+    fireEvent.mouseDown(link, { clientX: 10, clientY: 10 });
+    window.getSelection()?.selectAllChildren(link);
+    fireEvent.click(link, { detail: 1, clientX: 60, clientY: 10 });
+    expect(onOpen).not.toHaveBeenCalled();
+    // Safari keeps the words chosen through this press.
+    fireEvent.mouseDown(link, { clientX: 30, clientY: 10 });
+    fireEvent.click(link, { detail: 1, clientX: 31, clientY: 10 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
 });
