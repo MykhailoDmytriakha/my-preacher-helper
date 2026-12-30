@@ -27,8 +27,8 @@ import type { BibleId } from '@/utils/bibles';
 
 /*
  * THE TRAIL ON SCREEN (`placeTrailStore.ts` keeps it, `utils/placeTrail.ts` decides it): a button beside
- * the way back that shows and hides it and counts its links, and the links in a row that scrolls
- * sideways, the place being read lit. Every link looks the same — which ones are recent is the rule's
+ * the way back that shows and hides it, and the links in a row that scrolls sideways, the place being
+ * read lit. Their number stands beside the trail's title, not on the button (the owner, 2026-12-30). Every link looks the same — which ones are recent is the rule's
  * business, not the person's (the owner, 2026-10-20). On a screen from 1024 px the trail is a column left
  * of the text, in the margin that stood empty, newest on top (the owner, 2026-10-26); from 768 px the row
  * stands under the book's line; on a phone in a drawer opened from the shell header; on the list
@@ -66,8 +66,8 @@ function buttonClasses(shown: boolean, look: ButtonLook = 'line'): string {
     ? 'border-indigo-300 bg-indigo-50 dark:border-indigo-500/60 dark:bg-indigo-950/50'
     : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900';
   return look === 'header'
-    ? `inline-flex h-9 shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-[11px] font-semibold tabular-nums text-indigo-700 dark:text-indigo-300 [&_svg]:h-3.5 [&_svg]:w-3.5 ${state}`
-    : `mr-3 inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold tabular-nums text-indigo-700 transition hover:border-indigo-300 dark:text-indigo-300 ${state}`;
+    ? `inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-indigo-700 dark:text-indigo-300 ${state}`
+    : `mr-3 inline-flex min-h-9 shrink-0 items-center rounded-full border px-3 text-indigo-700 transition hover:border-indigo-300 dark:text-indigo-300 ${state}`;
 }
 
 function linkClasses(here: boolean): string {
@@ -76,7 +76,12 @@ function linkClasses(here: boolean): string {
     : 'border-gray-200 bg-white text-indigo-700 hover:border-indigo-300 hover:bg-indigo-50 dark:border-gray-700 dark:bg-gray-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40'}`;
 }
 
-/** In the line it shows and hides the trail; in a phone's header it opens the trail's drawer. */
+/** How many places the trail holds, beside its title. */
+function TrailCount({ count }: { count: number }) {
+  return <span className="shrink-0 text-[13px] font-semibold tabular-nums text-gray-500 dark:text-gray-400">{count}</span>;
+}
+
+/** In the line it shows and hides the trail; in a phone's header it opens the trail's drawer. The number of places is heard, not drawn. */
 export function PlaceTrailButton({ count, shown, look = 'line', disabled = false, onToggle }: { count: number; shown: boolean; look?: ButtonLook; disabled?: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
   const opensDrawer = look === 'header';
@@ -89,10 +94,10 @@ export function PlaceTrailButton({ count, shown, look = 'line', disabled = false
       aria-haspopup={opensDrawer ? 'dialog' : undefined}
       aria-expanded={opensDrawer ? shown : undefined}
       aria-label={t('bible.trail.toggle', { count })}
+      title={t(TRAIL_TITLE)}
       className={`${buttonClasses(shown, look)} disabled:cursor-default disabled:opacity-50`}
     >
       {ROUTE_ICON}
-      {count}
     </button>
   );
 }
@@ -187,9 +192,11 @@ export function PlaceTrailColumn({ trail, bible, locale, verseStart, onToggleVer
   // the flow, thirty places would make it longer than the page and push its switch off the screen.
   const column = (
     <nav aria-labelledby={titleId} className={look === 'drawer' ? 'flex min-h-0 flex-1 flex-col' : look === 'reader' ? `mb-4 shrink-0 self-stretch ${width} ${frame}` : `absolute inset-0 ${frame}`}>
-      <div id={titleId} className={`${look === 'drawer' ? 'sr-only' : ''} flex h-11 shrink-0 items-center gap-2 border-b border-gray-100 px-3.5 text-[13px] font-semibold text-gray-500 dark:border-gray-800 dark:text-gray-400`}>
+      <div className={`${look === 'drawer' ? 'sr-only' : ''} flex h-11 shrink-0 items-center gap-1.5 border-b border-gray-100 pl-3 pr-2 text-[13px] font-semibold text-gray-500 dark:border-gray-800 dark:text-gray-400`}>
         <span aria-hidden="true" className="text-indigo-700 dark:text-indigo-300">{ROUTE_ICON}</span>
-        {t(TRAIL_TITLE)}
+        {/* "Стрічка місць 100" fills the narrow column to within 2 px: a wider font shortens the title, never wraps it. */}
+        <span id={titleId} className="min-w-0 truncate">{t(TRAIL_TITLE)}</span>
+        {look === 'drawer' ? null : <TrailCount count={trail.links.length} />}
       </div>
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2.5 pt-1.5">
         <ol>
@@ -283,17 +290,14 @@ export function useTrailOnList({ trail, bible, locale, onOpen }: {
 }
 
 /**
- * The trail's look for Settings → Bible: its button with the number of places, and a row of a few
+ * The trail's look for Settings → Bible: its button, and a row of a few
  * places, the last one lit — drawn as the reader draws them, pressing nothing. The words beside it say
  * what it is, so a screen reader is not read the picture.
  */
 export function PlaceTrailSample({ labels }: { labels: string[] }) {
   return (
     <div aria-hidden="true" className="flex flex-wrap items-center gap-y-2">
-      <span className={buttonClasses(false)}>
-        {ROUTE_ICON}
-        {labels.length}
-      </span>
+      <span className={buttonClasses(false)}>{ROUTE_ICON}</span>
       <span className="flex flex-wrap items-center gap-1.5">
         {labels.map((label, index) => (
           <span key={label} className="flex items-center gap-1.5">
@@ -379,14 +383,14 @@ export function useReaderTrail({ bible, locale, wide, here, opening = null, seen
       inLine: null, underLine: null, beside: null, readerWidth: READER_WIDTH.alone, back,
       phoneButton: <PlaceTrailButton count={trail.links.length} shown={drawerOpen} look="header" onToggle={() => setDrawerOpen(true)} />,
       drawer: (
-        <TrailDrawer open={drawerOpen} onClose={closeDrawer}>
+        <TrailDrawer open={drawerOpen} count={trail.links.length} onClose={closeDrawer}>
           <PlaceTrailColumn trail={trail} bible={bible} locale={locale} verseStart={prefs.verseStart} onToggleVerseStart={toggleVerseStart} onGo={go} look="drawer" lit={lit} />
         </TrailDrawer>
       ),
     };
 }
 
-function TrailDrawer({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+function TrailDrawer({ open, count, onClose, children }: { open: boolean; count: number; onClose: () => void; children: ReactNode }) {
   const historyRef = useExternalModalHistory({ active: open, onClose });
   const { t } = useTranslation();
   return (
@@ -394,7 +398,10 @@ function TrailDrawer({ open, onClose, children }: { open: boolean; onClose: () =
       <DialogBackdrop data-testid="trail-drawer-backdrop" className="fixed inset-0 bg-gray-950/40 backdrop-blur-sm" />
       <DialogPanel className="fixed inset-y-0 left-0 flex h-dvh w-[min(300px,80vw)] flex-col border-r border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className="clear-window-controls flex shrink-0 items-center justify-between border-b border-gray-200 px-3 dark:border-gray-700">
-          <DialogTitle className="font-semibold text-gray-900 dark:text-gray-100">{t(TRAIL_TITLE)}</DialogTitle>
+          <div className="flex items-baseline gap-2">
+            <DialogTitle className="font-semibold text-gray-900 dark:text-gray-100">{t(TRAIL_TITLE)}</DialogTitle>
+            <TrailCount count={count} />
+          </div>
           <button type="button" onClick={onClose} aria-label={t('common.close')} className="flex h-11 w-11 items-center justify-center rounded-xl text-gray-500 hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-gray-300 dark:hover:bg-gray-800">
             <XMarkIcon className="h-5 w-5" aria-hidden="true" />
           </button>

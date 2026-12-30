@@ -191,3 +191,17 @@ it('lets a touch scroll keep control through later column content growth', () =>
     expect(list().scrollTop).toBe(180);
   } finally { g.restore(); }
 });
+
+// The owner, 2026-12-30: the number of places belongs beside the trail's title, inside the column, not on its button.
+describe('the number of places', () => {
+  it.each(['reader', 'page'] as const)('stands beside the title of the %s column, outside the trail\'s name', (look) => {
+    render(column(look));
+    const nav = screen.getByRole('navigation', { name: 'bible.trail.title' });
+    expect(nav.firstElementChild).toHaveTextContent(/^bible\.trail\.title25$/);
+  });
+
+  it('is left to the drawer\'s own title when the column stands in the drawer', () => {
+    render(column('drawer'));
+    expect(screen.getByRole('navigation', { name: 'bible.trail.title' }).firstElementChild).toHaveTextContent(/^bible\.trail\.title$/);
+  });
+});

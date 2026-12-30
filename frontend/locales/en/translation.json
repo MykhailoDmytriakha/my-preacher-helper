@@ -2021,7 +2021,7 @@
         "title": "Trail of places",
         "intro": "The trail is the verses you have moved to or done something with: opened a place (a book, a chapter, a verse, a verse found, a cross-reference), marked a verse, copied or shared it, opened its links or its menu. Tap a place on the trail to go back to that verse. “←” goes back along the trail, and beside the arrow it says exactly where you will return — a place in the Bible or another part of the app, such as a note. While you simply read, the trail does not change; when you leave, the verse you stopped at joins it.",
         "sampleCaption": "This is how the trail looks in the Bible:",
-        "button": "The button with the number of places (the first one in the example) shows and hides the trail; in the Bible it stands by “←”. It appears once there are two places or more.",
+        "button": "The button with this sign (the first one in the example) shows and hides the trail; in the Bible it stands by “←”. It appears once there are two places or more.",
         "history": "How many places to keep",
         "historyHint": "When there are more, the oldest leave the trail; the place you are at always stays. Lower the number while the trail is long and the extra old places leave at once, for good.",
         "recent": "Don’t repeat recent places",

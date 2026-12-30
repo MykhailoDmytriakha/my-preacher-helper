@@ -45,10 +45,10 @@ describe('PlaceTrailSettings', () => {
     expect(readPlaceTrail().links.map((link) => link.book)).toEqual([...books, 'Genesis']);
   });
 
-  it('shows the trail as the reader draws it: its button with the number of places and three places, the last one lit', () => {
+  it('shows the trail as the reader draws it: its button without a number and three places, the last one lit', () => {
     const { container } = render(<PlaceTrailSettings />);
     const sample = container.querySelector('[aria-hidden="true"]');
-    expect(sample).toHaveTextContent('3');
+    expect(sample?.firstElementChild).toHaveTextContent('');
     expect(sample).toHaveTextContent('Isa 19:1');
     expect(sample).toHaveTextContent('Josh 2:11');
   });

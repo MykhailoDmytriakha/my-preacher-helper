@@ -161,7 +161,9 @@ describe('the trail of places in the reader', () => {
     renderRuth();
     await followTheLink();
     const toggle = await screen.findByRole('button', { name: 'bible.trail.toggle' });
-    expect(toggle).toHaveTextContent('2');
+    // The number of places stands beside the trail's title, not on the button (the owner, 2026-12-30).
+    expect(toggle).toHaveTextContent('');
+    expect(toggle).toHaveAttribute('title', 'bible.trail.title');
     expect(toggle).toHaveAttribute('aria-haspopup', 'dialog');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('navigation', { name: 'bible.trail.title' })).not.toBeInTheDocument();
@@ -172,6 +174,7 @@ describe('the trail of places in the reader', () => {
     expect(readPlaceTrail().links[1]).toEqual(expect.objectContaining({ book: 'Ruth', chapter: subject.inside.chapter, verse: subject.inside.fromVerse }));
 
     const drawer = screen.getByRole('dialog', { name: 'bible.trail.title' });
+    expect(within(drawer).getByRole('heading', { name: 'bible.trail.title' }).parentElement).toHaveTextContent('bible.trail.title2');
     expect(within(drawer).getByRole('navigation').parentElement).toHaveClass('left-0', 'h-dvh', 'w-[min(300px,80vw)]');
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

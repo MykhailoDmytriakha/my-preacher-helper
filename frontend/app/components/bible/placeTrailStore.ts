@@ -26,7 +26,7 @@ import {
  * recent — are kept in the account, the same on every device (`utils/accountChoice.ts`, the owner, 2026-11-02).
  */
 export type TrailPrefs = TrailLimits & {
-  /** The trail under the reader's line (or above the phone's bar); hidden, its button still counts the links. */
+  /** The trail under the reader's line (or above the phone's bar); hidden, its button stays. */
   shown: boolean;
   /** The column of a wide reader shows the first words of each place's verse under it (the owner, 2026-10-26). */
   verseStart: boolean;
